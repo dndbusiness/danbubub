@@ -1753,6 +1753,12 @@ const DIV_OF = { clients: (x) => x.division || 'finance', leads: (x) => x.divisi
   intakes: (x) => cDiv(x.clientId) || lDiv(x.id) || 'finance', approvals: (x) => x.division || cDiv(x.clientId) || 'finance', lenders: (x) => x.kind === 'developer' ? 'realestate' : 'finance', campaigns: (x) => x.division || 'finance',
   reTx: () => 'realestate', reExpenses: () => 'realestate', rePlanned: () => 'realestate', kaveretPool: () => 'realestate', attendance: (x) => x.div || 'finance' };
 const restricted = () => !S._all && !!(S.allowedDivs && S.allowedDivs.length < DIVS.length);
+/* הר-אל השקעות כמערכת נפרדת (דן 29/11): אותו קוד, פריסה שנייה עם CRM_EDITION=invest ומסד משלה — שם רק השקעות.
+   במערכת הראשית, אחרי "השקעות עברה" (settings.investMoved) — רק פתרונות. הנתונים לא נמחקים, רק לא מוצגים. */
+const isInvest = () => typeof window !== 'undefined' && window.__CRM_EDITION === 'invest';
+const offDivs = () => isInvest() ? ['finance'] : (S.settings && S.settings.investMoved && S.settings.investMoved.at) ? ['realestate'] : [];
+/* הוצאה קבועה שעברה לחברה אחרת: נספרת בחברה המקורית עד until (כולל) */
+const expUntilOk = (e, m) => !e.until || m <= e.until;
 /* חישוב שחייב את כל הנתונים (למשל החלק של שותפי נדל״ן ברווח של פתרונות) — מחזיר רק את התוצאה, בלי השורות */
 const withAll = (fn) => { const o = S._all; S._all = true; try { return fn(); } finally { S._all = o; } };
 const canSeeDiv = (d) => !restricted() || S.allowedDivs.includes(d || 'finance');
@@ -1865,7 +1871,7 @@ function pnl(division = S.division) {
     for (const m of months) {
       const r = row(m); r.tpl = []; r.payroll = 0;
       for (const e of exps) {
-        if (m < fromOf(e)) continue;
+        if (m < fromOf(e) || !expUntilOk(e, m)) continue;
         const paid = txs.some((t) => t.nature === 'expense' && !t.clientId && String(t.date).slice(0, 7) === m && (t.fixedId === e.id || (e.category && t.category === e.category)));
         if (paid) continue;
         const v = r2(n(e.net ?? e.amount) * (e.frequency === 'quarterly' ? 1 / 3 : e.frequency === 'yearly' ? 1 / 12 : 1));
@@ -2626,7 +2632,7 @@ function vHomeRE() {
       (tasks.length ? '<div class="scroll"><table><tbody>' + tasks.map((t) => { const c = S.clients.get(t.clientId), late = t.due && t.due < t0;
         return '<tr><td style="width:28px;border-inline-start:4px solid ' + prioVar(t) + '"><input class="cb" type="checkbox" data-taskdone="' + esc(t.id) + '"' + (S.canTask ? '' : ' disabled') + ' aria-label="בוצע"></td><td class="wide">' + esc(t.title) + (c ? '<div><button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button></div>' : '') + '</td><td class="num">' + (t.due ? dLabel(t.due) + (late ? ' <span class="pill open">באיחור</span>' : '') : '—') + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
         : '<p class="empty">אין משימות פתוחות על עסקאות נדל״ן. משימה מכרטיס העסקה נכנסת לכאן.</p>') + '</section></div>' +
-    reSettleMini() + finShareCard() + rePotentialCard(false) +
+    (isInvest() ? invSplitCard(true) : reSettleMini() + finShareCard()) + rePotentialCard(false) +
     '<section class="card"><header><h2>עסקאות בתהליך</h2><span class="pill expected">' + inProc.length + '</span><span class="hint">לחיצה פותחת את כרטיס העסקה לעדכון</span></header>' + clientTable(inProc, false) + '</section>' +
     (owe.length ? '<section class="card"><header><h2>נסגרו — עוד לא נגבה הכל</h2><span class="pill open">' + owe.length + '</span></header>' + clientTable(owe, false) + '</section>' : '') +
     '<section class="card"><header><h2>רווח לפי חודש</h2><span class="hint">הר-אל השקעות · לחלוקה · תפעולי</span></header>' + chart(P) + '</section>';
@@ -3757,7 +3763,7 @@ function vMoney() {
   const sub = S.f.money || (S.division === 'realestate' ? 'pnl' : 'dash');
   const tabs = '<div class="seg" role="group" aria-label="כספים">' + [...(S.division === 'realestate' ? [] : [['dash', 'דשבורד']]), ['pnl', 'רווח והפסד'], ['forecast', 'צפי לפי תאריכים'], ['tx', 'תנועות'], ['cash', 'תזרים שבועי'], ['month', 'מפת החודש'], ['settle', S.division === 'realestate' ? 'התחשבנות שותפים' : 'התחשבנות'], ['fixed', 'הוצאות']]
     .filter(([k]) => !S.isPartner || ['dash', 'pnl', 'tx', 'settle'].includes(k)).map(([k, v]) => '<button data-money="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
-  const body = (S.isPartner && !['dash', 'pnl', 'tx', 'settle'].includes(sub) ? null : { dash: S.division === 'realestate' ? vPnl : vFinDash, pnl: vPnl, forecast: vForecast, month: vMonthMap, tx: vTx, cash: vCash, settle: S.division === 'realestate' ? vSettleRE : vSettle, fixed: vExpenses }[sub]) || vPnl;
+  const body = (S.isPartner && !['dash', 'pnl', 'tx', 'settle'].includes(sub) ? null : { dash: S.division === 'realestate' ? vPnl : vFinDash, pnl: vPnl, forecast: vForecast, month: vMonthMap, tx: vTx, cash: vCash, settle: isInvest() ? vInvSplit : S.division === 'realestate' ? vSettleRE : vSettle, fixed: vExpenses }[sub]) || vPnl;
   return '<div class="pghead mnyhead"><h1>כספים' + (sub === 'month' ? ' · מפת החודש' : '') + (sub === 'dash' ? ' · דשבורד' : '') + '</h1>' + (window.__CRM_VERSION ? '<span class="hint" title="הגרסה שרצה בשרת">גרסה ' + esc(window.__CRM_VERSION) + '</span>' : '') + '<span class="grow"></span>' + tabs + '</div>' + (S.isPartner && ['settle', 'tx'].includes(sub) ? partnerBar() : '') + body() + (S.division === 'realestate' && (sub || 'pnl') === 'pnl' ? finShareCard() : '');
 }
 function vPnl() {
@@ -3892,7 +3898,7 @@ const STMT_CATS = [['פרסום ושיווק', /facebook|meta|fb\s?\*|google ads
 const normDesc = (s) => String(s || '').toLowerCase().replace(/["'׳״.,*\-_/\\()]/g, ' ').replace(/\d{4,}/g, ' ').replace(/\s+/g, ' ').trim();
 const stmtCat = (desc) => (STMT_CATS.find(([, re]) => re.test(desc || '')) || ['אחר'])[0];
 function fixedMatch(r) { const d = normDesc(r.desc); if (d.length < 2) return null;
-  return live(S.expenses).filter((e) => e.active !== false && inDiv(e)).find((e) => [e.match, e.name].filter(Boolean).some((k) => { const kk = normDesc(k); return kk.length >= 3 && (d.includes(kk) || kk.includes(d)); })) || null; }
+  return live(S.expenses).filter((e) => e.active !== false && !e.movedTo && inDiv(e)).find((e) => [e.match, e.name].filter(Boolean).some((k) => { const kk = normDesc(k); return kk.length >= 3 && (d.includes(kk) || kk.includes(d)); })) || null; }
 function stmtClassify(r, kind) {
   if (r.manual) return r;
   const e = r.amount < 0 ? fixedMatch(r) : null;
@@ -10421,7 +10427,7 @@ function vSettings() {
           (w && t.id ? '<button class="btn small ghost danger" data-rmteam="' + esc(t.id) + '">הסר</button>' : '') + '</div></div>'; }).join('') + '</div>' +
       (w ? '<div class="row" style="margin-top:10px;position:relative"><input class="f grow" id="teamSearch" placeholder="הוסף חבר צוות — הקלד שם…" aria-label="חיפוש חבר צוות" autocomplete="off"><input class="f" id="teamRole" placeholder="תפקיד (למשל: מנהלת תיקים)" aria-label="תפקיד"></div><div id="teamHits" class="row" style="margin-top:6px"></div>' : '') + '</section>' +
     '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span>' + (w ? '<button class="btn small" data-act="newLink">+ קישור</button>' : '') + '</header>' + linksBlock(false) + '</section>' +
-    '<div class="grid2">' + list('partnersRE', 'שותפי הר-אל השקעות', 'לחלוקת 33/33/33 ולרישום משיכות.') + list('partnersFin', 'שותפי הר-אל פתרונות', 'משיכות של דן; ניסים מקבל דרך מקדמות.') + '</div>' +
+    investSepCard() + '<div class="grid2">' + list('partnersRE', 'שותפי הר-אל השקעות', 'לחלוקת 33/33/33 ולרישום משיכות.') + list('partnersFin', 'שותפי הר-אל פתרונות', 'משיכות של דן; ניסים מקבל דרך מקדמות.') + '</div>' +
     '<div class="grid3">' + list('tags', 'תגיות לקוח', 'מופיעות כהצעה בכרטיס הלקוח.') + list('sources', 'מקורות הגעה', 'פייסבוק, המלצה, גוגל, שותף.') + list('platforms', 'פלטפורמות שיווק', 'נכנסות לבד מקובץ לידים שמועלה.') + '</div>' +
     usersCard() + attSettingsCard() + procOwnersCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + commRulesCard() + reCfgCard() +
     (!S.isDan ? '' : '<section class="card"><header><h2>סיסמה</h2>' + (s.lock && s.lock.hash ? '<span class="pill actual">מוגדרת</span>' : '<span class="pill open">לא מוגדרת</span>') + '</header><p class="hint" style="margin:-4px 0 10px">נועלת את המערכת במכשיר אחרי 30 דקות בלי פעילות, ופותחת את "פרייבט". נשמר רק גיבוב — אי אפשר לשחזר את הסיסמה, רק להחליף.</p>' +
@@ -11178,6 +11184,8 @@ function applyRole() {
   S.role = role; S.isDan = role === 'owner'; S.isOwner = ['owner', 'admin', 'admin_re'].includes(role); S.isPartner = role === 'partner'; S.isCenter = role === 'center';
   S.myKey = r || (S.claudeOwner ? 'dan' : null);
   S.allowedDivs = role === 'owner' || role === 'admin' || role === 'team' ? DIVS : u ? userDivs(u) : role === 'partner' ? ['finance'] : role === 'admin_re' ? ['realestate'] : DIVS;
+  { const off = offDivs(); if (off.length) { const a = S.allowedDivs.filter((d) => !off.includes(d)); S.allowedDivs = a.length ? a : [isInvest() ? 'realestate' : 'finance']; } }
+  if (isInvest()) document.title = 'הר-אל השקעות';
   if (!S.allowedDivs.includes(S.division) && !(S.division === 'all' && S.allowedDivs.length > 1)) S.division = S.allowedDivs.length > 1 ? 'all' : S.allowedDivs[0];
   S.perms = permsOf(u, role); S.can = (a) => S.perms.includes(a);
   S.canManageUsers = ROLES[role] && ROLES[role].manage && full && w && S.can('settings');
@@ -11568,7 +11576,7 @@ function forecastItems(days = 120) {
   live(S.expenses).filter((e) => e.active !== false && inDiv(e)).forEach((e) => {
     const step = e.frequency === 'quarterly' ? 3 : e.frequency === 'yearly' ? 12 : 1, card = e.payBy === 'card';
     for (let d = dayIn(t0, e.day || 1), k = 0; d <= end; d = dayIn(addMonth(d.slice(0, 8) + '01'), e.day || 1), k++) {
-      const due = card ? cardChargeOf(d, CD) : d; if (due < t0 || k % step !== 0) continue; if (card && cbOn && due === nextCD) continue;
+      const due = card ? cardChargeOf(d, CD) : d; if (due < t0 || k % step !== 0) continue; if (!expUntilOk(e, due.slice(0, 7)) || (e.movedFrom && e.from && due.slice(0, 7) < e.from)) continue; if (card && cbOn && due === nextCD) continue;
       items.push({ date: due, amount: -Math.abs(n(e.amount)), label: e.name + (card ? ' · 💳 באשראי' : ''), sure: true, fixed: true }); }
   });
   /* ספקים עם יום תשלום קבוע: התחייבויות שעוד לא שולמו (לא שכר) — ביום הקבוע בחודש שאחרי. ספק בלי יום קבוע — לא נכנס ליום מסוים */
@@ -12144,7 +12152,7 @@ function reCard() {
     const out = { ...r, released: prev, reserve, toDist, each: r2(toDist / 3) }; prev = reserve; return out; });
 }
 function reSuggest() {
-  const cash = live(S.expenses).filter((e) => e.active !== false && e.division === 'realestate').reduce((a, e) => a + n(e.amount) * (e.frequency === 'quarterly' ? 1 / 3 : e.frequency === 'yearly' ? 1 / 12 : 1), 0);
+  const cash = live(S.expenses).filter((e) => e.active !== false && e.division === 'realestate' && expUntilOk(e, today().slice(0, 7))).reduce((a, e) => a + n(e.amount) * (e.frequency === 'quarterly' ? 1 / 3 : e.frequency === 'yearly' ? 1 / 12 : 1), 0);
   const months = [...new Set(live(S.payroll).map((x) => x.month))].sort(), lm = months[months.length - 1];
   const pay = lm ? payEmployees().filter((e) => e.division === 'realestate').reduce((a, e) => a + payCalc(e, payDocEff(lm, e)).total, 0) : 0;
   return Math.round(cash + pay);
@@ -12249,7 +12257,7 @@ function whoGot() {
   return { rows: out, m, y };
 }
 function whoGotCard() {
-  if (!S.isOwner || restricted()) return '';
+  if (!S.isOwner || (restricted() && !(S.isDan && !isInvest()))) return '';
   const W = whoGot(), open = S.f.whoDrill, R0 = W.rows.find((r) => r.key === open);
   const bal = (r) => r.bal == null ? '<span class="hint">—</span>' : Math.abs(r.bal) < 0.5 ? '<span class="pill muted">מאוזן</span>' : money(r.bal, { tone: r.bal > 0 ? 'actual' : 'open' }) + '<div class="hint">' + (r.bal > 0 ? 'מגיע לו עוד' : 'משך יותר מחלקו') + '</div>';
   return '<section class="card"><header><h2>מי קיבל כמה</h2><span class="hint">החודש = ' + mLabel(W.m) + ' · השנה = ' + W.y + ' · לחיצה על שם פותחת את כל ההעברות</span></header><div class="scroll"><table><thead><tr><th>מי</th><th>החודש</th><th class="hide-m">השנה</th><th>סה״כ</th><th>יתרה מול החלק שלו</th></tr></thead><tbody>' +
@@ -12260,6 +12268,74 @@ function whoGotCard() {
       R0.list.map((t) => '<tr><td class="num">' + dLabel(t.date) + '</td><td class="wide">' + esc(t.description || t.counterparty || '') + '<div class="hint">' + esc([t.drawReturn ? 'החזר / זיכוי' : t.nature === 'draw' ? DRAW_METHOD[t.drawMethod || 'invoice'] : '', t.paidVia].filter(Boolean).join(' · ')) + '</div></td><td>' + money(drawAmt(t), { cents: true, tone: t.drawReturn ? 'actual' : '' }) + '</td><td>' + (S.canWrite ? '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">ערוך</button>' : '') + '</td></tr>').join('') +
       '</tbody></table></div>' : '<p class="empty">אין העברות רשומות</p>') : '') +
     '<p class="hint" style="margin-top:6px">שותפי נדל״ן: החלק = 33/33/33 מנדל״ן' + (reInclFin() ? ' + החלק מפתרונות' : '') + ', מול מה שמשך. ניסים: חלקו ברווח לחלוקה של פתרונות, מול המקדמות. רישום חדש: "+ רישום מול ניסים" / "+ משיכה".</p></section>';
+}
+/* ══ חלוקת הר-אל השקעות — פונקציה טהורה (דן 29/11) ══
+   5 העסקאות הראשונות (לפי תאריך הסגירה): עסקה ששווה מעל 35,000 נטו — 50% לחברה, והשאר חצי-חצי בין דן לאביב (25% כל אחד).
+   עסקה עד 35,000 — כולה חצי-חצי בין דן לאביב, בלי חלק לחברה. מהעסקה השישית — כל אחד לעצמו, מחוץ לחלוקה המשותפת.
+   deals: [{ id, name, closedAt, worth (שכ״ט נטו פחות הוצאות ישירות — לסף), net (מה שנגבה נטו פחות הוצאות ישירות — לחלוקה) }] */
+const INV_SPLIT = { cap: 5, threshold: 35000, companyPct: 0.5, partners: ['דן', 'אביב'] };
+function invSplit(deals, cfg) {
+  const C = { ...INV_SPLIT, ...(cfg || {}) }, P = C.partners && C.partners.length ? C.partners : ['דן'], ag = (v) => Math.round(v * 100) / 100;
+  const sorted = [...(deals || [])].sort((a, b) => String(a.closedAt || '9999').localeCompare(String(b.closedAt || '9999')) || String(a.id).localeCompare(String(b.id)));
+  const tot = { net: 0, company: 0, by: Object.fromEntries(P.map((p) => [p, 0])) };
+  const rows = sorted.map((d, i) => {
+    const joint = i < C.cap, big = joint && Number(d.worth || 0) > C.threshold, net = ag(Number(d.net || 0)), shares = {};
+    const company = joint && big ? ag(net * C.companyPct) : 0, rest = ag(net - company);
+    if (joint) { let left = rest; P.forEach((p, k) => { const v = k === P.length - 1 ? ag(left) : ag(rest / P.length); shares[p] = v; left = ag(left - v); tot.by[p] = ag(tot.by[p] + v); });
+      tot.net = ag(tot.net + net); tot.company = ag(tot.company + company); }
+    return { ...d, seq: i + 1, joint, big, company, shares };
+  });
+  return { rows, tot, cfg: { ...C, partners: P }, left: Math.max(0, C.cap - rows.length) };
+}
+/* מה מגיע לכל שותף מול מה שמשך. draws: [{ partner, amount }] (משיכה חיובית, החזר שלילי) */
+function invBalances(split, draws) {
+  const ag = (v) => Math.round(v * 100) / 100;
+  return split.cfg.partners.map((p) => { const drawn = ag((draws || []).filter((t) => t.partner === p).reduce((a, t) => a + Number(t.amount || 0), 0)), ent = split.tot.by[p] || 0; return { p, ent, drawn, bal: ag(ent - drawn) }; });
+}
+/* ══ סוף חלוקת הר-אל השקעות ══ */
+function invDeals() {
+  return live(S.clients).filter((c) => (c.division || 'finance') === 'realestate' && !['cancelled', 'lost'].includes(c.status) && (c.status === 'won' || reOf(c).closedAt || reOf(c).devSigned))
+    .map((c) => { const m = clientMoney(c); return { id: c.id, name: c.name, closedAt: String(reOf(c).closedAt || reOf(c).devSigned || c.wonAt || c.updatedAt || '').slice(0, 10), worth: r2((m.fee > 0 ? m.fee : m.collected) + m.direct), net: m.net, fee: m.fee, open: m.open }; });
+}
+function invSplitData() {
+  const D = invSplit(invDeals(), S.settings.investSplit), draws = live(S.transactions).filter((t) => t.nature === 'draw' && t.division === 'realestate' && !t.pool).map((t) => ({ partner: t.partner, amount: drawAmt(t) }));
+  return { ...D, bal: invBalances(D, draws) };
+}
+function invSplitCard(home) {
+  if (!S.isOwner) return '';
+  const D = invSplitData(), C = D.cfg, P = C.partners, J = D.rows.filter((r) => r.joint), O = D.rows.filter((r) => !r.joint);
+  const head = '<section class="card"><header><h2>חלוקת העסקאות — ' + esc(P.join(' ו')) + '</h2><span class="pill committed">' + J.length + ' מתוך ' + C.cap + '</span>' + (home ? '<span class="grow"></span><button class="btn small ghost" data-act="invSplitGo">לפירוט ולמשיכות</button>' : '') + '</header>' +
+    '<p class="hint" style="margin:0 0 8px">' + C.cap + ' העסקאות הראשונות: עסקה ששווה מעל ' + plain(C.threshold) + ' נטו — ' + (C.companyPct === 0.5 ? 'חצי' : Math.round(C.companyPct * 100) + '%') + ' לחברה, והשאר ' + (P.length === 2 ? 'חצי-חצי' : 'בשווה') + ' בין ' + esc(P.join(' ל')) + '. עסקה עד ' + plain(C.threshold) + ' — כולה ' + (P.length === 2 ? 'חצי-חצי' : 'בשווה') + ' ביניכם. מחלקים את מה שנגבה בפועל (נטו, אחרי הוצאות ישירות).</p>';
+  const rows = J.map((r) => '<tr class="clickable" data-client="' + esc(r.id) + '"><td class="num">' + r.seq + '</td><td class="wide"><b>' + esc(r.name) + '</b><div class="hint">' + (r.closedAt ? 'נסגרה ' + dLabel(r.closedAt) : 'בלי תאריך סגירה') + (r.open > 0 ? ' · עוד ' + plain(r.open) + ' לגביה' : '') + '</div></td>' +
+    '<td>' + money(r.worth, { tone: 'muted' }) + (r.big ? ' <span class="pill committed">מעל ' + plain(C.threshold) + '</span>' : '') + '</td><td>' + money(r.net, { tone: r.net ? 'actual' : 'muted' }) + '</td><td>' + money(r.company, { tone: r.company ? 'committed' : 'muted' }) + '</td>' + P.map((p) => '<td>' + money(r.shares[p] || 0, { tone: 'actual' }) + '</td>').join('') + '</tr>').join('');
+  const tbl = J.length ? '<div class="scroll"><table><thead><tr><th>#</th><th>עסקה</th><th>שווי נטו</th><th>נגבה נטו</th><th>לחברה</th>' + P.map((p) => '<th>' + esc(p) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody>' +
+    '<tfoot><tr><td></td><td>' + J.length + ' עסקאות' + (D.left ? ' · נשארו ' + D.left + ' בחלוקה המשותפת' : '') + '</td><td></td><td>' + money(D.tot.net, { tone: 'actual' }) + '</td><td>' + money(D.tot.company, { tone: 'committed' }) + '</td>' + P.map((p) => '<td>' + money(D.tot.by[p] || 0, { tone: 'actual' }) + '</td>').join('') + '</tr></tfoot></table></div>' : '<p class="empty">עוד אין עסקה שנסגרה</p>';
+  const bal = '<h3 class="sec">מגיע מול מה שנמשך</h3><div class="scroll"><table><thead><tr><th>שותף</th><th>מגיע מהעסקאות</th><th>משך</th><th>יתרה</th></tr></thead><tbody>' +
+    D.bal.map((b) => '<tr><td class="wide"><b>' + esc(b.p) + '</b></td><td>' + money(b.ent, { tone: 'actual' }) + '</td><td>' + money(-b.drawn, { tone: 'muted' }) + '</td><td>' + (Math.abs(b.bal) < 0.5 ? '<span class="pill muted">מאוזן</span>' : money(b.bal, { tone: b.bal > 0 ? 'committed' : 'open' }) + '<div class="hint">' + (b.bal > 0 ? 'מגיע לו עוד' : 'משך יותר מחלקו') + '</div>') + '</td></tr>').join('') + '</tbody></table></div>';
+  const out = O.length ? '<h3 class="sec">מחוץ לחלוקה המשותפת — כל אחד לעצמו</h3><p class="hint">' + O.map((r) => '<button class="xlink" data-client="' + esc(r.id) + '">' + r.seq + '. ' + esc(r.name) + '</button>').join(' · ') + '</p>' : '';
+  return head + tbl + (home ? '' : bal + out) + '</section>';
+}
+function vInvSplit() {
+  return invSplitCard(false) + (S.canWrite ? '<section class="card"><header><h2>לבצע</h2></header><div class="row"><button class="btn small" data-act="newDraw">+ משיכה</button><button class="btn small ghost" data-rereturn="" data-amt="">+ החזר / זיכוי</button></div></section>' : '');
+}
+/* במערכת הראשית: העברת הר-אל השקעות למערכת נפרדת — ייצוא, הוצאות קבועות לפתרונות, הסרה מכאן (דן בלבד) */
+function investSepCard() {
+  if (!S.isDan || isInvest()) return '';
+  const mv = S.settings.investMoved || {}, url = S.settings.investUrl || '', skip = S.f.invExpSkip || {}, srv = !!window.__harelServer;
+  const exps = withAll(() => live(S.expenses).filter((e) => e.division === 'realestate' && e.active !== false && !e.movedTo)), moved = withAll(() => live(S.expenses).filter((e) => e.movedFrom));
+  const mon = (e) => n(e.amount) * (e.frequency === 'quarterly' ? 1 / 3 : e.frequency === 'yearly' ? 1 / 12 : 1), sel = exps.filter((e) => !skip[e.id]);
+  return '<section class="card" id="investSep"><header><h2>הר-אל השקעות — מערכת נפרדת</h2>' + (mv.at ? '<span class="pill muted">הוסרה מכאן ' + dLabel(dayOf(mv.at)) + '</span>' : '') + '</header>' +
+    '<p class="hint" style="margin:0 0 8px">השקעות עוברת למערכת משלה (כתובת vercel.app נפרדת, מסד נפרד, בלי סנכרון). הסדר: 1 → 4. המדריך המלא: docs/INVEST.md.</p>' +
+    '<h3 class="sec">1. ההוצאות הקבועות של השקעות → הר-אל פתרונות מ-12/2026</h3>' +
+    (exps.length ? '<p class="hint" style="margin:0 0 4px">מסומנות עוברות (מאושרות — נכנסות גם לרווח לחלוקה עם ניסים). בהשקעות הן נספרות עד 11/2026. מה שלא רלוונטי — מורידים את הסימון.</p><div class="scroll"><table><tbody>' +
+      exps.map((e) => '<tr><td style="width:28px"><input type="checkbox" class="cb" data-invexp="' + esc(e.id) + '"' + (skip[e.id] ? '' : ' checked') + ' aria-label="להעביר את ' + esc(e.name) + '"></td><td class="wide">' + esc(e.name) + (e.category ? '<div class="hint">' + esc(e.category) + '</div>' : '') + '</td><td>' + money(n(e.amount)) + '</td><td class="hint">' + esc(L.freq[e.frequency] || e.frequency || '') + '</td></tr>').join('') +
+      '</tbody></table></div><div class="row" style="margin-top:6px"><button class="btn small primary" data-act="invMoveExp"' + (sel.length ? '' : ' disabled') + '>העבר ' + sel.length + ' לפתרונות מ-12/2026 (' + plain(sel.reduce((a, e) => a + mon(e), 0)) + ' לחודש)</button></div>'
+      : '<p class="hint">' + (moved.length ? 'אין עוד הוצאות להעביר.' : 'אין הוצאות קבועות פעילות בהשקעות.') + '</p>') +
+    (moved.length ? '<p class="hint">עברו לפתרונות: ' + moved.map((e) => esc(e.name)).join(' · ') + '</p>' : '') +
+    '<h3 class="sec">2. כתובת המערכת של השקעות</h3><div class="row"><input class="f" id="fInvestUrl" type="url" dir="ltr" placeholder="https://….vercel.app" value="' + esc(url) + '" aria-label="כתובת המערכת של השקעות" style="min-width:260px">' + (url ? '<a class="btn small ghost" href="' + esc(url.replace(/\/+$/, '') + '/crm') + '" target="_blank" rel="noopener">פתח ↗</a>' : '') + '</div>' +
+    '<h3 class="sec">3. ייצוא השקעות לקובץ → טעינה במערכת החדשה</h3>' + (srv ? '<div class="row"><a class="btn small" href="/api/crm/backup?scope=invest" download>⬇ ייצוא השקעות לקובץ</a></div><p class="hint">לקוחות, לידים, עסקאות, משימות, תנועות והוצאות של השקעות, ומשתמשי השקעות (אביב, מוקד השקעות) עם הסיסמאות שלהם. בלי שום דבר של פתרונות. במערכת החדשה: "עדכן מקובץ גיבוי" בפס התחתון, ואז "לעבור לעבוד מכאן".</p>' : '<p class="hint">זמין רק מהשרת (danbubub.vercel.app/crm).</p>') +
+    '<h3 class="sec">4. להוריד את השקעות מהמערכת הזו</h3>' + (mv.at ? '<div class="row"><span class="hint grow">השקעות לא מוצגת כאן מ-' + dLabel(dayOf(mv.at)) + '. הנתונים נשמרו.</span><button class="btn small ghost" data-act="invUnmove">החזר את השקעות לכאן</button></div>'
+      : '<div class="row"><button class="btn small" data-act="invMoved">השקעות עברה — הורד אותה מכאן</button></div><p class="hint">אחרי שהמערכת החדשה עובדת. שום דבר לא נמחק — רק לא מוצג כאן. אפשר להחזיר.</p>') + '</section>';
 }
 function vSettleRE() {
   const all = reCard().map((x) => x.month), def = (() => { const d = new Date(today() + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
@@ -14916,6 +14992,18 @@ document.addEventListener('click', async (e) => {
         case 'logout': return logout();
         case 'partnerExpense': return formTx(null, { nature: 'expense', division: 'finance', deductible: true, vatMode: 'incl' });
         case 'newPool': return formPool();
+        case 'invSplitGo': S.f.money = 'settle'; return go('money');
+        case 'invMoveExp': { if (!S.isDan) return; const skip = S.f.invExpSkip || {};
+          const L0 = withAll(() => live(S.expenses).filter((e) => e.division === 'realestate' && e.active !== false && !e.movedTo && !skip[e.id]));
+          if (!L0.length) return toast('לא סומנה אף הוצאה');
+          if (!confirm('להעביר ' + L0.length + ' הוצאות קבועות להר-אל פתרונות מ-12/2026?\nבפתרונות — מאושרות, נכנסות גם לרווח לחלוקה עם ניסים. בהשקעות — נספרות עד 11/2026.')) return;
+          for (const e of L0) { const id = 'mv-' + e.id, { id: _x, ...rest } = e;
+            await write('expenses/' + id, { ...rest, id, division: 'finance', from: '2026-12', approved: true, movedFrom: e.id, until: null, movedTo: null, createdAt: stamp(), updatedAt: stamp(), createdBy: S.me.id });
+            await write('expenses/' + e.id, { until: '2026-11', movedTo: id, movedAt: stamp(), updatedAt: stamp() }, 'update'); }
+          return toast(L0.length + ' הוצאות עברו לפתרונות מ-12/2026'); }
+        case 'invMoved': if (!S.isDan) return; if (!confirm('להוריד את הר-אל השקעות מהמערכת הזו?\nשום דבר לא נמחק. אפשר להחזיר מההגדרות.')) return;
+          await write('settings/main', { investMoved: { at: stamp(), by: S.me.id } }, 'update'); return toast('השקעות הוסרה מכאן');
+        case 'invUnmove': if (!S.isDan) return; await write('settings/main', { investMoved: null }, 'update'); return toast('השקעות חזרה');
         case 'hideTail': S.f.hideTail = !S.f.hideTail; try { localStorage.setItem('harel-hidetail', S.f.hideTail ? '1' : ''); } catch (e) {} return render();
         case 'clientsPdf': return drawer('לקוחות לטיפול — PDF', fs('who', 'סידור / למי', [['stage', 'כל הצוות — לפי שלב, דוח אחד'], ['all', 'כל הצוות — עמוד לכל אחראי'], ...Object.entries(L.resp), ['', 'ללא אחראי']], 'stage', true) +
           '<label class="check"><input type="checkbox" name="hold" value="1"><span>לכלול גם לקוחות בהשהייה</span></label><p class="hint">לכל לקוח: הצעד הבא, המשימות הפתוחות שלו, מסמכים חסרים, פעימות באיחור ופעילות אחרונה. מסודר לפי שלבי הביצוע (כמו "לקוחות ← לפי שלב"), ובתוך כל שלב — מה שבאיחור קודם. ב"לפי שלב" כל הלקוחות בדוח אחד והאחראי רשום על כל לקוח. ב-PDF של המשימות מופיעים בסוף הלקוחות שאין להם משימה פתוחה.</p>',
@@ -15139,6 +15227,8 @@ document.addEventListener('change', async (e) => {
       else await write('settings/main', { cardBalance: v == null ? null : { amount: v, date: today(), by: S.me.id } }, 'update');
       return toast('נשמר — מפת החודש מתעדכנת'); }
     if (el.dataset && el.dataset.readypoa && S.canTask) { const [cid, bank] = el.dataset.readypoa.split('|'), c0 = S.clients.get(cid); if (!c0) return; await write('clients/' + cid, { poa: { ...(c0.poa || {}), [bank]: el.checked ? stamp() : null }, updatedAt: stamp() }, 'update'); return; }
+    if (el.dataset.invexp) { S.f.invExpSkip = { ...(S.f.invExpSkip || {}), [el.dataset.invexp]: !el.checked }; return render(); }
+    if (el.id === 'fInvestUrl' && S.isDan) { const u = String(el.value || '').trim(); if (u && !/^https:\/\/[^\s]+$/.test(u)) return toast('כתובת מלאה, מתחילה ב-https://'); await write('settings/main', { investUrl: u || null }, 'update'); return toast('נשמר'); }
     if (el.id === 'fAttDay') { S.f.attDay = el.value || today(); return render(); }
     if (el.id === 'fAttRepWho') { S.f.attRepWho = el.value; return; }
     if (el.id === 'fReMonth') { S.f.reMonth = el.value; return render(); }
