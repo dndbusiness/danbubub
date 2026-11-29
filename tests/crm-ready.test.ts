@@ -25,4 +25,10 @@ describe('מוכנות להגשה', () => {
     const R = F.readyCalc({ ...base, docs: [{ label: 'ת״ז', ok: true }, { label: 'תלוש', ok: false }] })
     expect(R.full.cats.at(-1)).toMatchObject({ key: 'docs', done: 1, tot: 2 }); expect(R.full.pct).toBe(24) // 4 מתוך 17
   })
+  it('מנהל תיק בגורם המממן: קטגוריה רק כשיש הגשה שיצאה, ונכנסת לאחוז', () => {
+    expect(F.readyCalc(base).digital.cats.some((c: any) => c.key === 'mgr')).toBe(false)
+    const R = F.readyCalc({ ...base, mgrs: [{ label: 'מנהל תיק — מוריה: שרה', ok: true }, { label: 'מנהל תיק — לאומי', ok: false }] })
+    expect(R.digital.cats.at(-1)).toMatchObject({ key: 'mgr', done: 1, tot: 2, missing: 1 })
+    expect(R.digital.pct).toBe(24) // 4 מתוך 17
+  })
 })
