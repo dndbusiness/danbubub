@@ -1700,7 +1700,7 @@ const S = {
   canWrite: false, canTask: false, isOwner: false, ready: false, unlockUntil: 0, privUntil: 0, mailRes: {}, bank: null,
   settings: { tags: [], sources: [], platforms: [], categories: [], vatRate: 0.18, lossSharing: 'shared', nissimPct: 0.5, openingBalance: null, dayCopyToOwner: true },
   view: { tab: 'day', clientId: null }, division: 'all',
-  f: { leadSt: 'todo', leadLim: 120, leadPer: (() => { try { return localStorage.getItem('harel-leadper') || 'month'; } catch (e) { return 'month'; } })(), clientQ: '', clientStatus: 'open', clientTag: '', clientStage: '', clientOwner: '', txQ: '', txNature: '', txMonth: '', taskView: 'lanes', laneDone: false, clientView: 'board', clientAppr: '', clientResp: '', books: 'invoices', bookMonth: null, pnlMonth: null, pnlMode: 'distributable',
+  f: { leadSt: 'todo', leadLim: 120, leadPer: (() => { try { return localStorage.getItem('harel-leadper') || 'month'; } catch (e) { return 'month'; } })(), clientQ: '', clientStatus: 'open', clientTag: '', clientStage: '', clientOwner: '', txQ: '', txNature: '', txMonth: '', taskView: 'lanes', laneDone: false, clientView: 'board', clientAppr: '', clientResp: '', clientMgr: '', hideTail: (() => { try { return !!localStorage.getItem('harel-hidetail'); } catch (e) { return false; } })(), books: 'invoices', bookMonth: null, pnlMonth: null, pnlMode: 'distributable',
        money: 'pnl', mkt: 'funnel', rep: 'weekly', repWeek: null, repMonth: null, svc: 'open', closeStep: 0 },
 };
 if (window.__harelServer) COLL.push('aiJobs'); /* בשרת: בקשות הניתוח שבתור ל-Claude על המנוי — כדי שהכרטיס יראה מה ממתין */
@@ -2893,6 +2893,37 @@ async function mkFolders() { const list = live(S.clients).filter(inDiv).filter((
 const hideKind = (c) => !c ? null : c.approval === 'rejected' ? 'rej' : (c.approval === 'cancelled' || c.status === 'cancelled') ? 'cxl' : null;
 const isRejected = (c) => !!hideKind(c); /* מוסתר מכל הרשימות */
 const REJ_Q = /לא\s*אושר[וה]?/g, CXL_Q = /מ?בוטל[הו]?/g;
+/* ══ גבייה פתוחה ומנהלי תיק — פונקציות טהורות (דן 29/11) ══ */
+const TAIL_STAGES = ['execution', 'post_execution', 'completed'];
+/* "בביצוע / השלמות / בגבייה" — מה שאפשר להסתיר מהרשימות */
+const tailCase = (c) => !!c && (TAIL_STAGES.includes(c.stage) || c.status === 'won' || (c.submissions || []).some((s) => s && s.status === 'executed'));
+const AFTER_STAGES = ['approved_in_principle', 'appraisal', 'lawyer_signing', 'execution', 'post_execution', 'completed'];
+/* אחרי אישור = כסף בטוח: אושר / הסתיים, הגשה שאושרה או בוצעה, או שלב שאחרי האישור העקרוני */
+const afterApproval = (c) => !!c && (['approved', 'finished'].includes(c.approval) || c.status === 'won' || AFTER_STAGES.includes(c.stage) || (c.submissions || []).some((s) => s && ['approved', 'executed'].includes(s.status)));
+/* items: [{ c, open }] — רק פתוחים לגביה (open > 0). מחזיר אחרי / לפני אישור ולפי שלב */
+function collSplit(items, stageOrder) {
+  const r2c = (v) => Math.round(v * 100) / 100, add = (b, it) => { b.n++; b.open = r2c(b.open + it.open); b.ids.push(it.c.id); };
+  const mk = () => ({ n: 0, open: 0, ids: [] }), out = { all: mk(), after: mk(), before: mk(), stages: [] }, byStage = {};
+  items.filter((it) => it && it.c && it.open > 0).forEach((it) => { const k = it.c.stage || '', aft = afterApproval(it.c);
+    add(out.all, it); add(aft ? out.after : out.before, it);
+    const b = byStage[k] || (byStage[k] = { stage: k, ...mk(), after: 0, before: 0 }); add(b, it); if (aft) b.after = r2c(b.after + it.open); else b.before = r2c(b.before + it.open); });
+  const keys = [...(stageOrder || []), ...Object.keys(byStage).filter((k) => !(stageOrder || []).includes(k))];
+  out.stages = keys.filter((k) => byStage[k]).map((k) => byStage[k]);
+  return out;
+}
+/* מנהל תיק בגורם המממן — נרשם על כל הגשה. השם המנורמל הוא המפתח לסינון */
+const mgrKey = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+const subMgrs = (c) => ((c && c.submissions) || []).filter((s) => s && s.bank && s.status !== 'declined' && mgrKey(s.mgrName)).map((s) => ({ name: mgrKey(s.mgrName), bank: s.bank, phone: s.mgrPhone || '', email: s.mgrEmail || '' }));
+/* הגשות שיצאו לגוף ועוד בלי מנהל תיק — חלק מהצ'קליסט של ההגשה */
+const subsNoMgr = (c) => ((c && c.submissions) || []).filter((s) => s && s.bank && !['prep', 'declined'].includes(s.status) && !mgrKey(s.mgrName));
+/* ספר מנהלי התיק מכל התיקים: שם → טלפון, מייל, גופים ומספר תיקים */
+function mgrDirectory(clients) {
+  const D = {};
+  (clients || []).forEach((c) => subMgrs(c).forEach((m) => { const d = D[m.name] || (D[m.name] = { name: m.name, phone: '', email: '', banks: [], ids: [] });
+    if (m.phone && !d.phone) d.phone = m.phone; if (m.email && !d.email) d.email = m.email; if (!d.banks.includes(m.bank)) d.banks.push(m.bank); if (!d.ids.includes(c.id)) d.ids.push(c.id); }));
+  return Object.values(D).sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name, 'he'));
+}
+/* ══ סוף גבייה פתוחה ומנהלי תיק ══ */
 function vClientsInner() {
   const f = S.f, q0 = String(f.clientQ || ''), qRej = /לא\s*אושר/.test(q0), qCxl = /בוטל/.test(q0), qText = q0.replace(REJ_Q, '').replace(CXL_Q, '').trim();
   const showRej = qRej || f.clientAppr === 'rejected', showCxl = qCxl || f.clientAppr === 'cancelled' || f.clientStatus === 'cancelled';
@@ -2903,15 +2934,21 @@ function vClientsInner() {
     (!(qRej || qCxl) || (qRej && hideKind(c) === 'rej') || (qCxl && hideKind(c) === 'cxl')) && (!qText || [c.name, c.phone, c.email, c.notes, c.source, c.docsNote, c.sheetNote, c.service, ...(c.tags || [])].some((v) => String(v || '').includes(qText))) &&
     (anyStatus || !f.clientStatus || c.status === f.clientStatus) && (!f.clientTag || (c.tags || []).includes(f.clientTag)) &&
     (!f.clientStage || c.stage === f.clientStage) && (!f.clientOwner || caseUser(c) === f.clientOwner) &&
-    (!f.clientResp || (c.resp || '') === f.clientResp) && (!f.clientAppr || (f.clientAppr === 'not_ok' ? notOk(c) : c.approval === f.clientAppr));
+    (!f.clientResp || (c.resp || '') === f.clientResp) && (!f.clientAppr || (f.clientAppr === 'not_ok' ? notOk(c) : c.approval === f.clientAppr)) &&
+    (!f.clientMgr || subMgrs(c).some((m) => m.name === f.clientMgr));
   const byOpen = (a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he');
   /* סינון הסטטוס (ברירת מחדל "פתוח") חל רק על הטבלה — לפי סטטוס / הסתיימו / לא אושרו מציגים את כולם. חיפוש "לא אושר" — מכל הסטטוסים */
-  const rows = all.filter((c) => match(c, f.clientView !== 'table' || qRej || qCxl)).sort((a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he'));
-  const views = [['board', 'לוח מעקב'], ['table', 'לפי שלב'], ['status', 'לפי סטטוס'], ['notok', 'לא אושרו (' + all.filter((c) => notOk(c) && c.status !== 'cancelled').length + ')'], ['done', 'הסתיימו (' + all.filter((c) => c.status === 'won').length + ')'], ['interest', 'מתעניינים (' + live(S.leads).filter(isLeadOpen).length + ')']];
+  /* דן 29/11: "לא חייב לראות כל היום" — מסתירים בביצוע / השלמות לאחר ביצוע / בגבייה. לא חל על "הסתיימו" ו"גבייה פתוחה" */
+  const hideT = !!f.hideTail && !['done', 'coll'].includes(f.clientView), nTail = all.filter(tailCase).length;
+  const rows = all.filter((c) => match(c, f.clientView !== 'table' || qRej || qCxl)).filter((c) => !hideT || !tailCase(c)).sort((a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he'));
+  const mgrs = mgrDirectory(all);
+  const views = [['board', 'לוח מעקב'], ['table', 'לפי שלב'], ['status', 'לפי סטטוס'], ['mgr', 'לפי מנהל תיק' + (mgrs.length ? ' (' + mgrs.length + ')' : '')], ['notok', 'לא אושרו (' + all.filter((c) => notOk(c) && c.status !== 'cancelled').length + ')'], ...(S.isOwner ? [['coll', 'גבייה פתוחה']] : []), ['done', 'הסתיימו (' + all.filter((c) => c.status === 'won').length + ')'], ['interest', 'מתעניינים (' + live(S.leads).filter(isLeadOpen).length + ')']];
   let body;
   if ((qRej || qCxl) && f.clientView === 'board') { const t = [qRej ? 'לא אושר' : '', qCxl ? 'בוטל' : ''].filter(Boolean).join(' / ');
     body = '<section class="card"><header><h2>' + t + '</h2><span class="pill open">' + rows.length + '</span><span class="hint">מוצגים רק כשמחפשים "' + t + '"</span></header>' + (rows.length ? clientTable(rows, false) : '<p class="empty">אין לקוחות כאלה</p>') + '</section>'; }
-  else if (f.clientView === 'board') body = vClientBoard(all);
+  else if (f.clientView === 'board') body = vClientBoard(hideT ? all.filter((c) => !tailCase(c)) : all);
+  else if (f.clientView === 'mgr') body = vClientMgr(rows, mgrs);
+  else if (f.clientView === 'coll' && S.isOwner) body = vCollDash(all.filter((c) => match(c, true)));
   else if (f.clientView === 'dan' || f.clientView === 'stuck') {
     const g = (f.clientView === 'dan' ? all.filter((c) => ['open', 'hold'].includes(c.status) && (fileOf(c.id) || {}).needsDan) : stuckFiles()).filter((c) => !f.clientResp || (c.resp || '') === f.clientResp);
     body = '<section class="card"><header><h2>' + (f.clientView === 'dan' ? 'ממתינים לאישור דן' : 'תיקים תקועים — 3 ימי עבודה בלי תזוזה') + (f.clientResp ? ' · ' + esc(L.resp[f.clientResp] || f.clientResp) : '') + '</h2><span class="pill open">' + g.length + '</span><span class="grow"></span><button class="btn small ghost" data-cview="board">← ללוח</button></header>' +
@@ -2945,8 +2982,37 @@ function vClientsInner() {
       sel('fClientResp', 'אחראי', [['', 'כל האחראים'], ...respEntries(S.division === 'all' ? null : S.division).filter(([k]) => { const pd = PERSON_DIVS(k); return !pd || pd.some(canSeeDiv); })], f.clientResp) +
       sel('fClientStatus', 'סטטוס', [['', 'כל הסטטוסים'], ...Object.entries(L.status)], f.clientStatus) +
       sel('fClientStage', 'שלב', [['', 'כל השלבים'], ...STAGE_ORDER.map((k) => [k, L.stage[k]])], f.clientStage) +
+      (mgrs.length || f.clientMgr ? sel('fClientMgr', 'מנהל תיק', [['', 'כל מנהלי התיק'], ...mgrs.map((m) => [m.name, m.name + ' · ' + m.banks.join(', ')])], f.clientMgr) : '') +
       (tags.length ? sel('fClientTag', 'תגית', [['', 'כל התגיות'], ...tags.map((t) => [t, t])], f.clientTag) : '') +
+      (['done', 'coll', 'interest'].includes(f.clientView) ? '' : '<button class="btn small' + (f.hideTail ? ' primary' : '') + '" data-act="hideTail" aria-pressed="' + !!f.hideTail + '" title="בביצוע · השלמות לאחר ביצוע · הושלמה · בגבייה">' + (f.hideTail ? '👁 הצג בביצוע והשלמות (' + nTail + ')' : 'הסתר בביצוע והשלמות (' + nTail + ')') + '</button>') +
     '</div></section>' + body;
+}
+/* לפי מנהל תיק (דן 29/11): "אני איתה בשיחה, אני רוצה לדבר איתה על כל התיקים שרשומים אצלה" — לפי שלב */
+function vClientMgr(rows, mgrs) {
+  const f = S.f, cur = f.clientMgr && mgrs.find((m) => m.name === f.clientMgr);
+  if (!mgrs.length) return '<section class="card"><p class="empty">עוד לא נרשם מנהל תיק באף הגשה. רושמים אותו בכרטיס הלקוח ← עריכת הגשות לגופים ← 👤, או בטופס ההגשה.</p></section>';
+  const seg = '<div class="seg" role="group" aria-label="מנהל תיק" style="margin:0 0 12px;flex-wrap:wrap">' + mgrs.map((m) => '<button data-clmgr="' + esc(m.name) + '" aria-pressed="' + (f.clientMgr === m.name) + '">' + esc(m.name) + ' <span class="hint">' + esc(m.banks.join(', ')) + ' · ' + m.ids.length + '</span></button>').join('') + '</div>';
+  if (!cur) return seg + '<section class="card"><header><h2>מנהלי התיק בגופים</h2><span class="pill committed">' + mgrs.length + '</span><span class="hint">לחיצה — כל התיקים שלה לפי שלב</span></header><div class="scroll"><table><thead><tr><th>מנהל/ת תיק</th><th>גוף</th><th>טלפון</th><th>תיקים</th><th>פעילים</th></tr></thead><tbody>' +
+    mgrs.map((m) => '<tr class="clickable" data-clmgrrow="' + esc(m.name) + '"><td class="wide"><b>' + esc(m.name) + '</b></td><td>' + esc(m.banks.join(', ')) + '</td><td class="num" dir="ltr">' + esc(m.phone || '') + '</td><td class="num">' + m.ids.length + '</td><td class="num">' + m.ids.filter((id) => { const c = S.clients.get(id); return c && ['open', 'hold'].includes(c.status); }).length + '</td></tr>').join('') + '</tbody></table></div></section>';
+  const mine = rows.filter((c) => subMgrs(c).some((m) => m.name === cur.name)), act = mine.filter((c) => c.status !== 'won'), won = mine.filter((c) => c.status === 'won');
+  const head = '<section class="card"><header><h2>👤 ' + esc(cur.name) + '</h2><span class="pill committed">' + mine.length + '</span><span class="hint">' + esc(cur.banks.join(', ')) + '</span><span class="grow"></span>' +
+    (cur.phone ? '<a class="btn small" href="tel:' + esc(cur.phone.replace(/[^\d+]/g, '')) + '">📞 ' + esc(cur.phone) + '</a>' : '') + (cur.email ? '<a class="btn small ghost" href="mailto:' + esc(cur.email) + '">✉ ' + esc(cur.email) + '</a>' : '') + '<button class="btn small ghost" data-clmgr="">כל המנהלים</button></header>' +
+    '<p class="hint" style="margin:0">ההגשות שלה: ' + mine.map((c) => esc(c.name) + ' (' + esc(subMgrs(c).filter((m) => m.name === cur.name).map((m) => m.bank).join(', ')) + ')').join(' · ') + '</p></section>';
+  const keys = [...CLIENT_STAGE_GROUPS, ...new Set(act.map((c) => c.stage || '').filter((k) => !CLIENT_STAGE_GROUPS.includes(k)))];
+  return seg + head + (keys.map((k) => { const g = act.filter((c) => (c.stage || '') === k); return g.length ? '<section class="card"><header><h2>' + esc(L.stage[k] || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' + (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') || '<section class="card"><p class="empty">אין תיקים פעילים אצלה' + (S.f.hideTail ? ' (מוסתרים בביצוע והשלמות)' : '') + '</p></section>') +
+    (won.length ? '<details class="card"><summary><b>הסתיימו</b> <span class="pill actual">' + won.length + '</span></summary>' + clientTable(won, false) + '</details>' : '');
+}
+/* גבייה פתוחה (דן 29/11): מי פתוח לגביה אחרי אישור (כסף בטוח), לפני אישור, ובכל שלב. כל ריבוע נפתח לרשימה */
+function vCollDash(list) {
+  const items = list.map((c) => ({ c, open: clientMoney(c).open })), R = collSplit(items, CLIENT_STAGE_GROUPS), pick = S.f.collPick || 'after';
+  const tile = (key, label, b, tone, sub) => '<button class="card kpi click" style="text-align:start;border-inline-start:4px solid var(--' + tone + ')' + (pick === key ? ';outline:2px solid var(--' + tone + ')' : '') + '" data-collpick="' + esc(key) + '" aria-pressed="' + (pick === key) + '"><h3>' + esc(label) + '</h3><span class="v num m ' + (b.n ? tone : 'muted') + '">' + plain(b.open) + '</span><span class="hint">' + b.n + ' תיקים' + (sub ? ' · ' + sub : '') + '</span></button>';
+  const st = R.stages.map((b) => tile('stage:' + b.stage, L.stage[b.stage] || 'בלי שלב', b, b.after >= b.before ? 'committed' : 'expected', (b.after ? 'אחרי אישור ' + plain(b.after) : '') + (b.after && b.before ? ' · ' : '') + (b.before ? 'לפני ' + plain(b.before) : ''))).join('');
+  const ids = pick === 'all' ? R.all.ids : pick === 'before' ? R.before.ids : pick.startsWith('stage:') ? ((R.stages.find((b) => 'stage:' + b.stage === pick) || {}).ids || []) : R.after.ids;
+  const g = ids.map((id) => S.clients.get(id)).filter(Boolean).sort((a, b) => clientMoney(b).open - clientMoney(a).open);
+  const title = pick === 'all' ? 'כל הפתוח לגביה' : pick === 'before' ? 'פתוח לגביה — לפני אישור' : pick.startsWith('stage:') ? 'פתוח לגביה — ' + (L.stage[pick.slice(6)] || 'בלי שלב') : 'פתוח לגביה — אחרי אישור (כסף בטוח)';
+  return '<div class="grid4" style="margin-bottom:12px">' + tile('after', 'אחרי אישור — כסף בטוח', R.after, 'committed', 'אושר / בשלבים שאחרי האישור') + tile('before', 'לפני אישור', R.before, 'expected', 'עוד לא אושר — פוטנציאל') + tile('all', 'סה״כ פתוח לגביה', R.all, 'open', '') + '</div>' +
+    '<h3 class="sec">לפי שלב</h3><div class="grid4" style="margin-bottom:16px">' + (st || '<p class="empty">אין פתוח לגביה</p>') + '</div>' +
+    '<section class="card"><header><h2>' + esc(title) + '</h2><span class="pill ' + (pick === 'before' ? 'expected' : 'committed') + '">' + g.length + '</span><span class="hint">' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span></header>' + clientTable(g, false) + '</section>';
 }
 /* לוח מעקב לקוחות כמו בכוורת: לכל שלב — כמה, כמה לאישור דן; לפי אחראי. כל מספר נפתח לרשימה */
 function vClientBoard(all) {
@@ -2998,6 +3064,8 @@ function nextCell(c, compact) {
     (c.tableNote ? '<div style="margin-top:3px"><span class="hint">הערה:</span> ' + linkify(c.tableNote, 140) + '</div>' : '') +
     (S.canClient && !compact ? ' <button class="btn small ghost" data-tablenote="' + esc(c.id) + '" title="הערה שמופיעה כאן — לא משימה">' + (c.tableNote ? '✎' : '+ הערה') + '</button>' : '');
 }
+/* "אישור גבייה מלאה" (דן 29/11): רק דן. תיק שנסגר ועוד פתוח לגביה, או תיק פתוח בביצוע / השלמות */
+const fullCollOk = (c, m) => S.isOwner && !(c.status === 'won' && (c.settledAt || m.open <= 0)) && (c.status === 'won' || (['open', 'hold'].includes(c.status) && tailCase(c)));
 function clientTable(rows, compact) {
   if (!rows.length) return '<p class="empty">אין לקוחות להצגה</p>';
   const $$ = S.isOwner;
@@ -3011,7 +3079,7 @@ function clientTable(rows, compact) {
       '<td>' + respChip(c.resp) + '</td><td>' + approvalPill(c) + '</td>' +
       '<td><span class="pill ' + (c.status === 'open' ? 'committed' : c.status === 'won' ? 'actual' : 'muted') + '">' + (L.stage[c.stage] || '—') + '</span></td>' +
       ($$ ? '<td>' + money(m.fee) + '</td>' + (compact ? '' : '<td>' + money(m.collected, { tone: m.collected ? 'actual' : 'muted' }) + '</td>') +
-        '<td>' + (m.open ? money(m.open, { tone: 'expected' }) + (c.status === 'won' && !compact ? ' <button class="btn small ghost" data-settle="' + esc(c.id) + '" title="סגירת התיק בלי לגבות את היתרה">סגור תיק</button>' : '') : m.writeOff ? '<span class="pill muted" title="נסגר עם פער של ' + esc(plain(m.writeOff)) + '">✓ נסגר</span>' : '<span class="pill actual">✓</span>') + '</td>' : '') +
+        '<td>' + (m.open ? money(m.open, { tone: 'expected' }) : m.writeOff ? '<span class="pill muted" title="נסגר עם פער של ' + esc(plain(m.writeOff)) + '">✓ נסגר</span>' : '<span class="pill actual">✓</span>') + (!compact && fullCollOk(c, m) ? ' <button class="btn small ghost" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</td>' : '') +
       '<td class="num">' + (ot ? '<span class="pill committed">' + ot + '</span>' : '<span class="hint">0</span>') + (S.canTask && !compact ? ' <button class="btn small ghost" data-addtaskfor="' + esc(c.id) + '" aria-label="משימה ל' + esc(c.name) + '">+</button>' : '') + '</td>' +
       /* דן 21/10: בעמודת הצעד הבא — הצעד הבא שנקבע, וכל המשימות הפתוחות של הלקוח: מי עושה ומה. ואחריהן ההערה הקבועה */
       '<td class="wide" style="min-width:220px">' + nextCell(c, compact) + '</td></tr>';
@@ -3095,7 +3163,7 @@ function vClient(id) {
       '<small class="hint">' + (c.expectedPayDate && payExpAmt(c) ? 'בתזרים: ' + plain(payExpAmt(c)) + ' ב-' + dLabel(c.expectedPayDate) + (payConfOf(c) === 'low' ? ' — לא נספר (לא לבנות)' : '') : 'ממלאים תאריך — ונכנס לתזרים') + '</small></div>';
   const tiles = !S.isOwner ? '' : '<div class="mtiles">' +
       mt('wallet', 'שכר טרחה', money(m.fee), '<small>הוצאות ישירות ' + plain(m.direct) + '</small>') +
-      mt('check', 'נגבה', money(m.collected, { tone: 'actual' }), '<small>' + (m.open > 0 ? 'עוד ' + plain(m.open) + ' לא נגבה' : m.writeOff ? 'התיק נסגר עם פער של ' + plain(m.writeOff) + (w ? ' <button class="btn small ghost" data-unsettle="' + esc(c.id) + '">פתח מחדש</button>' : '') : 'אין יתרה פתוחה') + (m.open > 0 && c.status === 'won' && w ? ' <button class="btn small" data-settle="' + esc(c.id) + '">סגור תיק עם הפער</button>' : '') + '</small>', 't-actual') +
+      mt('check', 'נגבה', money(m.collected, { tone: 'actual' }), '<small>' + (m.open > 0 ? 'עוד ' + plain(m.open) + ' לא נגבה' : m.writeOff ? 'התיק נסגר עם פער של ' + plain(m.writeOff) + (w ? ' <button class="btn small ghost" data-unsettle="' + esc(c.id) + '">פתח מחדש</button>' : '') : 'אין יתרה פתוחה') + (fullCollOk(c, m) ? ' <button class="btn small" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</small>', 't-actual') +
       mt('clock', 'פתוח לגביה', money(m.open, { tone: m.open ? 'expected' : 'muted' }), payWhen, 't-expected wide') +
       mt('trend', 'תרומה נטו', money(m.net, { tone: m.net < 0 ? 'open' : 'committed' }), '<small>אחרי הוצאות ישירות</small>', 't-net') + '</div>';
   /* דן, 21/10: "תמיד יופיעו משימות פתוחות ללקוח במסך גדול יותר" — לרוחב, מתחת לציר */
@@ -3113,6 +3181,7 @@ function vClient(id) {
         (c.division === 'realestate' ? '' : '<details class="card csec"' + (S.f.subsOpen === c.id ? ' open' : '') + ' data-csec="subs"><summary><b>עריכת הגשות לגופים</b> <span class="pill muted">' + (c.submissions || []).length + '</span><span class="hint"> · סטטוס, סכום, תאריך העברה</span></summary><div class="row" style="justify-content:flex-end;margin:6px 0">' + (w ? '<button class="btn small" data-act="addSub">+ הגשה</button>' : '') + '</div>' +
           ((c.submissions || []).length ? '<div class="scroll"><table><tbody>' + c.submissions.map((s, i) => '<tr><td class="wide">' + esc(s.bank) + '</td>' +
             '<td>' + (w ? '<select class="f" data-substatus="' + i + '" aria-label="סטטוס הגשה">' + Object.entries(L.sub).map(([k, v]) => '<option value="' + k + '"' + (s.status === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' : '<span class="pill committed">' + (L.sub[s.status] || s.status) + '</span>') + '</td>' +
+            '<td>' + (mgrKey(s.mgrName) ? '<button class="btn small ghost" data-submgr="' + i + '" title="מנהל התיק אצל הגוף' + (s.mgrPhone ? ' · ' + esc(s.mgrPhone) : '') + '">👤 ' + esc(mgrKey(s.mgrName)) + '</button>' : ['prep', 'declined'].includes(s.status) ? '' : (w ? '<button class="btn small" data-submgr="' + i + '"><span class="pill open">✗</span> חסר מנהל תיק</button>' : '<span class="pill open">חסר מנהל תיק</span>')) + '</td>' +
             '<td>' + (s.amount ? money(s.amount, { tone: 'muted' }) : '') + '</td><td class="num">' + (s.transferredAt ? dLabel(s.transferredAt) : '') + '</td>' +
             (s.status === 'executed' ? '<td><input class="f" type="number" min="1" max="480" step="1" style="width:84px" data-subm="' + i + '" value="' + esc(s.months || '') + '" placeholder="חודשים" title="תקופת ההלוואה בחודשים"' + (w ? '' : ' disabled') + '></td><td><label class="check" style="border:0;padding:0"><input type="checkbox" class="cb" data-subb="' + i + '"' + (s.balloon ? ' checked' : '') + (w ? '' : ' disabled') + '><span>בלון</span></label></td>' : '<td></td><td></td>') + '</tr>').join('') + '</tbody></table></div>' +
             (refiOf(c).length ? refiOf(c).map((x) => '<p class="hint">' + (x.due ? '<span class="pill open">מחזור</span> ' : '') + esc(x.bank) + ': ' + (x.balloon ? 'הבלון' : 'ההלוואה') + ' מסתיים ב-' + dLabel(x.end) + (x.due ? ' — הגיע הזמן להציע מחזור' : ' · תזכורת ' + dLabel(x.from)) + '</p>').join('') : '')
@@ -3142,7 +3211,8 @@ function readyCalc(inp) {
   const cat = (key, label, items) => { const done = items.filter((i) => i.ok === true).length, warn = items.filter((i) => i.ok === 'warn').length; return { key, label, items, done, tot: items.length, missing: items.length - done - warn, warn, pct: pct(done + warn * 0.5, items.length) }; };
   const ptiItem = inp.pti == null ? { label: 'חסרים הכנסות או החזר חודשי', ok: false } : inp.pti <= 0.4 ? { label: 'יחס החזר ' + Math.round(inp.pti * 100) + '% — תקין', ok: true } : inp.pti <= 0.5 ? { label: 'יחס החזר ' + Math.round(inp.pti * 100) + '% — בין 40% ל-50% (משקל סיכון גבוה)', ok: 'warn' } : { label: 'יחס החזר ' + Math.round(inp.pti * 100) + '% — מעל 50%', ok: false };
   const ltvItem = inp.ltv == null ? { label: 'חסרים שווי נכס או סכום', ok: false } : inp.ltv <= inp.ltvMax ? { label: 'אחוז מימון ' + Math.round(inp.ltv * 100) + '% — עד ' + Math.round(inp.ltvMax * 100) + '%', ok: true } : { label: 'אחוז מימון ' + Math.round(inp.ltv * 100) + '% — מעל ' + Math.round(inp.ltvMax * 100) + '%', ok: false };
-  const dig = [cat('poa', 'כתב הסמכה — 4 הבנקים הגדולים', inp.poa || []), cat('data', 'נתוני הבקשה', inp.data || []), cat('pti', 'יחס החזר (הוראה 329)', [ptiItem]), cat('ltv', 'אחוז מימון', [ltvItem]), cat('reg', 'עמידה ברגולציה', inp.regs || [])];
+  const dig = [cat('poa', 'כתב הסמכה — 4 הבנקים הגדולים', inp.poa || []), cat('data', 'נתוני הבקשה', inp.data || []), cat('pti', 'יחס החזר (הוראה 329)', [ptiItem]), cat('ltv', 'אחוז מימון', [ltvItem]), cat('reg', 'עמידה ברגולציה', inp.regs || []),
+    ...(inp.mgrs && inp.mgrs.length ? [cat('mgr', 'מנהל תיק בגורם המממן', inp.mgrs)] : [])];
   const full = [...dig, cat('docs', 'מסמכים', inp.docs && inp.docs.length ? inp.docs : [{ label: 'עוד אין רשימת מסמכים לתיק', ok: false }])];
   const sum = (L0) => { const t = L0.reduce((a, c) => a + c.tot, 0), d = L0.reduce((a, c) => a + c.done + c.warn * 0.5, 0); return t ? Math.round(d / t * 100) : 0; };
   const T = dig.reduce((a, c) => a + c.tot, 0), next = dig.filter((c) => c.missing > 0).sort((a, b) => b.missing - a.missing || a.tot - b.tot)[0] || null;
@@ -3162,7 +3232,9 @@ function readyInput(c) {
   const regs = [{ label: 'תקופה עד 30 שנה' + (C.years ? ' (' + C.years + ')' : ''), ok: !C.years ? false : C.years <= 30 }, { label: endAge == null ? 'גיל בסוף ההלוואה — חסר תאריך לידה' : 'גיל בסוף ההלוואה ' + endAge + (endAge <= 85 ? '' : ' — מעל 85'), ok: endAge != null && endAge <= 85 },
     { label: cr.restricted || cr.bankruptcy ? 'חשבון מוגבל / הליך חדלות פירעון' : 'אין הגבלה או חדלות פירעון', ok: !(cr.restricted || cr.bankruptcy) }];
   const docs = (c.checklist || []).map((i) => ({ label: i.label, ok: i.status === 'done' }));
-  return { poa, data, pti: C.pti, ltv: C.ltv, ltvMax, regs, docs };
+  /* דן 29/11: לכל הגשה שיצאה — מי מנהל התיק אצל הגוף */
+  const mgrs = (c.submissions || []).filter((s) => s && s.bank && !['prep', 'declined'].includes(s.status)).map((s) => ({ label: 'מנהל תיק — ' + s.bank + (mgrKey(s.mgrName) ? ': ' + mgrKey(s.mgrName) : ''), ok: !!mgrKey(s.mgrName) }));
+  return { poa, data, pti: C.pti, ltv: C.ltv, ltvMax, regs, docs, mgrs };
 }
 function readyCard(c) {
   if ((c.division || 'finance') === 'realestate') return ''; if (window.__harelServer && (S.signRes || {})[c.id] === undefined) { S.signRes = S.signRes || {}; S.signRes[c.id] = null; setTimeout(() => signLoad(c), 30); }
@@ -3171,7 +3243,7 @@ function readyCard(c) {
   const icon = (k) => k.missing ? '<span class="pill open">✗</span>' : k.warn ? '<span class="pill expected">!</span>' : '<span class="pill actual">✓</span>';
   const row = (k) => '<details class="rcat"' + ((S.f.readyOpen || {})[c.id + k.key] ? ' open' : '') + ' data-readyopen="' + esc(c.id + k.key) + '"><summary class="row" style="gap:8px;align-items:center;cursor:pointer;padding:8px 0">' + icon(k) + '<b class="grow">' + esc(k.label) + '</b><span class="hint">' + (k.missing ? k.missing + ' חסרים' : k.warn ? k.warn + ' לטיפול' : 'הושלם') + '</span><span class="cbt" style="width:90px" aria-hidden="true"><i style="width:' + k.pct + '%"></i></span><span class="num hint" style="width:36px">' + k.pct + '%</span></summary>' +
     '<div style="padding:0 6px 8px">' + k.items.map((i, ix) => '<div class="row" style="gap:6px;align-items:center">' + (k.key === 'poa' && w ? '<input type="checkbox" class="cb" data-readypoa="' + esc(c.id + '|' + i.bank) + '"' + (i.ok ? ' checked' : '') + ' aria-label="' + esc(i.label) + '">' : (i.ok === true ? '✓' : i.ok === 'warn' ? '!' : '✗')) + '<span' + (i.ok === true ? ' class="hint"' : '') + '>' + esc(i.label) + '</span></div>').join('') +
-      (k.key === 'poa' ? '<p class="hint" style="margin:4px 0 0">מסומן לבד כשנחתם כתב הסמכה של הבנק במערכת; חתום במקום אחר — מסמנים כאן.</p>' : k.key === 'data' || k.key === 'reg' || k.key === 'pti' || k.key === 'ltv' ? '<button class="btn small ghost" data-intake="' + esc(c.id) + '" style="margin-top:4px">הכר את הלקוח ↗</button>' : '') + '</div></details>';
+      (k.key === 'poa' ? '<p class="hint" style="margin:4px 0 0">מסומן לבד כשנחתם כתב הסמכה של הבנק במערכת; חתום במקום אחר — מסמנים כאן.</p>' : k.key === 'data' || k.key === 'reg' || k.key === 'pti' || k.key === 'ltv' ? '<button class="btn small ghost" data-intake="' + esc(c.id) + '" style="margin-top:4px">הכר את הלקוח ↗</button>' : k.key === 'mgr' && w ? '<button class="btn small ghost" data-act="addSubMgr" style="margin-top:4px">רשום מנהל תיק</button>' : '') + '</div></details>';
   const nx = Rd.next;
   return '<section class="card" id="readyCard"><header><h2>מוכנות התיק להגשה לבנקים</h2></header>' +
     '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:8px">' + [['digital', 'הגשה דיגיטלית', 'כתב הסמכה ונתונים — בלי מסמכים'], ['full', 'הגשה עם מסמכים', 'הכל + המסמכים']].map(([k, t, sub]) => '<button class="card" style="display:flex;gap:8px;align-items:center;padding:8px 12px;text-align:start;border:2px solid var(--' + (mode === k ? 'committed' : 'border') + ')" data-readymode="' + esc(c.id + '|' + k) + '">' + ring(Rd[k].pct) + '<span><b>' + t + '</b><br><small class="hint">' + sub + '</small></span></button>').join('') + '</div>' +
@@ -8661,9 +8733,10 @@ function formSubEdit(c, i) {
   const names = [...new Set([...live(S.lenders).map((l) => l.name), ...FUND_KB.map((f) => f.name)])].sort();
   drawer(isNew ? 'הגשה לקרן — ' + c.name : 'עריכה — ' + s.bank, fi('bank', 'קרן *', s.bank || '', 'text', 'list="dlLenders" required', true) + fs('status', 'סטטוס', Object.entries(SUBST), s.status || 'submitted') + fi('submittedAt', 'תאריך הגשה', s.submittedAt || today(), 'date') +
     fi('amount', 'סכום', s.amount || '', 'number', 'min="0" step="1000"') + fi('rate', 'ריבית %', s.rate || '', 'number', 'step="0.01"') + fi('years', 'שנים', s.years || '', 'number', 'step="1"') + fi('ltv', 'שעבוד %', s.ltv || '', 'number', 'step="1"') +
+    mgrFields(s) +
     fi('terms', 'תנאים (עמלות, בלון, קנס פירעון…)', s.terms || '', 'text', '', true) + ft('review', 'איך התיק עבר את הבחינה', s.review || '') + dl('dlLenders', names),
     async (d) => { const bank = String(d.bank || '').trim(); if (!bank) return 'חסר שם קרן';
-      const row = { ...s, bank, status: d.status, submittedAt: d.submittedAt || null, amount: d.amount ? r2(d.amount) : null, rate: d.rate ? Number(d.rate) : null, years: d.years ? Number(d.years) : null, ltv: d.ltv ? Number(d.ltv) : null, terms: String(d.terms || '').trim(), review: String(d.review || '').trim(), at: s.at || stamp() };
+      const row = { ...s, ...mgrFrom(d), bank, status: d.status, submittedAt: d.submittedAt || null, amount: d.amount ? r2(d.amount) : null, rate: d.rate ? Number(d.rate) : null, years: d.years ? Number(d.years) : null, ltv: d.ltv ? Number(d.ltv) : null, terms: String(d.terms || '').trim(), review: String(d.review || '').trim(), at: s.at || stamp() };
       const list = [...(c.submissions || [])]; if (isNew) list.push(row); else list[Number(i)] = row;
       await write('clients/' + c.id, { submissions: list, updatedAt: stamp() }, 'update', { journal: true });
       await logClient(c.id, (isNew ? 'הוגש ל' : 'עודכן: ') + bank + ' · ' + (SUBST[d.status] || '')).catch(() => {}); toast('נשמר'); });
@@ -10571,12 +10644,23 @@ function formLender(l, name) {
     async (d) => { if (!String(d.name || '').trim()) return 'חסר שם'; const id = isNew ? 'l-' + slug(d.name) : l.id;
       await write('lenders/' + id, { ...l, id, name: d.name.trim(), type: d.type || null, contact: d.contact.trim(), phone: d.phone.trim(), email: String(d.email || '').trim(), notes: d.notes, updatedAt: stamp() }); toast('נשמר'); });
 }
+/* מנהל התיק אצל הגוף (דן 29/11): שדות משותפים לטפסי ההגשה. שם מוכר — הטלפון והמייל מתמלאים מהתיקים הקודמים */
+const mgrFields = (s) => '<h3 class="sec">מנהל התיק אצל הגוף <span class="hint">— חובה בהגשה</span></h3>' + fi('mgrName', 'שם מנהל/ת התיק', s.mgrName || '', 'text', 'list="dlMgrs" autocomplete="off"', true) +
+  fi('mgrPhone', 'טלפון', s.mgrPhone || '', 'tel', 'dir="ltr"') + fi('mgrEmail', 'מייל', s.mgrEmail || '', 'email', 'dir="ltr"') + dl('dlMgrs', mgrDirectory(live(S.clients)).map((m) => m.name));
+function mgrFrom(d) { const mgrName = mgrKey(d.mgrName), known = mgrName ? mgrDirectory(live(S.clients)).find((m) => m.name === mgrName) : null;
+  return { mgrName: mgrName || null, mgrPhone: String(d.mgrPhone || '').trim() || (known && known.phone) || null, mgrEmail: String(d.mgrEmail || '').trim() || (known && known.email) || null }; }
+function formSubMgr(c, i) {
+  const s = (c.submissions || [])[Number(i)]; if (!s) return toast('אין הגשה כזו');
+  drawer('מנהל התיק — ' + s.bank + ' · ' + c.name, mgrFields(s), async (d) => { const list = [...(c.submissions || [])], m = mgrFrom(d); list[Number(i)] = { ...s, ...m };
+    await write('clients/' + c.id, { submissions: list, updatedAt: stamp() }, 'update', { journal: true });
+    await logClient(c.id, 'מנהל התיק ב' + s.bank + ': ' + (m.mgrName || '—')).catch(() => {}); toast('נשמר'); });
+}
 function formSub(c) {
   const names = [...new Set([...live(S.lenders).map((l) => l.name), ...live(S.clients).flatMap((x) => (x.submissions || []).map((s) => s.bank))])].sort();
   drawer('הגשה לגוף מימון — ' + c.name, fi('bank', 'גוף *', '', 'text', 'list="dlLenders" required', true) + fs('status', 'סטטוס', Object.entries(L.sub), 'submitted') +
-    fi('amount', 'סכום (₪)', c.baseAmount || '', 'number', 'min="0" step="1"') + fi('transferredAt', 'תאריך העברה (אם בוצע)', '', 'date') + dl('dlLenders', names),
+    fi('amount', 'סכום (₪)', c.baseAmount || '', 'number', 'min="0" step="1"') + fi('transferredAt', 'תאריך העברה (אם בוצע)', '', 'date') + mgrFields({}) + dl('dlLenders', names),
     async (d) => { const bank = String(d.bank || '').trim(); if (!bank) return 'חסר גוף';
-      await write('clients/' + c.id, { submissions: [...(c.submissions || []), { bank, status: d.status, amount: d.amount ? r2(d.amount) : null, transferredAt: d.transferredAt || null, at: stamp() }], updatedAt: stamp() }, 'update');
+      await write('clients/' + c.id, { submissions: [...(c.submissions || []), { bank, status: d.status, amount: d.amount ? r2(d.amount) : null, transferredAt: d.transferredAt || null, ...mgrFrom(d), at: stamp() }], updatedAt: stamp() }, 'update');
       if (!live(S.lenders).some((l) => l.name === bank)) await write('lenders/l-' + slug(bank), { id: 'l-' + slug(bank), name: bank, createdAt: stamp() }).catch(() => {});
       await logClient(c.id, 'הוגש ל' + bank).catch(() => {}); toast('ההגשה נוספה'); });
 }
@@ -14192,7 +14276,7 @@ document.addEventListener('click', (e) => { const a = e.target.closest('a[data-p
   copyText(planPrompt(c), 'ההודעה הועתקה — הדבק בשיחה שנפתחה'); planMarkSent(c); });
 document.addEventListener('click', async (e) => {
   if (e.target.closest('a.lnk')) return;
-  const el = e.target.closest('button, tr[data-client], tr[data-attn], tr[data-pm], tr[data-cat], tr[data-owner], tr[data-sm], tr[data-intake], tr[data-lead], a[data-leadopen], tr[data-sdrill], article[data-sdrill], article[data-ictl], tr[data-expchk], article[data-go], [data-client]');
+  const el = e.target.closest('button, tr[data-client], tr[data-clmgrrow], tr[data-attn], tr[data-pm], tr[data-cat], tr[data-owner], tr[data-sm], tr[data-intake], tr[data-lead], a[data-leadopen], tr[data-sdrill], article[data-sdrill], article[data-ictl], tr[data-expchk], article[data-go], [data-client]');
   if (!el || (el.closest('#layer') && !el.matches('[data-pick], [data-signcopy], [data-signsms], [data-vccopy], [data-vcgo]'))) return;
   const d = el.dataset;
   try {
@@ -14393,7 +14477,7 @@ document.addEventListener('click', async (e) => {
         Object.assign(x, { oblMortgage: sm('mortMon'), balMortgage: sm('mortBal'), oblLoans: sm('bankMon'), balLoans: sm('bankBal'), oblNonbank: sm('nbMon'), balNonbank: sm('nbBal'), balOverdraft: r2(sm('overdraft') + sm('cardsUsed')) });
         return save('ההתחייבויות עודכנו מכל הדוחות המאומתים'); }
     }
-    if (el.matches('[data-procnext]') || d.procjump || d.plistadd || d.plistdel || d.trpaid != null || d.trdel != null || d.subedit) {
+    if (el.matches('[data-procnext]') || d.procjump || d.plistadd || d.plistdel || d.trpaid != null || d.trdel != null || d.subedit || d.submgr != null) {
       const c = S.clients.get(S.view.clientId); if (!c) return; const P = JSON.parse(JSON.stringify(c.proc || {}));
       if (el.matches('[data-procnext]')) {
         /* דן, 20/10: לא עוברים להגשה בלי הנחיות להגשה; בלי תוכנית — רק אחרי אישור */
@@ -14405,6 +14489,7 @@ document.addEventListener('click', async (e) => {
       }
       if (d.procjump) return procAdvance(c, d.procjump);
       if (d.subedit) return formSubEdit(c, d.subedit);
+      if (d.submgr != null) return formSubMgr(c, d.submgr);
       if (d.plistadd || d.plistdel) { const [key, ix] = String(d.plistadd || d.plistdel).split(':'); const isTr = key.startsWith('tr'), ti = isTr ? Number(key.slice(2)) : null;
         if (d.plistdel && key === 'conds') S.f.condSel = {}; /* המספור זז: הסימון למשימה מתאפס */
         const arr = isTr ? ((P.tranches || [])[ti] || {}).conds || [] : P[key] || [];
@@ -14500,6 +14585,8 @@ document.addEventListener('click', async (e) => {
     if (d.cat) { S.f.txQ = d.cat; S.f.txMonth = S.f.pnlMonth || ''; S.f.txNature = 'expense'; S.f.money = 'tx'; return render(); }
     if (d.tv) { S.f.taskView = d.tv; return render(); }
     if (d.cview) { S.f.clientView = d.cview; return render(); }
+    if (d.clmgr != null || d.clmgrrow) { S.f.clientMgr = d.clmgrrow || d.clmgr || ''; S.f.clientView = 'mgr'; return render(); }
+    if (d.collpick) { S.f.collPick = d.collpick; return render(); }
     if (d.books) { S.f.books = d.books; return render(); }
     if (d.intake) return go('intake', d.intake);
     /* סימולציית עו״ש */
@@ -14555,8 +14642,10 @@ document.addEventListener('click', async (e) => {
       await write('clients/' + c.id, { tableNote: v.trim() || null, tableNoteAt: stamp(), tableNoteBy: S.me.id, updatedAt: stamp() }, 'update'); if (v.trim()) await logClient(c.id, 'הערה בטבלה: ' + v.trim()).catch(() => {}); return toast(v.trim() ? 'ההערה נשמרה' : 'ההערה נמחקה'); }
     if ((d.settle || d.unsettle) && S.isOwner) { const c = S.clients.get(d.settle || d.unsettle); if (!c) return;
       if (d.unsettle) { await write('clients/' + c.id, { settledAt: null, settledBy: null, settledGap: null, updatedAt: stamp() }, 'update'); await logClient(c.id, 'התיק נפתח מחדש לגביה').catch(() => {}); return toast('התיק חזר לגביה'); }
-      const gap = clientMoney(c).open; if (!confirm('לסגור את התיק של ' + c.name + ' בלי לגבות ' + plain(gap) + '?\nהיתרה יורדת מ"פתוח לגביה" ומהתזרים. אפשר לפתוח מחדש מכרטיס הלקוח.')) return;
-      await write('clients/' + c.id, { settledAt: stamp(), settledBy: S.me.id, settledGap: gap, expectedPayDate: null, expectedPayAmount: null, updatedAt: stamp() }, 'update'); await logClient(c.id, 'התיק נסגר עם פער של ' + plain(gap)).catch(() => {}); return toast('התיק נסגר — הפער לא נספר לגביה'); }
+      const gap = clientMoney(c).open, wasOpen = c.status !== 'won';
+      if (!confirm('אישור גבייה מלאה — ' + c.name + (gap > 0 ? '\nהתיק נסגר בלי לגבות ' + plain(gap) + '. היתרה יורדת מ"פתוח לגביה" ומהתזרים.' : '') + (wasOpen ? '\nהתיק עובר ל"הסתיימו".' : '') + '\nאפשר לפתוח מחדש מכרטיס הלקוח.')) return;
+      await write('clients/' + c.id, { ...(wasOpen ? { status: 'won', stage: TAIL_STAGES.includes(c.stage) || !c.stage ? 'completed' : c.stage, wonAt: c.wonAt || stamp() } : {}), settledAt: stamp(), settledBy: S.me.id, settledGap: gap, expectedPayDate: null, expectedPayAmount: null, updatedAt: stamp() }, 'update', { journal: true });
+      await logClient(c.id, 'אישור גבייה מלאה (דן)' + (gap > 0 ? ' — נסגר עם פער של ' + plain(gap) : '')).catch(() => {}); return toast(wasOpen ? 'התיק נסגר ועבר ל"הסתיימו"' : 'התיק נסגר — הפער לא נספר לגביה'); }
     if (d.addtaskfor) { const c = S.clients.get(d.addtaskfor); return formTask(null, { clientId: c.id, resp: c.resp || respOf(S.me.id) || 'dan' }); }
     if (d.invoiced) { const no = ''; await write('transactions/' + d.invoiced, { invoice: 'issued', invoiceAt: stamp(), updatedAt: stamp() }, 'update'); return toast('סומן שהופקה חשבונית'); }
     if (d.drawinv) { await write('transactions/' + d.drawinv, { invoice: 'received', invoiceAt: stamp(), updatedAt: stamp() }, 'update'); return toast('סומן: התקבלה חשבונית'); }
@@ -14715,6 +14804,7 @@ document.addEventListener('click', async (e) => {
         case 'newCampaign': return formCampaign(null);
         case 'newLender': return formLender(null);
         case 'addSub': return formSub(c);
+        case 'addSubMgr': { const i = (c.submissions || []).findIndex((s) => subsNoMgr({ submissions: [s] }).length); return i >= 0 ? formSubMgr(c, i) : toast('לכל ההגשות יש מנהל תיק'); }
         case 'newExpense': return formExpense(null);
         case 'newPlanned': return formPlanned();
         case 'nissimEntry': return formNissim();
@@ -14826,6 +14916,7 @@ document.addEventListener('click', async (e) => {
         case 'logout': return logout();
         case 'partnerExpense': return formTx(null, { nature: 'expense', division: 'finance', deductible: true, vatMode: 'incl' });
         case 'newPool': return formPool();
+        case 'hideTail': S.f.hideTail = !S.f.hideTail; try { localStorage.setItem('harel-hidetail', S.f.hideTail ? '1' : ''); } catch (e) {} return render();
         case 'clientsPdf': return drawer('לקוחות לטיפול — PDF', fs('who', 'סידור / למי', [['stage', 'כל הצוות — לפי שלב, דוח אחד'], ['all', 'כל הצוות — עמוד לכל אחראי'], ...Object.entries(L.resp), ['', 'ללא אחראי']], 'stage', true) +
           '<label class="check"><input type="checkbox" name="hold" value="1"><span>לכלול גם לקוחות בהשהייה</span></label><p class="hint">לכל לקוח: הצעד הבא, המשימות הפתוחות שלו, מסמכים חסרים, פעימות באיחור ופעילות אחרונה. מסודר לפי שלבי הביצוע (כמו "לקוחות ← לפי שלב"), ובתוך כל שלב — מה שבאיחור קודם. ב"לפי שלב" כל הלקוחות בדוח אחד והאחראי רשום על כל לקוח. ב-PDF של המשימות מופיעים בסוף הלקוחות שאין להם משימה פתוחה.</p>',
           async (d) => { await clientsPdf(d.who ?? 'stage', d.hold === '1'); }, '', 'הורד PDF');
@@ -15172,7 +15263,7 @@ document.addEventListener('change', async (e) => {
     if (el.dataset.leadf && S.view.tab === 'lead') { const l = S.leads.get(S.view.clientId), k = el.dataset.leadf, v = el.value.trim(); if (!l || (l[k] || '') === v) return; return leadPatch(l.id, { [k]: v }, ({ name: 'שם', phone: 'טלפון', email: 'מייל', city: 'עיר' })[k] + ' עודכן: ' + v, true); }
     if (el.dataset.tstatus) { const x = S.tickets.get(el.dataset.tstatus); return write('tickets/' + x.id, { status: el.value, updatedAt: stamp(), closedAt: el.value === 'closed' ? (x.closedAt || stamp()) : null }, 'update'); }
     if (el.id === 'nissimPct') { await write('settings/main', { nissimPct: Number(el.value) }, 'update'); return toast('חלקו של ניסים עודכן'); }
-    const map = { fLeadType: 'leadType', fLeadChan: 'leadChan', fLeadAd: 'leadAd', fLeadResp: 'leadResp', fLeadWhen: 'leadWhen', fLeadSort: 'leadSort', fClientStatus: 'clientStatus', fClientTag: 'clientTag', fClientStage: 'clientStage', fClientOwner: 'clientOwner', fClientAppr: 'clientAppr', fClientResp: 'clientResp', fTxNature: 'txNature', fTxMonth: 'txMonth' };
+    const map = { fLeadType: 'leadType', fLeadChan: 'leadChan', fLeadAd: 'leadAd', fLeadResp: 'leadResp', fLeadWhen: 'leadWhen', fLeadSort: 'leadSort', fClientStatus: 'clientStatus', fClientTag: 'clientTag', fClientStage: 'clientStage', fClientOwner: 'clientOwner', fClientAppr: 'clientAppr', fClientResp: 'clientResp', fClientMgr: 'clientMgr', fTxNature: 'txNature', fTxMonth: 'txMonth' };
     if (map[el.id]) { S.f[map[el.id]] = el.value; if (['fLeadType', 'fLeadChan'].includes(el.id)) S.f.leadAd = ''; S.f.leadLim = 120; render(); }
   } catch (err) { /* write() כבר הציג הודעה */ }
 });
