@@ -4,6 +4,9 @@ import { sql } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
+/** הר-אל השקעות כמערכת נפרדת: פריסה שנייה מאותו קוד עם CRM_EDITION=invest ומסד משלה (docs/INVEST.md) */
+const INVEST = process.env.CRM_EDITION === 'invest'
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 /** בשלב השכפול: פס קבוע שאומר מאיזה גיבוי הנתונים, ושמה שמשנים כאן נדרס בעדכון הבא. */
@@ -49,9 +52,9 @@ export async function GET() {
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
     '<link rel="manifest" href="/crm-manifest.webmanifest"><meta name="theme-color" content="#071D26">' +
     '<link rel="icon" href="/crm-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/crm-apple-touch-icon.png">' +
-    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="הר-אל">' +
+    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="' + (INVEST ? 'הר-אל השקעות' : 'הר-אל') + '">' +
     // מצב המערכת לדף: לפני המעבר (mirror) הדף בשרת לא מסנכרן טבלאות ולא מגבה — הדף ב-Claude עושה את זה
     // הגרסה שרצה (Vercel ממלא את ה-SHA) — מוצגת בכספים, כדי לדעת בדיוק איזו גרסה דן רואה
-    '<script>window.__CRM_MODE=' + JSON.stringify(mode) + ';window.__CRM_VERSION=' + JSON.stringify(String(process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)) + '</script><script src="/crm-shim.js"></script>' + page + banner
+    '<script>window.__CRM_MODE=' + JSON.stringify(mode) + ';window.__CRM_EDITION=' + JSON.stringify(INVEST ? 'invest' : 'harel') + ';window.__CRM_VERSION=' + JSON.stringify(String(process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)) + '</script><script src="/crm-shim.js"></script>' + page + banner
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
