@@ -8367,7 +8367,7 @@ function vLead(id) {
         (!isRE && creditable(l) ? '<span class="pill ' + CREDIT_TONE[creditOf(l)] + '">זיכוי: ' + CREDIT_ST[creditOf(l)] + '</span>' : '') + '</div>' +
       (w ? '<div class="seg" style="margin-top:10px" role="group" aria-label="פעולה מהירה">' + quick.map(([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>').join('') + '</div>' : '') +
       (!c && S.canClient && l.stage === 'won' ? '<div class="row" style="margin-top:10px"><select class="f" data-linklead="' + esc(l.id) + '" aria-label="קשר ללקוח" style="max-width:240px"><option value="">או קשר ללקוח קיים…</option>' + live(S.clients).filter((k) => k.status !== 'cancelled').sort((a, b) => String(a.name).localeCompare(String(b.name), 'he')).map((k) => '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>').join('') + '</select></div>' : '') + '</section>' +
-    leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + leadHistCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
+    leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
     '<div class="grid2"><section class="card"><header><h2>יומן והערות</h2><span class="pill muted">' + (l.log || []).length + '</span></header>' +
       (w ? '<div class="row"><textarea class="f grow" id="leadNote" rows="2" placeholder="מה היה בשיחה, מה הצעד הבא…"></textarea><button class="btn primary" data-leadnote="' + esc(l.id) + '">הוסף</button></div>' : '') +
       ((l.log || []).length ? '<ul class="log">' + l.log.map((e) => '<li><time>' + dLabel(dayOf(e.at)) + ' ' + esc(hm(e.at)) + '</time><span class="' + (e.auto ? 'auto' : '') + '">' + linkify(e.text) + ' <span class="hint">· ' + esc(e.who || nameOf(e.by)) + '</span></span></li>').join('') + '</ul>' : '<p class="empty">עוד אין הערות.</p>') +
@@ -9952,6 +9952,120 @@ function reDayCard() {
   if (!T.day && !zToday && !fToday) return '';
   return '<section class="card"><header><h2>נדל״ן היום</h2><span class="grow"></span><button class="btn small ghost" data-mktgo="refunnel">למשפך ↗</button></header><div class="row" style="gap:16px">' +
     (T.day ? '<span><b class="num">' + got + ' / ' + T.day + '</b> <span class="hint">' + (T.basis === 'set' ? 'זומים נקבעו' : 'זומים התקיימו') + ' מול היעד</span></span>' : '') + '<span><b class="num">' + zToday + '</b> <span class="hint">זומים היום</span></span><span><b class="num">' + fToday + '</b> <span class="hint">פרונטליות היום</span></span></div></section>'; }
+/* ══ ייבוא מכוורת — פונקציות טהורות (דן 30/11: "לעלות את אלה" — ייצוא הלידים + יומן ההתקשרויות של כוורת) ══
+   הקבצים נקראים בדפדפן ולא נשמרים בשום מקום חוץ מהלידים עצמם. זיהוי לפי טלפון. ריצה חוזרת על אותו קובץ = 0 שינויים (כלל 9). */
+const KV_EXTRA = { 'אין מענה סופי': 'lost', 'רכש כבר נכס': 're_notint', 'מעוניין למגורים': 're_notint', 'הסרה מרשימת תפוצה': 're_notint', 'להעביר לנציג אחר': 'new',
+  'לא מתאים לסגמנט שלנו': 're_disq', 'אי התאמה': 're_disq', 'ללא עסק': 're_disq', 'מכחיש פנייה': 're_disq', 'התבטלה': 're_zoom_again', 'נדחתה פגישה': 're_zoom_again',
+  'טרם נקבעה פגישה פרונטלית': 're_followup', 'פולואפ לתיאום פגישה': 're_followup', 'פולו-אפ אחרי פגישה': 're_followup', 'מוכן לפגישה': 're_followup', 'נשלח וואצאפ ראשוני': 're_followup',
+  'לחזור אחרי הצהריים': 're_later', 'לחזור במועד מאוחר יותר': 're_later', 'התקיימה פרונטלית-פולואפ יורם': 're_frontal_yoram', 'התקיימה פגישת זום-פולואפ יורם': 're_zoom_yoram',
+  'התחיל תהליך': 're_in_process', 'חתם בתהליך מסמכים': 're_in_process', 'נמצא בליווי': 're_in_process', 'עדכון מסמכים': 're_in_process', 'לקוח התחרט': 'lost',
+  'פגישת נכסים': 're_next_meet', 'התקיימה פגישה': 're_zoom_came', 'סיים תהליך': 're_done', 'רכש נכס': 're_bought' };
+const kvNorm = (s) => String(s || '').toLowerCase().replace(/[\s\-–—_"״'׳.​-‏‪-‮﻿]+/g, '');
+/** סטטוס בכוורת → מפתח בסטטוסים של השקעות (defs). לא מוכר → ליד חדש, והמקור נשמר ב-kvStatus */
+function kvStatusKey(label, defs) {
+  const t = kvNorm(label); if (!t) return 'new';
+  if (/^אין(מענה)\d+$/.test(t)) return 'noanswer';
+  const ex = Object.entries(KV_EXTRA).find(([k]) => kvNorm(k) === t); if (ex && defs.some((d) => d.key === ex[1])) return ex[1];
+  const d = defs.find((x) => kvNorm(x.label) === t || (x.alias || []).some((a) => kvNorm(a) === t)); return d ? d.key : 'new';
+}
+/** טלפונים מתוך טקסט: 972… / 05… / 5… → 05… */
+function kvPhones(v) { const out = []; for (const m of String(v || '').matchAll(/\+?\d[\d\- ]{7,14}\d/g)) { let d = m[0].replace(/\D/g, ''); if (d.startsWith('972')) d = '0' + d.slice(3); else if (/^5\d{8}$/.test(d)) d = '0' + d; if (/^0\d{8,9}$/.test(d) && !out.includes(d)) out.push(d); } return out; }
+/** "30/11/2026 17:42" / "30/11/26 15:26" / Date — שעון ישראל → ISO */
+function kvWhen(v) {
+  if (v instanceof Date && !isNaN(v)) return v.toISOString();
+  const m = String(v || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:\s+(\d{1,2}):(\d{2}))?/); if (!m) return null;
+  const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), guess = Date.UTC(y, Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0));
+  const P = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(guess));
+  const g = (k) => Number(P.find((x) => x.type === k).value), off = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - guess;
+  return new Date(guess - off).toISOString();
+}
+/** מנהל תיק בכוורת ("יש יש י name@x.com 05… שלוחה …") → עובד במערכת לפי המייל; אחרת רק התווית */
+function kvOwner(raw, staffList) {
+  const s = String(raw || '').trim(); if (!s) return { resp: null, label: '' };
+  const em = (s.match(/[^\s@]+@[^\s@]+\.[^\s@]+/) || [''])[0].toLowerCase(), hit = em && (staffList || []).find((p) => String(p.email || '').toLowerCase() === em);
+  return hit ? { resp: hit.key, label: hit.label } : { resp: null, label: s.split(/\s+/)[0] || '' };
+}
+function kvKind(aoa) { const h = (aoa[0] || []).map((x) => String(x).trim());
+  if (h.includes('שם כרטיס') && h.includes('טלפונים')) return 'leads'; if (h.includes('כרטיס') && h.includes('תוכן') && h.includes('עובד')) return 'log';
+  if (/לידים לפי דפי נחיתה/.test(String((aoa[0] || [])[0] || ''))) return 'report'; return null; }
+function kvLeadRows(aoa) { const h = (aoa[0] || []).map((x) => String(x).trim()), i = (k) => h.indexOf(k);
+  return aoa.slice(1).filter((r) => r.some((x) => String(x).trim())).map((r) => { const ph = kvPhones(r[i('טלפונים')]);
+    const full = String(r[i('שם כרטיס')] || '').trim(), [nm, after] = full.split('///'), kid = String(after || '').trim().match(/^\d+$/) ? String(after).trim() : null;
+    return { name: (nm || '').trim() || full, kid, phone: ph[0] || '', phones: ph, at: kvWhen(r[i('שעת שליחה')]), status: String(r[i('סטטוס')] || '').trim(), source: String(r[i('מקור הגעה')] || '').trim(), owner: String(r[i('מנהל תיק')] || '').trim(), statusAt: kvWhen(r[i('תאריך שינוי סטטוס אחרון')]) }; }); }
+/** יומן ההתקשרויות — רק שורות עם תוכן או פגישה. הכרטיס בכוורת: "שיחה 05… /// …" (טלפון) או "שם /// שם" (שם) */
+function kvLogIndex(aoa) { const h = (aoa[0] || []).map((x) => String(x).trim()), i = (k) => h.indexOf(k), idx = new Map(), byName = new Map(); let n = 0;
+  const push = (m, k, e) => (m.get(k) || m.set(k, []).get(k)).push(e), cap = (m) => { for (const [k, v] of m) m.set(k, v.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60)); };
+  for (const r of aoa.slice(1)) { const text = String(r[i('תוכן')] || '').trim(), meet = String(r[i('סטטוס')] || '').trim(); if (!text && !meet) continue;
+    const e = { at: kvWhen(r[i('תאריך')]), who: String(r[i('עובד')] || '').trim(), text: (meet ? '[' + meet + '] ' : '') + text.slice(0, 600) }, card = String(r[i('כרטיס')] || ''), ph = kvPhones(card); n++;
+    if (ph.length) for (const p of ph) push(idx, p, e); else { const nm = kvNorm(card.split('///')[0]); if (nm.length >= 3) push(byName, nm, e); } }
+  cap(idx); cap(byName); return { idx, byName, n }; }
+/** מה לכתוב: לידים חדשים, עדכונים (רק כשכוורת חדשה יותר / יש מה להוסיף), וכמה בלי שינוי */
+function kvPlan(rows, leads, staffList, defs, log, nowIso) {
+  const logIdx = log && log.idx, nameCnt = new Map(); for (const r of rows) { const k = kvNorm(r.name); nameCnt.set(k, (nameCnt.get(k) || 0) + 1); }
+  const logOf = (r) => { if (!log) return null; const e = logIdx.get(r.phone) || r.phones.slice(1).map((p) => logIdx.get(p)).find(Boolean); if (e) return e; const k = kvNorm(r.name); return k.length >= 3 && nameCnt.get(k) === 1 && log.byName ? log.byName.get(k) || [] : []; };
+  const re = (leads || []).filter((l) => l && !l.deletedAt && (l.division || 'finance') === 'realestate'), byPh = new Map(), byId = new Map(re.map((l) => [String(l.id), l]));
+  for (const l of re) { const p = kvPhones(l.phone)[0]; if (p && !byPh.has(p)) byPh.set(p, l); }
+  const create = [], update = [], seen = new Set(); let same = 0, noPhone = 0, dup = 0;
+  const stOf = (key) => { const d = defs.find((x) => x.key === key) || { key: 'new', base: 'new' }; return { stage: d.base, sub: d.key !== d.base ? d.key : null }; };
+  for (const r of rows) {
+    if (!r.phone) { noPhone++; continue; } if (seen.has(r.phone)) { dup++; continue; } seen.add(r.phone);
+    const own = kvOwner(r.owner, staffList), st = stOf(kvStatusKey(r.status, defs)), kvLog = logOf(r), l = byPh.get(r.phone) || (r.kid ? byId.get('kv-' + r.kid) : null);
+    if (!l) { const id = r.kid ? 'kv-' + r.kid : 'kvl-' + r.phone; /* כמו הייבוא של 11/10 — kv-<מספר כרטיס> */
+      create.push({ id, name: r.name || r.phone, phone: r.phone, division: 'realestate', stage: st.stage, sub: st.sub, kvStatus: r.status || null, kvStatusAt: r.statusAt, platform: 'כוורת', channel: 'כוורת', campaign: r.source || null, kaveretId: r.kid || null,
+        resp: own.resp, importOwner: own.resp ? null : own.label || null, createdAt: [r.at, r.statusAt].find((d) => d && d <= nowIso) || nowIso, /* בכוורת יש שעות שליחה עתידיות שגויות */ kvImportedAt: nowIso, ...(kvLog && kvLog.length ? { kvLog } : {}),
+        log: [{ at: nowIso, text: 'יובא מכוורת' + (r.status ? ' — סטטוס בכוורת: ' + r.status : '') + (r.source ? ' · מקור: ' + r.source : '') + (own.label ? ' · מנהל תיק: ' + own.label : ''), auto: true, by: 'kaveret' }] });
+      continue; }
+    const fromKv = /^kv/.test(String(l.id)) || l.platform === 'כוורת', newer = r.statusAt && String(r.statusAt) > String(l.kvStatusAt || (fromKv ? '' : l.updatedAt || l.createdAt || ''));
+    const patch = {};
+    if (r.status && l.kvStatus !== r.status) { patch.kvStatus = r.status; patch.kvStatusAt = r.statusAt; }
+    if (fromKv && newer && (l.stage !== st.stage || (l.sub || null) !== st.sub)) { patch.stage = st.stage; patch.sub = st.sub; patch.kvStatusAt = r.statusAt; }
+    if (fromKv && !l.resp && own.resp) patch.resp = own.resp;
+    if (kvLog && kvLog.length && JSON.stringify(l.kvLog || []) !== JSON.stringify(kvLog)) patch.kvLog = kvLog;
+    if (Object.keys(patch).length) update.push([l.id, patch]); else same++;
+  }
+  return { create, update, same, noPhone, dup };
+}
+/* END kvImport */
+const kvStaff = () => staff().map((p) => ({ key: p.key, label: p.label, email: p.key === 'dan' ? S.settings.ownerEmail : (((S.settings.users || []).find((u) => userKey(u) === p.key) || {}).email || (S.settings.teamEmails || {})[p.key] || '') }));
+async function kvImportFiles(files) {
+  if (!S.isOwner || !S.canWrite) return toast('רק דן מייבא מכוורת'); if (typeof XLSX === 'undefined') return toast('רכיב קריאת הקבצים לא נטען — רענן');
+  toast('קורא ' + files.length + ' קבצים…'); const got = { leads: [], log: null, report: [], bad: [] };
+  for (const f of files) { try { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }), k = kvKind(aoa);
+      if (k === 'leads') got.leads.push(...kvLeadRows(aoa)); else if (k === 'log') { const L0 = kvLogIndex(aoa); if (!got.log) got.log = L0; else { for (const key of ['idx', 'byName']) for (const [p, v] of L0[key]) got.log[key].set(p, [...(got.log[key].get(p) || []), ...v].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60)); got.log.n += L0.n; } }
+      else if (k === 'report') got.report.push(...aoa.slice(2).filter((r) => String(r[0]).trim() && Number(r[1]) >= 0).map((r) => [String(r[0]).trim(), Number(r[1]) || 0, Number(r[2]) || 0]));
+      else got.bad.push(f.name); } catch (e) { got.bad.push(f.name + ' (' + (e.message || 'שגיאה') + ')'); } }
+  const defs = stageDefs('realestate'), now = stamp(), all = [...S.leads.values()];
+  let P = kvPlan(got.leads, all, kvStaff(), defs, got.log, now);
+  if (!got.leads.length && got.log) { /* רק יומן — מצרפים לידים קיימים של השקעות לפי הטלפון */
+    P = { create: [], update: [], same: 0, noPhone: 0, dup: 0 };
+    for (const l of all.filter((x) => !x.deletedAt && (x.division || 'finance') === 'realestate')) { const e = got.log.idx.get(kvPhones(l.phone)[0]) || got.log.byName.get(kvNorm(l.name)); if (!e || !e.length) continue;
+      if (JSON.stringify(l.kvLog || []) !== JSON.stringify(e)) P.update.push([l.id, { kvLog: e }]); else P.same++; } }
+  S._kv = P; const byResp = {}; for (const d of P.create) { const k = d.resp ? (L.resp[d.resp] || d.resp) : (d.importOwner || 'בלי מנהל תיק'); byResp[k] = (byResp[k] || 0) + 1; }
+  drawer('ייבוא מכוורת — לפני שכותבים',
+    '<div class="full"><div class="grid4">' + kpi('לידים חדשים', '<span class="num">' + P.create.length.toLocaleString('he-IL') + '</span>', 'לפי טלפון — שעוד אין בהשקעות', null, 'actual') +
+      kpi('עדכונים', '<span class="num">' + P.update.length.toLocaleString('he-IL') + '</span>', 'סטטוס מכוורת / יומן שיחות', null) + kpi('בלי שינוי', '<span class="num">' + P.same.toLocaleString('he-IL') + '</span>', 'כבר כמו בכוורת', null) +
+      kpi('לא נכנסו', '<span class="num">' + (P.noPhone + P.dup) + '</span>', P.noPhone + ' בלי טלפון · ' + P.dup + ' טלפון כפול בקובץ', null) + '</div>' +
+    (got.log ? '<p class="hint">יומן ההתקשרויות: ' + got.log.n.toLocaleString('he-IL') + ' רשומות עם תוכן · ' + got.log.idx.size.toLocaleString('he-IL') + ' לפי טלפון, ' + got.log.byName.size.toLocaleString('he-IL') + ' לפי שם (רק כששם הלקוח יחיד בקובץ) · עד 60 אחרונות לכל ליד.</p>' : '') +
+    (Object.keys(byResp).length ? '<h3 class="sec">החדשים לפי מנהל תיק</h3><p class="hint">' + Object.entries(byResp).sort((a, b) => b[1] - a[1]).map(([k, v]) => esc(k) + ' ' + v).join(' · ') + '</p><p class="hint">מנהל תיק שאין לו משתמש במערכת (לפי המייל) — נשמר ככיתוב, והליד בלי אחראי.</p>' : '') +
+    (got.report.length ? '<h3 class="sec">דוח לידים לפי דף נחיתה (לעיון — לא מייבאים)</h3><div class="scroll"><table><thead><tr><th>מקור</th><th>לידים</th><th>לקוחות</th></tr></thead><tbody>' + got.report.slice(0, 40).map((r) => '<tr><td>' + esc(r[0]) + '</td><td class="num">' + r[1] + '</td><td class="num">' + r[2] + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+    (got.bad.length ? '<p class="hint" style="color:var(--open)">לא זוהו: ' + esc(got.bad.join(', ')) + '</p>' : '') + '<p class="hint">ריצה חוזרת על אותם קבצים לא מכפילה. ליד שנוצר במערכת לא משנה סטטוס — נשמר לו רק הסטטוס מכוורת והיומן.</p></div>',
+    async () => { const ops = [...P.create.map((d) => () => write('leads/' + d.id, d)), ...P.update.map(([id, x]) => () => write('leads/' + id, { ...x, updatedAt: stamp() }, 'update'))];
+      if (!ops.length) return; let done = 0, fail = 0; const run = async () => { while (ops.length) { const f = ops.shift(); try { await f(); } catch (e) { fail++; } done++; if (done % 250 === 0) toast('נכתבו ' + done + '…'); } };
+      await Promise.all(Array.from({ length: 6 }, run)); toast('הייבוא הסתיים: ' + P.create.length + ' חדשים, ' + P.update.length + ' עודכנו' + (fail ? ' · ' + fail + ' נכשלו — הרץ שוב' : ''), 9000); }, '', P.create.length + P.update.length ? 'ייבא' : 'סגור');
+}
+function kvCard() {
+  if (!S.isOwner || !S.canWrite) return '';
+  const n = live(S.leads).filter((l) => l.kvImportedAt).length;
+  return '<section class="card" id="kvImport"><header><h2>ייבוא מכוורת</h2>' + (n ? '<span class="pill muted">' + n.toLocaleString('he-IL') + ' יובאו</span>' : '') + '</header>' +
+    '<p class="hint" style="margin:-4px 0 8px">ייצוא הלידים של כוורת (שם כרטיס, טלפונים, סטטוס, מקור, מנהל תיק) ויומן ההתקשרויות. אפשר לבחור כמה קבצים יחד. לפני הכתיבה מוצג סיכום.</p>' +
+    '<label class="btn primary">בחר קבצים מכוורת<input type="file" id="kvFiles" multiple accept=".xls,.xlsx,.csv" hidden></label></section>';
+}
+function kvLogCard(l) {
+  if (!l.kvStatus && !(l.kvLog || []).length) return ''; const E = l.kvLog || [];
+  return '<section class="card"><header><h2>מכוורת</h2>' + (l.kvStatus ? '<span class="pill muted">' + esc(l.kvStatus) + '</span>' : '') + (l.importOwner ? '<span class="hint">מנהל תיק: ' + esc(l.importOwner) + '</span>' : '') + '</header>' +
+    (E.length ? '<details><summary class="hint">יומן שיחות מכוורת (' + E.length + ')</summary><ul class="log">' + E.map((e) => '<li><time>' + (e.at ? dLabel(dayOf(e.at)) + ' ' + hm(e.at) : '') + '</time><span>' + esc(e.text) + (e.who ? ' <span class="hint">· ' + esc(e.who) + '</span>' : '') + '</span></li>').join('') + '</ul></details>' : '<p class="hint">אין יומן שיחות.</p>') + '</section>';
+}
 /* ── מאגר כוורת: כל אנשי הקשר שיוצאו מכוורת (11/10) — שם, טלפון, אישור דיוור. לא לידים פתוחים: מחפשים, ומעבירים לליד כשחוזרים אליו ── */
 let POOL = { key: '', rows: [], byPhone: new Map() };
 function poolIdx() {
@@ -9977,7 +10091,7 @@ function vPool() {
   if (!canSeeDiv('realestate')) return '<p class="empty">המאגר שייך להר-אל השקעות.</p>';
   const P = poolIdx(), q = String(S.f.poolQ || '').trim(), qd = q.replace(/\D/g, ''), leadPh = new Set(live(S.leads).map((l) => normPhone(l.phone)));
   const hits = !q ? P.rows.slice(0, 50) : P.rows.filter((r) => String(r.name).includes(q) || (qd.length >= 3 && r.phone.includes(qd)) || String(r.kid) === q).slice(0, 100);
-  return '<div class="grid4">' + kpi('אנשי קשר במאגר', '<span class="num">' + P.rows.length.toLocaleString('he-IL') + '</span>', 'יוצא מכוורת · ' + live(S.kaveretPool).length + ' חלקים', null) +
+  return kvCard() + '<div class="grid4">' + kpi('אנשי קשר במאגר', '<span class="num">' + P.rows.length.toLocaleString('he-IL') + '</span>', 'יוצא מכוורת · ' + live(S.kaveretPool).length + ' חלקים', null) +
       kpi('אישרו דיוור', '<span class="num">' + P.rows.filter((r) => r.ok).length.toLocaleString('he-IL') + '</span>', 'מותר לשלוח להם תוכן שיווקי', null, 'actual') +
       kpi('כבר לידים במערכת', '<span class="num">' + P.rows.filter((r) => leadPh.has(r.phone)).length.toLocaleString('he-IL') + '</span>', 'לפי מספר טלפון', null) + '</div>' +
     '<section class="card"><header><h2>מאגר כוורת</h2><span class="grow"></span>' + (S.isOwner ? '<button class="btn small" data-act="poolCsv">ייצוא מאשרי דיוור (CSV)</button>' : '') + '</header>' +
@@ -15618,6 +15732,7 @@ document.addEventListener('change', async (e) => {
     if (el.dataset.trproof != null && S.view.tab === 'client') { const c2 = S.clients.get(S.view.clientId); const P = JSON.parse(JSON.stringify(c2.proc || {})), t = P.tranches[Number(el.dataset.trproof)]; t.proofAt = el.checked ? stamp() : null;
       return procSave(c2, P, el.checked ? 'התקבלה אסמכתא לפעימה ' + (Number(el.dataset.trproof) + 1) : null); }
     if (el.dataset.proctype != null && S.view.tab === 'client') { const c2 = S.clients.get(S.view.clientId); S.f.procView = null; return procSave(c2, { type: el.value, step: null }, 'סוג תהליך: ' + PROC[el.value].label); }
+    if (el.id === 'kvFiles' && el.files && el.files.length) { const fl = [...el.files]; el.value = ''; return kvImportFiles(fl); }
     if (el.id === 'oshFile' && el.files && el.files[0]) return oshUpload(S.view.clientId, el.files[0]);
     if (el.id === 'oshSimFile' && el.files && el.files.length) { const fl = [...el.files]; el.value = ''; return oshSimUpload(el.dataset.cid, fl); }
     if (el.dataset.oshsim || el.dataset.oshnote) { const [cid, k] = (el.dataset.oshsim || el.dataset.oshnote).split('|'), d = oshSimDoc(cid), N = { ...(d.notes || {}) }, cur = { ...(N[k] || {}) };
