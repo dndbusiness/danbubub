@@ -4846,12 +4846,13 @@ function attStep(a, c) {
   const r = { patch: null, notify: [], logout: false, why: '' };
   if (!a || !a.in || !a.in.at || a.out || a.deletedAt) return r;
   const now = c.now, nowIso = new Date(now).toISOString(), z = attTz(now), last = a.lastActive || a.in.at;
-  if (a.date < z.date || (a.date === z.date && z.hour >= ATT.dayEndHour)) return { patch: attOutPatch(a, last, 'eod', nowIso), notify: [], logout: false, why: 'eod' };
+  /* דן 30/11: "שהמערכת לא תוציא לבד" — אחרי סוף היום לא נוגעים: בלי יציאה רשומה היום מסומן "לא נרשמה יציאה" לבירור */
+  if (a.date < z.date || (a.date === z.date && z.hour >= ATT.dayEndHour)) return r;
   const home = a.home || {}, P = {};
   if (!a.in.device && home.status !== 'approved') {
     if (a.awayAt) {
       if (c.inRange === true) { P.awayAt = null; P.aways = [...(a.aways || []), { from: a.awayAt, back: nowIso }]; if (home.reason === 'away' && home.status === 'pending') P.home = { ...home, status: 'back', at: nowIso }; }
-      else if (home.status === 'rejected' || now - Date.parse(a.awayAt) >= ATT.awayGraceMin * 60e3) { const why = home.status === 'rejected' ? 'rejected' : 'away'; return { patch: attOutPatch(a, a.awayAt, why, nowIso), notify: [], logout: true, why }; }
+      /* יציאה מהמשרד לא סוגרת את המשמרת — נרשמת, המנהל מקבל התראה, והעובד מסביר אותה בסוף החודש */
       else { const k = attRuleKey('away', a.key, a.date, a.awayAt); if (!(a.notified || []).includes(k)) r.notify.push({ kind: 'away', ruleKey: k, at: a.awayAt }); }
     } else if (c.inRange === false) { P.awayAt = nowIso; P.home = { ...home, status: 'pending', reason: 'away', at: nowIso }; r.notify.push({ kind: 'away', ruleKey: attRuleKey('away', a.key, a.date, nowIso), at: nowIso }); }
   }
@@ -4865,6 +4866,39 @@ function attStep(a, c) {
 function attAlertText(kind, label, at, min) { const t = attTz(Date.parse(at)).hm;
   return kind === 'away' ? label + ' יצא/ה מטווח המשרד ב-' + t + ' — לאשר עבודה מהבית?' : label + ' בלי פעילות במערכת ' + (min == null ? ATT.idleMin : min) + ' דקות (מאז ' + t + ') — השעון ממשיך לרוץ'; }
 /* ══ סוף כללי נוכחות ══ */
+/* ══ דוח שעות — יציאות, הסברים ושינויים ידניים (דן 30/11) ══
+   המערכת לא מוציאה לבד: יציאה מהמשרד נרשמת והמשמרת ממשיכה; יום בלי רישום יציאה נשאר פתוח לבירור.
+   מה-30 לחודש (בחודש קצר — מהיום האחרון) כל עובד חייב להסביר כל יציאה וכל יום בלי יציאה — לפני הדוח והתלוש.
+   דן מתקן ימים ושעות; כל תיקון נרשם בדוח: "שינוי ידני — אושר ע״י דן". */
+const ATT_DUE_DAY = 30;
+const attLastDay = (m) => { const [y, mo] = String(m).split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
+/* ההסברים של חודש נדרשים: חודש שעבר — תמיד; החודש הנוכחי — מה-30 שלו */
+const attDue = (month, todayStr) => month < todayStr.slice(0, 7) || (month === todayStr.slice(0, 7) && Number(todayStr.slice(8, 10)) >= Math.min(ATT_DUE_DAY, attLastDay(month)));
+function attExceptions(a, todayStr) {
+  const out = []; if (!a || !a.in || !a.in.at || a.deletedAt) return out;
+  const why = a.whys || {}, push = (kind, at, back) => { const key = kind + '@' + at; out.push({ key, id: a.id, emp: a.key, date: a.date, kind, at, back: back || null, why: why[key] || null }); };
+  (a.aways || []).forEach((w) => push('away', w.from, w.back));
+  if (a.awayAt && !(a.home && a.home.status === 'approved')) push('away', a.awayAt, null);
+  if (!a.out && a.date < todayStr) push('noout', a.lastActive || a.in.at, null);
+  else if (a.out && a.out.auto && a.out.reason === 'eod') push('noout', a.out.at, null);
+  return out;
+}
+const attExText = (x) => x.kind === 'away' ? 'יצא/ה מהמשרד ב-' + attTz(Date.parse(x.at)).hm + (x.back ? ', חזר/ה ב-' + attTz(Date.parse(x.back)).hm : ' ולא חזר/ה') : 'לא נרשמה יציאה (פעילות אחרונה ' + attTz(Date.parse(x.at)).hm + ')';
+const attWhyOk = (x) => !!(x.why && String(x.why.text || '').trim());
+/* מה שעוד מחכה להסבר — רק בחודשים שכבר נדרשים (all=true: כל החודשים, להסבר מוקדם) */
+function attPendingWhy(docs, key, todayStr, all) {
+  return (docs || []).filter((a) => a && a.key === key && (all || attDue(String(a.date).slice(0, 7), todayStr))).flatMap((a) => attExceptions(a, todayStr)).filter((x) => !attWhyOk(x))
+    .sort((x, y) => String(x.date).localeCompare(y.date) || String(x.at).localeCompare(y.at));
+}
+/* תיקון ידני → שורה בדוח. nameOf: מפתח → שם */
+function attFixText(f, nameOf) {
+  const t = (v) => (v ? attTz(Date.parse(v)).hm : '—'), w = f.was || {}, nw = f.now, parts = [];
+  if (f.added) parts.push('יום שנוסף ידנית ' + t(nw && nw.in) + '–' + t(nw && nw.out));
+  else if (nw) { if ((w.in || null) !== (nw.in || null)) parts.push('כניסה מ-' + t(w.in) + ' ל-' + t(nw.in)); if ((w.out || null) !== (nw.out || null)) parts.push('יציאה מ-' + t(w.out) + ' ל-' + t(nw.out)); }
+  if (!parts.length) parts.push('שעות');
+  return 'שינוי ידני' + (f.req ? ' לבקשת ' + nameOf(f.req) : '') + ': ' + parts.join(', ') + (f.why ? ' (' + f.why + ')' : '') + ' — אושר ע״י ' + nameOf(f.by || 'dan');
+}
+/* ══ סוף דוח שעות — יציאות והסברים ══ */
 /* מחשב משרד: אסימון במכשיר (localStorage) + רישום בהגדרות. במחשב רשום הכניסה נספרת כמשרד בלי מיקום, לכל המשמרת */
 const ATT_DEV_LS = 'harel-office-device';
 const officeDevs = () => (S.settings.officeDevices || []).filter((x) => x && x.id && !x.deletedAt);
@@ -4894,7 +4928,7 @@ async function attIn() {
   toast('בודק מיקום…'); const pos = await getPos(), pl = placeOf(pos);
   if (pl.place === 'office') return save('office', '', pos, pl);
   drawer('כניסה למשמרת', '<p class="full hint">' + (pos ? (pl.dist != null ? 'נראה שאתה במרחק ' + Number(pl.dist).toLocaleString('he-IL') + ' מ׳ מהמשרד.' : 'מיקום המשרד עוד לא הוגדר בהגדרות.') : 'לא התקבל מיקום מהדפדפן (אולי חסום בתצוגה הזו).') + ' איפה אתה עובד היום?' +
-    (pl.place === 'away' ? ' מחוץ לטווח המשרד המנהל מקבל בקשה לאשר — בלי אישור תוך ' + ATT.awayGraceMin + ' דקות המשמרת נסגרת אוטומטית.' : '') + '</p>' +
+    (pl.place === 'away' ? ' מחוץ לטווח המשרד המנהל מקבל בקשה לאשר. המשמרת לא נסגרת — היציאה נרשמת לדוח השעות, ובסוף החודש מסבירים אותה.' : '') + '</p>' +
     fs('place', 'איפה', [['office', 'במשרד'], ['home', 'מהבית — באישור מנהל'], ['field', 'בחוץ — פגישה / שטח']], pos && pl.dist != null ? 'home' : 'office') + ft('note', 'הערה (לא חובה)', ''),
     async (d) => save(d.place, d.note.trim(), pos, pl), '', 'כניסה');
 }
@@ -4959,10 +4993,13 @@ function attRow(a, d) { const h = attHours(a), c = hourlyOf(a.key), cost = r2(h 
 const ATT_HOME = { pending: 'ממתין לאישור', approved: 'אושר', rejected: 'לא אושר', expired: 'לא אושר בזמן', back: 'חזר/ה לטווח' };
 function attNotes(a) { const o = [], nt = a.notified || [];
   if (a.in && a.in.device) o.push('מחשב משרד' + (a.in.devLabel ? ' · ' + a.in.devLabel : ''));
-  (a.aways || []).forEach((w) => o.push('מחוץ לטווח ' + hm(w.from) + '–' + hm(w.back) + ', חזר/ה בזמן'));
-  if (a.awayAt && !a.out) o.push('מחוץ לטווח מ-' + hm(a.awayAt) + (a.home && a.home.status === 'approved' ? ' · עבודה מהבית אושרה' : ' · ממתין לאישור עד ' + hm(new Date(Date.parse(a.awayAt) + ATT.awayGraceMin * 60e3).toISOString())));
-  else if (a.awayAt && a.home && a.home.status === 'approved') o.push('מחוץ לטווח מ-' + hm(a.awayAt) + ' · עבודה מהבית אושרה');
-  if (a.out && a.out.auto) o.push('יציאה אוטומטית ' + hm(a.out.at) + ' — ' + (a.out.note || ''));
+  if (a.awayAt && a.home && a.home.status === 'approved') o.push('מחוץ לטווח מ-' + hm(a.awayAt) + ' · עבודה מהבית אושרה');
+  if (a.out && a.out.auto && a.out.reason !== 'eod') o.push('יציאה אוטומטית ' + hm(a.out.at) + ' (לפני 30/11)');
+  /* דן 30/11: כל יציאה וכל יום בלי יציאה — עם ההסבר של העובד; תיקונים — "שינוי ידני — אושר ע״י דן" */
+  attExceptions(a, today()).forEach((x) => o.push(attExText(x) + ' — ' + (attWhyOk(x) ? 'הסבר: ' + x.why.text : 'עוד לא הוסבר')));
+  (a.fixes || []).forEach((f) => o.push(attFixText(f, (k) => L.resp[k] || k)));
+  if (a.fixReq && a.fixReq.status !== 'rejected') o.push('בקשת שינוי' + (a.fixReq.out ? ': יציאה ב-' + hm(a.fixReq.out) : '') + ' — ממתינה לאישור דן');
+  if (a.fixReq && a.fixReq.status === 'rejected') o.push('בקשת שינוי נדחתה');
   const ni = nt.filter((k) => /^att_idle:/.test(k)).length, na = nt.filter((k) => /^att_away:/.test(k)).length;
   if (ni) o.push('התראת חוסר פעילות למנהל' + (ni > 1 ? ' ×' + ni : '')); if (na) o.push('בקשת אישור נשלחה למנהל' + (na > 1 ? ' ×' + na : ''));
   return o; }
@@ -4971,9 +5008,40 @@ function attCard() {
   return '<section class="card attcard" style="border-inline-start:4px solid var(--' + (a && a.in && !a.out ? 'actual' : 'open') + ')"><div class="row" style="align-items:center">' +
     '<div class="grow"><b>' + (a && a.out ? (a.out.auto ? 'המשמרת נסגרה אוטומטית · ' : 'סיימת היום · ') + t + '–' + hm(a.out.at) + ' · ' + attHours(a).toFixed(1) + ' שעות' : a && a.in ? 'במשמרת מ-' + t + ' · ⏱ ' + attClock(a) + ' · ' + PLACE[a.in.place === 'away' ? 'unknown' : a.in.place] + (a.in.device ? ' (מחשב משרד)' : '') + (a.home && a.home.status === 'pending' ? ' · ממתין לאישור' : a.home && a.home.status === 'approved' ? ' · אושר' : '') : 'עוד לא נרשמה כניסה היום') + '</b>' +
       (a && a.out && a.out.auto ? '<div class="hint">' + esc(a.out.note || '') + ' · לתיקון — המנהל, בדוח הנוכחות</div>' : '') +
-      (a && a.awayAt && !a.out && !(a.home && a.home.status === 'approved') ? '<div class="notice bad" style="margin-top:6px"><b>מחוץ לטווח המשרד מ-' + hm(a.awayAt) + '</b><span>נשלחה בקשה למנהל. בלי אישור עד ' + hm(new Date(Date.parse(a.awayAt) + ATT.awayGraceMin * 60e3).toISOString()) + ' — יציאה אוטומטית מהמשמרת.</span></div>' : '') +
+      (a && a.awayAt && !a.out && !(a.home && a.home.status === 'approved') ? '<div class="notice bad" style="margin-top:6px"><b>מחוץ לטווח המשרד מ-' + hm(a.awayAt) + '</b><span>נשלחה בקשה למנהל. המשמרת ממשיכה — היציאה נרשמת לדוח השעות, ובסוף החודש תתבקש/י להסביר אותה.</span></div>' : '') +
       (a && a.in && !a.out ? '<div class="hint">שעה בלי פעילות במערכת — המנהל מקבל התראה, והשעון ממשיך לרוץ.' + (a.in.device ? '' : ' המיקום נבדק רק כשהמערכת פתוחה.') + '</div>' : '') + '</div>' +
-    (!a || !a.in ? '<button class="btn primary" data-act="attIn">כניסה למשמרת</button>' : !a.out ? '<button class="btn" data-act="attOut">יציאה</button>' : '') + '</div></section>';
+    (!a || !a.in ? '<button class="btn primary" data-act="attIn">כניסה למשמרת</button>' : !a.out ? '<button class="btn" data-act="attOut">יציאה</button>' : '') + '</div>' + attMineRow() + '</section>';
+}
+/* אצל העובד: יציאות שמחכות להסבר (אפשר להסביר כבר עכשיו; מה-30 זה חובה) + דוח השעות שלו */
+function attMineRow() {
+  if (!S.myKey || S.isDan) return ''; const p = attPendingWhy(live(S.attendance), S.myKey, today(), true), due = p.filter((x) => attDue(String(x.date).slice(0, 7), today()));
+  return '<div class="row" style="margin-top:6px;gap:6px">' + (p.length ? '<button class="btn small' + (due.length ? ' primary' : '') + '" data-act="attWhy">📝 הסבר יציאות (' + p.length + ')</button>' : '') +
+    '<button class="btn small ghost" data-attrep="pdf">דוח השעות שלי — PDF</button>' + (p.length && !due.length ? '<span class="hint">מה-' + ATT_DUE_DAY + ' לחודש — חובה לפני התלוש</span>' : '') + '</div>';
+}
+/* מסך ההסברים. forced = מה-30 לחודש: לא נסגר עד שכל השורות מוסברות */
+function attWhyForm(forced, list) {
+  const L0 = list || attPendingWhy(live(S.attendance), S.myKey, today(), true); if (!L0.length) return toast('אין יציאות שמחכות להסבר');
+  const months = [...new Set(L0.map((x) => String(x.date).slice(0, 7)))].map(mLabel).join(', ');
+  S._attGate = !!forced;
+  drawer('דוח השעות — ' + months, '<p class="full hint">' + (forced ? '<b>לפני שממשיכים:</b> ' : '') + 'דוח השעות נסגר לקראת התלוש. לכל יציאה מהמשרד ולכל יום בלי רישום יציאה — כתוב/י מה היה. ההסבר נכנס לדוח השעות כמו שהוא, ודן רואה אותו.</p>' +
+    L0.map((x, i) => '<div class="full" style="border-top:1px solid var(--border);padding-top:8px"><b>' + esc(dLabel(x.date)) + '</b> · ' + esc(attExText(x)) + '</div>' + ft('w' + i, 'למה / מה היה *', '') +
+      (x.kind === 'noout' ? fi('o' + i, 'שעת היציאה בפועל (לא חובה — דן מאשר)', '', 'time') : '')).join('') +
+    ft('mnote', 'עוד משהו לדוח השעות — יום שלא נרשם, תיקון שעות (לא חובה)', ''),
+    async (d) => {
+      const miss = L0.filter((x, i) => String(d['w' + i] || '').trim().length < 2); if (miss.length) return 'צריך לכתוב הסבר לכל שורה (חסרות ' + miss.length + ')';
+      const byDoc = {}; L0.forEach((x, i) => { (byDoc[x.id] = byDoc[x.id] || []).push([x, String(d['w' + i]).trim(), d['o' + i]]); });
+      for (const [id, items] of Object.entries(byDoc)) { const a = S.attendance.get(id); if (!a) continue; const whys = { ...(a.whys || {}) }; let req = null;
+        items.forEach(([x, t, o]) => { whys[x.key] = { text: t, at: stamp(), by: S.myKey };
+          if (o && x.kind === 'noout') { const v = new Date(a.date + 'T' + o); if (!isNaN(v) && v.getTime() > Date.parse(a.in.at)) req = { out: v.toISOString(), why: t, by: S.myKey, at: stamp() }; } });
+        await write('attendance/' + id, { whys, ...(req ? { fixReq: req } : {}) }, 'update', { noAtt: true }); }
+      const mn = String(d.mnote || '').trim(); if (mn) { const a = S.attendance.get(L0[L0.length - 1].id); if (a) await write('attendance/' + a.id, { monthNote: { text: mn, at: stamp(), by: S.myKey } }, 'update', { noAtt: true }); }
+      S._attGate = false; toast('נשמר — ההסברים נכנסו לדוח השעות'); }, '', 'שמור לדוח');
+  if (forced) { document.querySelectorAll('#layer [data-close]').forEach((b) => b.remove()); const sc = $('scrim'); if (sc) sc.id = 'scrimF'; }
+}
+/* מה-30 לחודש: מסך ההסברים קופץ לעובד עד שהכל מוסבר */
+function attGateMaybe() {
+  if (S._attGate || !S.ready || !S.myKey || S.isDan || !S.canTask || $('layer').innerHTML) return;
+  const L0 = attPendingWhy(live(S.attendance), S.myKey, today(), false); if (L0.length) attWhyForm(true, L0);
 }
 function attLive() { if (!S.isOwner) return ''; const d = today(), us = S.settings.users || [], mine = (k) => S.isDan || attManagerOf(k, us) === S.myKey;
   /* העובדים שהמנהל אחראי עליהם מופיעים אצלו גם כשהם רשומים בחברה אחרת (עדן — פתרונות + השקעות → אביב) */
@@ -4984,7 +5052,7 @@ function attLive() { if (!S.isOwner) return ''; const d = today(), us = S.settin
   if (!rows.length && !pend.length) return '';
   const by = (iso) => hm(new Date(Date.parse(iso) + ATT.awayGraceMin * 60e3).toISOString());
   return '<section class="card" id="sqTeam"><header><h2>הצוות עכשיו</h2><span class="hint">' + rows.filter((r) => !r.a.out).length + ' במשמרת</span><span class="grow"></span><button class="btn small ghost" data-go="reports:att">דוח נוכחות</button></header>' +
-    away.map((a) => '<div class="notice bad" role="alert" style="margin-bottom:8px;flex-wrap:wrap;align-items:center"><b>' + esc(attAlertText('away', a.label || a.key, a.awayAt)) + '</b><span class="grow">בלי אישור עד ' + by(a.awayAt) + ' — יציאה אוטומטית מהמשמרת בשעה ' + hm(a.awayAt) + '</span><span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn primary" data-atthome="' + esc(a.id) + '|approved">אשר עבודה מהבית</button><button class="btn" data-atthome="' + esc(a.id) + '|rejected">לא לאשר</button></span></div>').join('') +
+    away.map((a) => '<div class="notice bad" role="alert" style="margin-bottom:8px;flex-wrap:wrap;align-items:center"><b>' + esc(attAlertText('away', a.label || a.key, a.awayAt)) + '</b><span class="grow">המשמרת לא נסגרת — היציאה נרשמת לדוח, והעובד מסביר אותה בסוף החודש</span><span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn primary" data-atthome="' + esc(a.id) + '|approved">אשר עבודה מהבית</button><button class="btn" data-atthome="' + esc(a.id) + '|rejected">לא לאשר</button></span></div>').join('') +
     (idle.length ? '<div class="notice bad" style="margin-bottom:8px"><b>שעה בלי פעילות</b><span>' + idle.map((r) => esc(r.a.label) + ' — ' + r.idle + ' דק׳ (מאז ' + hm(r.a.lastActive || r.a.in.at) + ')').join(' · ') + ' · השעון ממשיך לרוץ</span></div>' : '') +
     (pend.length ? pend.map((a) => '<div class="row" style="margin-bottom:6px"><span class="grow">' + esc(a.label) + ' — עבודה מהבית ' + dLabel(a.date) + (a.home.note ? ' · ' + esc(a.home.note) : '') + '</span><button class="btn small primary" data-atthome="' + esc(a.id) + '|approved">אשר</button><button class="btn small ghost" data-atthome="' + esc(a.id) + '|rejected">לא</button></div>').join('') : '') +
     '<div class="row" style="flex-wrap:wrap;gap:6px">' + rows.map((r) => '<span class="pill ' + (r.a.out ? 'muted' : r.idle >= ATT.idleMin || r.a.awayAt ? 'open' : 'actual') + '"' + (attNotes(r.a).length ? ' title="' + esc(attNotes(r.a).join('\n')) + '"' : '') + '>' + esc(r.a.label) + ' ' + hm(r.a.in.at) + (r.a.out ? '–' + hm(r.a.out.at) + (r.a.out.auto ? ' (אוטומטי)' : '') : '') + ' · ' + PLACE[r.a.in.place === 'away' ? 'unknown' : r.a.in.place] + '</span>').join('') + '</div></section>';
@@ -5007,16 +5075,57 @@ function vAtt() {
         '<td class="num">' + r.acts + '</td><td>' + (r.gapsN ? '<details><summary><span class="pill open">' + r.gapsN + ' · ' + r.gapsMin + ' דק׳</span></summary><div class="hint">' + (r.a.gaps || []).map((g) => hm(g.from) + '–' + hm(g.to) + ' (' + g.min + (g.open ? ', נמשך' : '') + ')').join('<br>') + (r.idle >= ATT.idleMin && !r.a.out ? '<br>עכשיו: ' + r.idle + ' דק׳' : '') + '</div></details>' : '<span class="hint">—</span>') + '</td>' +
         '<td>' + (r.rate ? money(r.cost, { tone: 'muted' }) : '<span class="hint">אין תעריף</span>') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אף אחד לא נרשם ביום הזה.</p>') +
       (missing.length && d === today() ? '<p class="hint">לא נכנסו: ' + missing.map((p) => esc(p.label)).join(', ') + '</p>' : '') + '</section>' +
-    '<section class="card"><header><h2>' + mLabel(m) + ' — לפי עובד</h2></header>' + (Object.keys(mon).length ? '<div class="scroll"><table><thead><tr><th>עובד</th><th>ימים</th><th>מהבית</th><th>שעות</th><th>חוסרי פעילות</th><th>עלות</th></tr></thead><tbody>' +
+    attReqCard() + attExCard(m) +
+    '<section class="card"><header><h2>' + mLabel(m) + ' — לפי עובד</h2>' + (w ? '<span class="grow"></span><button class="btn small" data-act="attAddDay">+ יום חסר</button>' : '') + '</header>' + (Object.keys(mon).length ? '<div class="scroll"><table><thead><tr><th>עובד</th><th>ימים</th><th>מהבית</th><th>שעות</th><th>חוסרי פעילות</th><th>עלות</th></tr></thead><tbody>' +
       Object.values(mon).map((x) => '<tr><td class="wide">' + esc(x.label) + '</td><td class="num">' + x.days + '</td><td class="num">' + x.home + '</td><td class="num">' + x.h.toFixed(1) + '</td><td class="num">' + x.gaps + '</td><td>' + money(x.cost, { tone: 'muted' }) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אין נוכחות החודש.</p>') + '</section>' +
-    '<p class="hint">תעריף לשעה: הגדרות ← משתמשים (או מהשכר). שעה בלי פעילות במערכת — התראה למנהל האחראי, לכל הצוות; השעון ממשיך והפער נרשם כאן. המיקום נבדק בכניסה, ובטלפון כל ' + ATT.geoEveryMin + ' דקות — רק כשהמערכת פתוחה. כשהיא סגורה אין בדיקת מיקום: השרת רק סוגר יציאה מהטווח שלא אושרה תוך ' + ATT.awayGraceMin + ' דקות, מתריע על שעה בלי פעילות, וסוגר משמרת שנשארה פתוחה ב-' + ATT.dayEndHour + ':00. מחשבי משרד והתראות: הגדרות ← שעון נוכחות.</p>';
+    '<p class="hint">תעריף לשעה: הגדרות ← משתמשים (או מהשכר). שעה בלי פעילות במערכת — התראה למנהל האחראי, לכל הצוות; השעון ממשיך והפער נרשם כאן. המיקום נבדק בכניסה, ובטלפון כל ' + ATT.geoEveryMin + ' דקות — רק כשהמערכת פתוחה. כשהיא סגורה אין בדיקת מיקום. המערכת לא מוציאה אף אחד מהמשמרת: יציאה מהמשרד נרשמת, יום בלי רישום יציאה נשאר לבירור, ומה-' + ATT_DUE_DAY + ' לחודש כל עובד מסביר אותם — ההסבר נכנס לדוח השעות. מחשבי משרד והתראות: הגדרות ← שעון נוכחות.</p>';
+}
+/* בקשות שינוי ממתינות (עובד הציע שעת יציאה בפועל) */
+function attReqCard() {
+  if (!S.isOwner) return ''; const R = live(S.attendance).filter((a) => a.in && a.fixReq && a.fixReq.status !== 'rejected').sort((x, y) => String(x.date).localeCompare(y.date)); if (!R.length) return '';
+  return '<section class="card" id="attReqs"><header><h2>בקשות שינוי בדוח השעות</h2><span class="pill expected">' + R.length + '</span><span class="hint">אישור נרשם בדוח: "שינוי ידני לבקשת העובד — אושר"</span></header><div class="scroll"><table><tbody>' +
+    R.map((a) => '<tr><td class="wide"><b>' + esc(a.label || a.key) + '</b> · ' + esc(dLabel(a.date)) + '<div class="hint">כניסה ' + hm(a.in.at) + (a.fixReq.out ? ' · יציאה מבוקשת ' + hm(a.fixReq.out) : '') + (a.fixReq.why ? ' · ' + esc(a.fixReq.why) : '') + '</div></td>' +
+      (S.canWrite ? '<td><button class="btn small primary" data-attreq="' + esc(a.id) + '|ok">אשר</button> <button class="btn small ghost" data-attreq="' + esc(a.id) + '|no">דחה</button></td>' : '<td></td>') + '</tr>').join('') + '</tbody></table></div></section>';
+}
+/* כל היציאות והימים בלי יציאה בחודש — עם ההסבר של העובד, או "עוד לא הוסבר" (פירוט לכל שורה בדוח) */
+function attExCard(m) {
+  const X = live(S.attendance).filter((a) => String(a.date).slice(0, 7) === m).flatMap((a) => attExceptions(a, today()).map((x) => ({ ...x, a }))).sort((p, q) => String(p.a.label || '').localeCompare(String(q.a.label || ''), 'he') || String(p.at).localeCompare(q.at));
+  if (!X.length) return ''; const open = X.filter((x) => !attWhyOk(x)).length;
+  return '<section class="card" id="attEx"><header><h2>יציאות והסברים — ' + esc(mLabel(m)) + '</h2><span class="pill ' + (open ? 'open' : 'actual') + '">' + (open ? open + ' בלי הסבר' : 'הכל מוסבר') + '</span><span class="hint">מה-' + ATT_DUE_DAY + ' לחודש העובד חייב להסביר לפני שממשיך לעבוד במערכת</span></header><div class="scroll"><table><thead><tr><th>עובד</th><th>מתי</th><th>מה</th><th>ההסבר</th><th></th></tr></thead><tbody>' +
+    X.map((x) => '<tr><td>' + esc(x.a.label || x.a.key) + '</td><td class="num">' + esc(dLabel(x.date)) + '</td><td>' + esc(attExText(x)) + '</td><td class="wide">' + (attWhyOk(x) ? esc(x.why.text) : '<span class="pill open">עוד לא הוסבר</span>') + '</td>' +
+      '<td>' + (S.isOwner && S.canWrite ? '<button class="btn small ghost" data-attfix="' + esc(x.a.id) + '">תקן שעות</button>' : '') + '</td></tr>').join('') + '</tbody></table></div></section>';
+}
+/* יום שלא נרשם בכלל — דן מוסיף; נרשם בדוח "יום שנוסף ידנית — אושר ע״י דן" */
+function attAddDay() {
+  if (!S.isOwner || !S.canWrite) return; const ppl = staff().filter((p) => p.key !== 'dan' && p.divs.some(canSeeDiv));
+  drawer('יום חסר בדוח השעות', fs('key', 'עובד', ppl.map((p) => [p.key, p.label]), ppl[0] ? ppl[0].key : '', true) + fi('date', 'תאריך', S.f.attDay || today(), 'date') + fi('tin', 'כניסה', '09:00', 'time') + fi('tout', 'יציאה', '17:00', 'time') + ft('why', 'סיבה (למשל: שכח להירשם, דיווח בטלפון)', ''),
+    async (x) => { const p = ppl.find((q) => q.key === x.key); if (!p || !x.date) return 'בחר עובד ותאריך'; const id = attId(p.key, x.date);
+      if (S.attendance.has(id) && !(S.attendance.get(id) || {}).deletedAt) return 'יש כבר רישום ביום הזה — "תקן שעות" בשורה שלו';
+      const tin = new Date(x.date + 'T' + (x.tin || '09:00')), tout = x.tout ? new Date(x.date + 'T' + x.tout) : null; if (isNaN(tin)) return 'שעת כניסה לא תקינה'; if (tout && tout <= tin) return 'היציאה לפני הכניסה';
+      const pd = PERSON_DIVS(p.key), at = stamp();
+      await write('attendance/' + id, { id, deletedAt: null, key: p.key, label: p.label, date: x.date, div: pd && pd.length === 1 ? pd[0] : 'finance', manual: true, in: { at: tin.toISOString(), place: 'unknown' }, ...(tout ? { out: { at: tout.toISOString(), place: 'unknown' } } : {}),
+        lastActive: (tout || tin).toISOString(), gaps: [], by: S.me.id, fixes: [{ by: S.myKey || null, at, added: true, was: { in: null, out: null }, now: { in: tin.toISOString(), out: tout ? tout.toISOString() : null }, why: String(x.why || '').trim() }] }, 'set', { noAtt: true });
+      toast('היום נוסף — נרשם בדוח "יום שנוסף ידנית — אושר"'); }, '', 'הוסף יום');
 }
 /* דן 22/11: "דוח שעות להורדה בכל זמן" — חודש (או טווח) לכל עובד: יום, כניסה, יציאה, שעות, איפה, הערות. משמרת פתוחה נספרת עד עכשיו */
 function attReport(from, to, key) {
   const A = live(S.attendance).filter((a) => a.in && a.date >= from && a.date <= to && (!key || a.key === key)).sort((x, y) => String(x.label || x.key).localeCompare(String(y.label || y.key), 'he') || String(x.date).localeCompare(y.date));
-  const rows = A.map((a) => ({ who: a.label || a.key, key: a.key, date: a.date, in: hm(a.in.at), out: a.out ? hm(a.out.at) + (a.out.auto ? ' (אוטומטי)' : '') : a.date === today() ? 'במשמרת' : '—', h: r2(attHours(a)), place: PLACE[a.in.place === 'away' ? 'unknown' : a.in.place] || '', note: [a.note, ...attNotes(a)].filter(Boolean).join(' · ') }));
-  const by = {}; rows.forEach((r) => { const x = (by[r.key] = by[r.key] || { who: r.who, days: 0, h: 0 }); x.days++; x.h = r2(x.h + r.h); });
+  const rows = A.map((a) => ({ who: a.label || a.key, key: a.key, date: a.date, in: hm(a.in.at), out: a.out ? hm(a.out.at) + (a.out.auto ? ' (אוטומטי)' : '') : a.date === today() ? 'במשמרת' : 'לא נרשמה', h: r2(attHours(a)), place: PLACE[a.in.place === 'away' ? 'unknown' : a.in.place] || '', note: [a.note, ...attNotes(a)].filter(Boolean).join(' · ') }));
+  const by = {}; rows.forEach((r) => { const x = (by[r.key] = by[r.key] || { who: r.who, key: r.key, days: 0, h: 0 }); x.days++; x.h = r2(x.h + r.h); });
   return { rows, sum: Object.values(by) };
+}
+/* בסוף כל עובד בדוח: הערות החודש, מה שיש לו לפי ההסכם (עמלות, בונוסים — רק למי שרואה שכר), וחתימות — לפני התלוש */
+function attRepExtra(x, m, td, th) {
+  const A = live(S.attendance).filter((a) => a.key === x.key && String(a.date).slice(0, 7) === m), notes = A.filter((a) => a.monthNote && a.monthNote.text).map((a) => a.monthNote.text);
+  const X = A.flatMap((a) => attExceptions(a, today())), open = X.filter((q) => !attWhyOk(q)).length, fixesN = A.reduce((k, a) => k + (a.fixes || []).length, 0);
+  let pay = ''; const canPay = S.isDan || (S.can && S.can('books')), e = canPay ? payEmployees().find((q) => attKeyOfEmp(q) === x.key) : null;
+  if (e) { const P = payDocEff(m, e), c = payCalc(e, P);
+    pay = '<div data-pk="1" style="margin-top:8px"><div style="font-size:12.5px;font-weight:700;margin-bottom:2px">לפי ההסכם של ' + esc(e.name || x.who) + ' — ' + (P.approved ? 'אושר' : 'טיוטה, לפני אישור') + '</div><table style="border-collapse:collapse;width:100%"><tbody>' +
+      c.rows.filter((r) => r.sum).map((r) => '<tr><td ' + td + '>' + esc(r.label) + '</td><td ' + td + '>' + esc(r.how) + '</td><td ' + td + '><b>' + plain(r.sum) + '</b></td></tr>').join('') +
+      '<tr><td ' + td + '><b>סה״כ</b></td><td ' + td + '></td><td ' + td + '><b>' + plain(c.total) + '</b></td></tr></tbody></table></div>'; }
+  return '<div data-pk="1" style="font-size:11.5px;color:#344054;margin-top:6px">' + X.length + ' יציאות / ימים בלי יציאה · ' + (open ? '<b style="color:#B42318">' + open + ' עוד לא הוסברו</b>' : 'הכל הוסבר') + (fixesN ? ' · ' + fixesN + ' שינויים ידניים, כולם באישור' : '') +
+    (notes.length ? '<div style="margin-top:3px"><b>הערות העובד לחודש:</b> ' + notes.map(esc).join(' · ') + '</div>' : '') + '</div>' + pay +
+    '<div data-pk="1" style="display:flex;gap:40px;margin-top:14px;font-size:12px"><span>חתימת העובד: ____________</span><span>אישור דן: ____________</span><span>תאריך: ____________</span></div>';
 }
 function attRepRange() { const m = (S.f.attDay || today()).slice(0, 7), last = addDays(addMonth(m + '-01'), -1); return { m, from: m + '-01', to: last < today() ? last : today() }; }
 async function attReportDl(kind) {
@@ -5026,7 +5135,7 @@ async function attReportDl(kind) {
   const html = '<div dir="rtl" style="width:760px;padding:18px;font-family:Arial,sans-serif;color:#101828;background:#fff"><h2 style="margin:0 0 4px">דוח שעות — ' + esc(mLabel(m)) + '</h2><div style="color:#475467;font-size:12px;margin-bottom:10px">' + dLabel(from) + ' – ' + dLabel(to) + ' · הופק ' + dLabel(today()) + ' ' + hm(stamp()) + '</div>' +
     '<table data-pk="1" style="border-collapse:collapse;width:100%;margin-bottom:12px"><thead><tr><th ' + th + '>עובד</th><th ' + th + '>ימים</th><th ' + th + '>שעות</th></tr></thead><tbody>' + R.sum.map((x) => '<tr><td ' + td + '><b>' + esc(x.who) + '</b></td><td ' + td + '>' + x.days + '</td><td ' + td + '><b>' + x.h.toFixed(2) + '</b></td></tr>').join('') + '</tbody></table>' +
     R.sum.map((x) => '<h3 style="margin:12px 0 4px;font-size:14px">' + esc(x.who) + '</h3><table style="border-collapse:collapse;width:100%"><thead><tr><th ' + th + '>תאריך</th><th ' + th + '>כניסה</th><th ' + th + '>יציאה</th><th ' + th + '>שעות</th><th ' + th + '>איפה</th><th ' + th + '>הערות</th></tr></thead><tbody>' +
-      R.rows.filter((r) => r.who === x.who).map((r) => '<tr><td ' + td + '>' + dLabel(r.date) + '</td><td ' + td + '>' + r.in + '</td><td ' + td + '>' + esc(r.out) + '</td><td ' + td + '>' + r.h.toFixed(2) + '</td><td ' + td + '>' + esc(r.place) + '</td><td ' + td + '>' + esc(r.note) + '</td></tr>').join('') + '</tbody></table>').join('') + '</div>';
+      R.rows.filter((r) => r.who === x.who).map((r) => '<tr><td ' + td + '>' + dLabel(r.date) + '</td><td ' + td + '>' + r.in + '</td><td ' + td + '>' + esc(r.out) + '</td><td ' + td + '>' + r.h.toFixed(2) + '</td><td ' + td + '>' + esc(r.place) + '</td><td ' + td + '>' + esc(r.note) + '</td></tr>').join('') + '</tbody></table>' + attRepExtra(x, m, td, th)).join('') + '</div>';
   const dlc = await claude.use('downloads').catch(() => null); if (!dlc) return toast('הורדת קבצים לא זמינה בתצוגה הזו');
   let bytes; try { toast('מכין PDF…'); bytes = await pdfFromHtml(html); } catch (e) { return toast('לא הצלחתי להכין PDF — נסה לרענן'); }
   try { await dlc.save({ filename: 'דוח-שעות-' + m + '.pdf', data: bytes }); } catch (e) { toast('ההורדה בוטלה'); }
@@ -13997,7 +14106,7 @@ function dupExpensePairs(txs) {
 /* ══ סוף שכר — פונקציות טהורות ══ */
 const payEmployees = () => ((S.settings.payroll && S.settings.payroll.employees) || []).filter((e) => e.active !== false);
 const payAllEmployees = () => (S.settings.payroll && S.settings.payroll.employees) || [];
-const payDoc = (m, key) => S.payroll.get(m + '__' + key) || {};
+const payDoc = (m, key) => { const x = S.payroll.get(m + '__' + key); return x && !x.deletedAt ? x : {}; }; /* מחוק = אין (גם לא נעול באישור ישן) */
 /* דן 22/11: "כרטיס העובד מתעדכן משעון הנוכחות" — שעות וימי עבודה בחודש מהשעון, כל עוד לא הוזנו ידנית (הזנה ידנית גוברת; אישור מקפיא) */
 function attKeyOfEmp(e) { if (!e) return null; if (e.attKey) return e.attKey; if (live(S.attendance).some((a) => a.key === e.key)) return e.key;
   const first = String(e.name || '').trim().split(/\s+/)[0], p = first && staff().find((x) => String(x.label || '').trim().split(/\s+/)[0] === first); return p ? p.key : null; }
@@ -14324,6 +14433,7 @@ function render() {
     [...M0.querySelectorAll('details')].forEach((d) => { const k = detKey(d); if (k in det0 && d.open !== det0[k]) d.open = det0[k]; });
     if (Math.abs(window.scrollY - y0) > 1) window.scrollTo(0, y0);
   }
+  setTimeout(attGateMaybe, 0);
   if (view0 === view1) for (const [id, v] of Object.entries(drafts0)) { const el = $(id); if (el && el.value === el.defaultValue && el.value !== v) el.value = v; }
   if (active && $(active) && $(active).matches('input[type=search]')) { $(active).focus(); try { $(active).setSelectionRange(pos, pos); } catch (e) {} }
   keep.forEach(([id, v]) => { const el = $(id); if (el && el.value !== v) el.value = v; }); if (KEEP.includes(active) && $(active)) { $(active).focus(); try { $(active).setSelectionRange(pos, pos); } catch (e) {} }
@@ -14420,15 +14530,21 @@ document.addEventListener('click', async (e) => {
         async (x) => { const iso = (v) => { if (!v) return null; const t = new Date(v); return isNaN(t) ? null : t.toISOString(); }, tin = iso(x.tin), tout = iso(x.tout);
           if (!tin) return 'צריך שעת כניסה'; if (tout && tout <= tin) return 'היציאה לפני הכניסה'; if (tout && Date.parse(tout) - Date.parse(tin) > 20 * 3600e3) return 'יותר מ-20 שעות במשמרת אחת — לבדוק';
           await write('attendance/' + a.id, { in: { ...(a.in || {}), at: tin }, ...(tout ? { out: { ...(a.out || { place: 'unknown' }), at: tout } } : {}), lastActive: tout || a.lastActive || tin,
-            fixes: [...(a.fixes || []), { by: S.myKey || null, at: stamp(), was: { in: a.in ? a.in.at : null, out: a.out ? a.out.at : null }, why: String(x.why || '').trim() }] }, 'update', { noAtt: true });
-          toast('השעות תוקנו'); }, '', 'שמור תיקון'); }
+            fixes: [...(a.fixes || []), { by: S.myKey || null, at: stamp(), was: { in: a.in ? a.in.at : null, out: a.out ? a.out.at : null }, now: { in: tin, out: tout || (a.out ? a.out.at : null) }, why: String(x.why || '').trim() }] }, 'update', { noAtt: true });
+          toast('השעות תוקנו — נרשם בדוח "שינוי ידני — אושר ע״י ' + (L.resp[S.myKey] || 'דן') + '"'); }, '', 'שמור תיקון'); }
+    /* בקשת שינוי של עובד (שעת יציאה בפועל) — דן מאשר או דוחה */
+    if (d.attreq) { const [id, v] = d.attreq.split('|'), a = S.attendance.get(id); if (!a || !a.fixReq || !S.isOwner) return; const q = a.fixReq;
+      if (v !== 'ok') { await write('attendance/' + id, { fixReq: { ...q, status: 'rejected', decidedBy: S.myKey, decidedAt: stamp() } }, 'update', { noAtt: true }); return toast('הבקשה נדחתה — נרשם בדוח'); }
+      const tin = q.in || a.in.at, tout = q.out || (a.out ? a.out.at : null);
+      await write('attendance/' + id, { in: { ...a.in, at: tin }, ...(tout ? { out: { ...(a.out || { place: 'unknown' }), at: tout, auto: false } } : {}), lastActive: tout || a.lastActive, fixReq: null,
+        fixes: [...(a.fixes || []), { by: S.myKey || null, at: stamp(), was: { in: a.in.at, out: a.out ? a.out.at : null }, now: { in: tin, out: tout }, why: q.why || '', req: q.by || a.key }] }, 'update', { noAtt: true });
+      return toast('אושר — נרשם בדוח "שינוי ידני לבקשת העובד — אושר"'); }
     if (d.notdup) { const l = S.leads.get(d.notdup); if (!l || !S.canTask) return; const o = l.dupOf && S.leads.get(l.dupOf);
       if (o) await write('leads/' + o.id, { returns: (o.returns || []).filter((r) => r.id !== l.id), updatedAt: stamp() }, 'update');
       await leadPatch(l.id, { stage: 'new', sub: null, dupOf: null, notDup: true }, 'סומן: לא ליד כפול — חזר לחדש'); return toast('הליד חזר לחדש'); }
     if (d.atthome) { const [id, v] = d.atthome.split('|'), a = S.attendance.get(id); if (!a || !S.isOwner) return; const home = { ...(a.home || {}), status: v, by: S.myKey || null, at: stamp() };
-      /* לא אושר כשהעובד מחוץ לטווח — יציאה אוטומטית עכשיו, בשעת היציאה מהטווח (אותו כלל כמו אחרי 15 דקות) */
-      const outP = v === 'rejected' && a.awayAt && a.in && !a.out ? attOutPatch(a, a.awayAt, 'rejected', stamp()) : {};
-      await write('attendance/' + id, { home, ...outP }, 'update', { noAtt: true }); return toast(v === 'approved' ? 'עבודה מהבית אושרה — המשמרת ממשיכה' : outP.out ? 'לא אושר — המשמרת נסגרה ב-' + hm(a.awayAt) : 'סומן: לא אושר'); }
+      /* דן 30/11: גם "לא אושר" לא סוגר את המשמרת — היציאה נרשמת והעובד מסביר אותה; לחתוך שעות — "תקן שעות" (נרשם כשינוי ידני) */
+      await write('attendance/' + id, { home }, 'update', { noAtt: true }); return toast(v === 'approved' ? 'עבודה מהבית אושרה — המשמרת ממשיכה' : 'סומן: לא אושר — היציאה נרשמה לדוח, והעובד יסביר אותה. לחתוך שעות: "תקן שעות"'); }
     if (d.attdevrm) { if (!S.canWrite) return; await write('settings/main', { officeDevices: (S.settings.officeDevices || []).map((x) => x.id === d.attdevrm ? { ...x, deletedAt: stamp(), deletedBy: S.myKey || null } : x) }, 'update'); return toast('המחשב הוסר מרשימת מחשבי המשרד'); }
     if (d.callink && S.view.tab === 'client') { const c = S.clients.get(S.view.clientId), e = (((S.calRes || {})[c.id] || {}).ev || []).find((x) => x.id === d.callink); if (!c || !e) return; await write('clients/' + c.id, { meetings: [{ id: e.id, summary: e.summary || '', start: e.start, htmlLink: e.htmlLink || '' }, ...(c.meetings || []).filter((x) => x.id !== e.id)].slice(0, 50), updatedAt: stamp() }, 'update'); return logClient(c.id, 'פגישה מהיומן שויכה: ' + (e.summary || '') + ' · ' + evStart(e).slice(0, 16).replace('T', ' ')); }
     if (d.formsview) { S.f.formsView = d.formsview; return render(); }
@@ -14815,6 +14931,8 @@ document.addEventListener('click', async (e) => {
         case 'mkFolders': return mkFolders();
         case 'costClear': S.f.leadCost = null; return render();
         case 'attIn': return attIn();
+        case 'attWhy': return attWhyForm(false);
+        case 'attAddDay': return attAddDay();
         case 'attOut': return attOut();
         case 'attHere': S._idle = false; ATT_UI = Date.now(); ATT_PING = 0; await attPing(); return render();
         case 'attDevAdd': { if (!S.canWrite) return; const cur = officeDev(); if (cur) return toast('המחשב הזה כבר רשום כמחשב משרד');
@@ -15382,7 +15500,7 @@ document.addEventListener('input', async (e) => {
 });
 document.addEventListener('focusin', async (e) => { if (e.target.id === 'teamSearch' && S.user && !e.target.value) { const ev = new Event('input', { bubbles: true }); e.target.dispatchEvent(ev); } });
 document.addEventListener('keydown', async (e) => {
-  if (e.key === 'Escape' && $('layer').innerHTML && !S.px) $('layer').innerHTML = ''; /* עורך ה-PDF נסגר רק בכפתור סגור — שלא יאבדו שינויים */
+  if (e.key === 'Escape' && $('layer').innerHTML && !S.px && !S._attGate) $('layer').innerHTML = ''; /* עורך ה-PDF נסגר רק בכפתור סגור — שלא יאבדו שינויים */
   const el = e.target;
   if (e.key === 'Enter' && el.dataset && el.dataset.laneadd && el.value.trim()) {
     e.preventDefault(); const r = el.dataset.laneadd, id = uid(), now = new Date();

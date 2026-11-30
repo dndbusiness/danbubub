@@ -67,15 +67,18 @@ describe('יציאה מהטווח → אישור → יציאה אוטומטית
     const a = shift({ lastActive: iso('10:10'), awayAt: iso('10:05'), home: { status: 'pending', reason: 'away' }, notified: [k] })
     expect(attStep(a, { now: T('10:19'), inRange: false })).toMatchObject({ patch: null, notify: [], logout: false })
   })
-  it('15 דקות בלי אישור → יציאה בשעת היציאה מהטווח, אוטומטית, וניתוק', () => {
+  // דן 30/11: "שהמערכת לא תוציא לבד" — יציאה מהטווח נרשמת, המשמרת לא נסגרת, אין ניתוק
+  it('15 דקות בלי אישור → המשמרת ממשיכה, בלי ניתוק; ההתראה למנהל פעם אחת', () => {
     const a = shift({ lastActive: iso('10:10'), awayAt: iso('10:05'), home: { status: 'pending', reason: 'away' } })
     const r = attStep(a, { now: T('10:20') })
-    expect(r.logout).toBe(true)
-    expect(r.patch).toMatchObject({ out: { at: iso('10:05'), place: 'away', auto: true, reason: 'away', autoAt: iso('10:20') }, home: { status: 'expired' } })
+    expect(r.logout).toBe(false)
+    expect(r.patch).toBeNull()
+    expect(r.notify).toEqual([{ kind: 'away', ruleKey: attRuleKey('away', 'eden', D, iso('10:05')), at: iso('10:05') }])
+    expect(attStep({ ...a, notified: [r.notify[0]!.ruleKey] }, { now: T('10:40') })).toMatchObject({ patch: null, notify: [], logout: false })
   })
-  it('המנהל דחה → יציאה מיד, בשעת היציאה מהטווח', () => {
-    const a = shift({ awayAt: iso('10:05'), home: { status: 'rejected', reason: 'away' }, lastActive: iso('10:06') })
-    expect(attStep(a, { now: T('10:08') }).patch).toMatchObject({ out: { at: iso('10:05'), reason: 'rejected', auto: true } })
+  it('המנהל דחה → גם אז לא נסגר', () => {
+    const a = shift({ awayAt: iso('10:05'), home: { status: 'rejected', reason: 'away' }, lastActive: iso('10:06'), notified: [attRuleKey('away', 'eden', D, iso('10:05'))] })
+    expect(attStep(a, { now: T('10:08') })).toMatchObject({ patch: null, logout: false })
   })
   it('אושר → המשמרת ממשיכה, גם מחוץ לטווח ואחרי 15 דקות', () => {
     const a = shift({ awayAt: iso('10:05'), home: { status: 'approved', reason: 'away' }, lastActive: iso('10:30') })
@@ -130,11 +133,11 @@ describe('שעה בלי פעילות', () => {
 })
 
 describe('סוף היום', () => {
-  it('23:00 שעון ישראל — נסגר בפעילות האחרונה; יום קודם — גם', () => {
+  it('23:00 ויום קודם — לא סוגרים לבד ולא מתריעים; היום נשאר "לא נרשמה יציאה" לבירור', () => {
     const a = shift({ lastActive: iso('18:40') })
     expect(attStep(a, { now: T('22:59') }).patch?.out).toBeUndefined()
-    expect(attStep(a, { now: T('23:00') })).toMatchObject({ why: 'eod', logout: false, patch: { out: { at: iso('18:40'), auto: true, reason: 'eod', place: 'office' } } })
-    expect(attStep({ ...a, date: '2026-10-16' }, { now: T('08:00') }).why).toBe('eod')
+    expect(attStep(a, { now: T('23:00') })).toEqual({ patch: null, notify: [], logout: false, why: '' })
+    expect(attStep({ ...a, date: '2026-10-16' }, { now: T('08:00') })).toEqual({ patch: null, notify: [], logout: false, why: '' })
   })
 })
 
@@ -159,7 +162,7 @@ describe('הג׳וב attendance_watch', () => {
     const n = attStep(shift({ key: 'dan', lastActive: iso('10:00') }), { now: T('11:00') }).notify[0]!
     expect(attOutboxRows(n, shift({ key: 'dan' }), S).rows).toEqual([])
   })
-  it('החלטות: יציאה שלא אושרה, שעה בלי פעילות, סוף יום, ומשמרת תקינה — בלי כלום', () => {
+  it('החלטות: יציאה שלא אושרה (התראה בלבד), שעה בלי פעילות; יום קודם ומשמרת תקינה — בלי כלום', () => {
     const docs = [
       { id: 'eden_' + D, data: shift({ awayAt: iso('10:05'), home: { status: 'pending', reason: 'away' }, lastActive: iso('10:10') }) },
       { id: 'hadas_' + D, data: shift({ key: 'hadas', label: 'הדס', lastActive: iso('09:10') }) },
@@ -167,11 +170,10 @@ describe('הג׳וב attendance_watch', () => {
       { id: 'michal_' + D, data: shift({ key: 'michal', label: 'מיכל', lastActive: iso('10:15') }) },
     ]
     const plan = attWatchPlan(docs, S, T('10:30'))
-    expect(plan.map((p) => [p.id, p.why])).toEqual([['eden_' + D, 'away'], ['hadas_' + D, 'idle'], ['ishai_2026-10-16', 'eod']])
-    expect(plan[0]!.patch).toMatchObject({ out: { at: iso('10:05'), auto: true } })
+    expect(plan.map((p) => [p.id, p.why])).toEqual([['eden_' + D, 'away'], ['hadas_' + D, 'idle']])
+    expect(plan[0]!.patch?.out).toBeUndefined()
     expect(plan[1]!.rows.map((r) => r.target)).toEqual(['972501111111', 'dan@example.com'])
     expect(plan[1]!.patch!.notified).toEqual([attRuleKey('idle', 'hadas', D, iso('09:10'))])
-    expect(plan[2]!.patch).toMatchObject({ out: { at: '2026-10-16T15:00:00.000Z', reason: 'eod' } })
   })
   it('הדף והג׳וב מייצרים את אותו rule_key לאותו פער', () => {
     const a = shift({ lastActive: iso('10:00') })
