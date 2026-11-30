@@ -12,6 +12,7 @@ import { writeDoc } from '@/lib/crm/store'
 import { googleAccessToken } from '@/lib/google/store'
 import { ensureChildFolder, uploadFile } from '@/lib/google/drive'
 import { storeFile, storedFileUrl } from '@/lib/files'
+import { staffCommand, suggestDocType } from '@/lib/crm/wa-bot'
 import { askText, docFileName, isDoc, matchClients, pickChoice, staffOf, type ClientLite, type StaffSettings } from '@/lib/rules/wa-docs'
 
 type Doc = Record<string, unknown>
@@ -41,7 +42,7 @@ async function download(url: string, fetchImpl: typeof fetch = fetch): Promise<{
 }
 
 /** שמירת מסמך אחד בכרטיס הלקוח: דרייב (או המערכת) + סריקות + יומן. מחזיר את שם הקובץ והקישור */
-export async function saveDocToClient(clientId: string, msgDocId: string, m: WaDocMsg, from: string, now: Date, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; name?: string; url?: string; where?: 'drive' | 'system'; error?: string }> {
+export async function saveDocToClient(clientId: string, msgDocId: string, m: WaDocMsg, from: string, now: Date, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; name?: string; url?: string; where?: 'drive' | 'system'; error?: string; ai?: unknown }> {
   const c = await clientDoc(clientId); if (!c) return { ok: false, error: 'הלקוח לא נמצא' }
   if (!m.media?.url) return { ok: false, error: 'אין קובץ' }
   let f: { bytes: Buffer; mime: string }
@@ -59,7 +60,9 @@ export async function saveDocToClient(clientId: string, msgDocId: string, m: WaD
   const text = '📎 מסמך מוואטסאפ (' + from + '): ' + name + (where === 'drive' ? ' — נשמר בדרייב, תיקיית "' + WA_DOCS_FOLDER + '"' : ' — נשמר במערכת' + (driveErr ? ' (לא בדרייב: ' + driveErr + ')' : ''))
   await writeDoc('clients/' + clientId, 'update', { scans: [...scans, rec], log: [{ at: now.toISOString(), text, auto: true, by: 'whatsapp', url }, ...log].slice(0, 300), updatedAt: now.toISOString() })
   await writeDoc('waMsgs/' + msgDocId, 'update', { clientId, doc: { state: 'saved', clientId, name, url, where, at: now.toISOString() } })
-  return { ok: true, name, url, where }
+  /* הבוט: איזה מסמך זה (הצעה של Claude) ולאיזה פריט ברשימת המסמכים — לאישור בכרטיס */
+  const ai = await suggestDocType(clientId, rec.id, msgDocId, f.bytes, mime, name, now).catch((e) => { console.error('wa doc type:', (e as Error).message); return null })
+  return { ok: true, name, url, where, ai }
 }
 
 async function pendingDocs(phone: string, now: Date): Promise<{ doc_id: string; data: Doc }[]> {
@@ -98,6 +101,8 @@ export async function staffMessage(staff: { key: string; label: string }, phone:
     return { action: 'asked' }
   }
   const t = String(m.text ?? '').trim(); if (!t) return { action: 'ignored' }
+  /* פקודות לבוט: "סטטוס כהן" / "חסר כהן" / "משימה כהן: …" / "עזרה" (lib/crm/wa-bot.ts) */
+  const cmd = await staffCommand(staff, phone, msgDocId, t, now, send); if (cmd) return { action: 'cmd:' + cmd.action, ...(cmd.clientId ? { clientId: cmd.clientId } : {}) }
   const waiting = (await pendingDocs(phone, now)).length
   if (/^(ביטול|בטל|cancel)$/i.test(t)) {
     if (!waiting && !sticky) return { action: 'ignored' }
