@@ -16,6 +16,7 @@ import { parseGreen, type GreenMsg } from '@/lib/rules/wa-green'
 import { greenApiConfig } from '@/lib/outbox/green-api'
 import { clientDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
 import { isDoc } from '@/lib/rules/wa-docs'
+import { ackClient, leadBot } from '@/lib/crm/wa-bot'
 
 type Doc = Record<string, unknown>
 const safe = (s: string) => String(s).replace(/[^\w.\-:]/g, '_').slice(0, 180)
@@ -75,7 +76,11 @@ export async function handleWaWebhook(body: unknown, now: Date) {
   const P = parseWebhook(body), cfg = waConfig()
   /* webhook של מספר אחר באותו חשבון (WISE יכולה לחבר כמה מספרים) — לא שלנו */
   if (cfg && P.phoneIds.length && !P.phoneIds.includes(cfg.phoneId)) return { ok: true, skipped: 'other_number', messages: 0, statuses: 0 }
-  const res = []; for (const m of P.messages) res.push(await inbound(m, now))
+  const res = []; for (const m of P.messages) {
+    const r = await inbound(m, now); res.push(r)
+    /* הבוט ללידים חדשים מחוץ לשעות — גם בחיבור של Meta (החלון של 24 שעות פתוח: הליד כתב עכשיו) */
+    if (!r.dup && r.lead && !r.client) await leadBot(r.lead, fromWa(m.from), r.id, m.text || '', r.createdLead, now, (to, text, dedup) => sendWa({ phone: to, text, by: 'whatsapp-bot', dedup }, now)).catch((e) => console.error('wa bot:', (e as Error).message))
+  }
   let st = 0; for (const s of P.statuses) if (await status(s)) st++
   return { ok: true, messages: res.filter((r) => !r.dup).length, createdLeads: res.filter((r) => r.createdLead).length, statuses: st }
 }
@@ -102,16 +107,21 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
   if (P.kind !== 'message' || !P.message || !P.message.id) return { ok: true, skipped: P.skipped || 'ignored' }
   if (P.message.dir === 'in') {
     const m = P.message, phone = fromWa(m.from), staff = await staffByPhone(phone), r = await inbound(m, now, staff)
-    let doc: unknown = null
+    let doc: unknown = null, bot: unknown = null
     if (!r.dup) {
       /* מסמכים (דן 30/11): מאיש צוות — לפי הכיתוב / שאלה "לאיזה לקוח"; מלקוח — ישר לכרטיס ולדרייב שלו */
       const send = (to: string, text: string, dedup: string) => sendWa({ phone: to, text, by: 'whatsapp-bot', dedup }, now)
       try {
         if (staff) doc = await staffMessage(staff, phone, r.id, m, now, send)
-        else if (isDoc(m)) { const cid = r.client || (r.lead ? String((await docById('leads', r.lead))?.clientId || '') || null : null); if (cid) doc = await clientDocIn(cid, r.id, m, now) }
+        else {
+          const cid = r.client || (r.lead ? String((await docById('leads', r.lead))?.clientId || '') || null : null)
+          if (isDoc(m) && cid) { doc = await clientDocIn(cid, r.id, m, now); if ((doc as { ok?: boolean } | null)?.ok) await ackClient(cid, phone, now, send) }
+          /* ליד חדש מחוץ לשעות הפעילות — הבוט שואל כמה שאלות (lib/crm/wa-bot.ts) */
+          if (r.lead && !cid) bot = await leadBot(r.lead, phone, r.id, m.text || '', r.createdLead, now, send)
+        }
       } catch (e) { console.error('wa doc:', (e as Error).message); doc = { error: (e as Error).message } }
     }
-    return { ok: true, dir: 'in', id: r.id, dup: r.dup, leadId: r.lead, clientId: r.client, createdLead: r.createdLead, staff: staff?.key ?? null, doc }
+    return { ok: true, dir: 'in', id: r.id, dup: r.dup, leadId: r.lead, clientId: r.client, createdLead: r.createdLead, staff: staff?.key ?? null, doc, bot }
   }
   const r = await outgoing(P.message, now); return { ok: true, dir: 'out', id: r.id, dup: r.dup }
 }

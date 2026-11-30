@@ -21,13 +21,14 @@ const SECRET = env.WA_APP_SECRET || 'e2e-secret', VERIFY = env.WA_VERIFY_TOKEN |
 const got = []
 const mock = http.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
   got.push({ m: req.method, u: req.url, auth: req.headers.authorization, body: b ? JSON.parse(b) : null }); res.setHeader('content-type', 'application/json')
-  if (/\/P1\/messages$/.test(req.url)) return res.end(JSON.stringify({ messages: [{ id: 'wamid.E2E' + got.length }] }))
+  if (/\/P1\/messages$/.test(req.url)) return res.end(JSON.stringify({ messages: [{ id: 'wamid.E2E' + MRUN + '-' + got.length }] }))
   if (/\/W1\/message_templates/.test(req.url)) return res.end(JSON.stringify({ data: [{ name: 'docs_followup', language: 'he', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'שלום {{1}}, נשמח להמשיך בבקשה שלך. מתי נוח לדבר?' }] }, { name: 'draft_one', language: 'he', status: 'PENDING', components: [] }] }))
   if (/\/W1\/subscribed_apps$/.test(req.url)) return res.end(JSON.stringify({ success: true }))
   res.statusCode = 404; res.end('{}') }) })
 await new Promise((ok) => mock.listen(4598, '127.0.0.1', ok))
 
 const hook = (body, sign = true) => { const raw = JSON.stringify(body); return fetch(BASE + '/api/whatsapp/webhook', { method: 'POST', headers: { 'content-type': 'application/json', ...(sign ? { 'x-hub-signature-256': 'sha256=' + createHmac('sha256', SECRET).update(raw).digest('hex') } : {}) }, body: raw }) }
+const MRUN = Date.now().toString(36) /* מזהה ייחודי לכל ריצה — שסטטוס לא ייפול על הודעה מריצה קודמת */
 const PH = '972549998877', LOCAL = '0549998877', ts = () => String(Math.floor(Date.now() / 1000))
 const msg = (id, extra) => ({ object: 'whatsapp_business_account', entry: [{ id: 'W1', changes: [{ field: 'messages', value: { metadata: { phone_number_id: 'P1' }, contacts: [{ wa_id: PH, profile: { name: 'יוסי בדיקה' } }], messages: [{ id, from: PH, timestamp: ts(), type: 'text', text: { body: 'היי, ראיתי מודעה על הלוואה כנגד רכב' }, ...extra }] } }] }] })
 
@@ -67,12 +68,13 @@ try {
 
   step('תשובה — טקסט חופשי בתוך 24 שעות')
   await page.fill('#waTxt', 'היי יוסי, כאן דן מהר-אל. מה שנת הרכב?'); await page.click('[data-wasend]')
-  await page.waitForFunction((ph) => live(S.waMsgs).some((m) => m.phone === ph && m.dir === 'out' && m.status === 'sent'), LOCAL, { timeout: 15000 })
-  const sent = got.find((g) => /\/P1\/messages$/.test(g.u))
+  await page.waitForFunction((ph) => live(S.waMsgs).some((m) => m.phone === ph && m.dir === 'out' && m.status === 'sent' && /מה שנת הרכב/.test(m.text)), LOCAL, { timeout: 15000 })
+  /* ליד חדש מחוץ לשעות מקבל קודם ברכה מהבוט (e2e-wa-bot) — כאן בודקים את התשובה של דן */
+  const sent = got.find((g) => /\/P1\/messages$/.test(g.u) && g.body.text && /מה שנת הרכב/.test(g.body.text.body))
   assert(sent && sent.auth === 'Bearer e2e' && sent.body.to === PH && sent.body.text.body === 'היי יוסי, כאן דן מהר-אל. מה שנת הרכב?', 'נשלח ל-Meta: למספר ' + PH + ' עם הטוקן של השרת')
   const ob = await sql`select status from outbox where channel = 'whatsapp' and target = ${LOCAL} order by created_at desc limit 1`
   assert(ob[0] && ob[0].status === 'sent', 'עבר דרך תיבת היוצא (sent)')
-  const wamid = await page.evaluate((ph) => live(S.waMsgs).find((m) => m.phone === ph && m.dir === 'out').wamid, LOCAL)
+  const wamid = await page.evaluate((ph) => live(S.waMsgs).find((m) => m.phone === ph && m.dir === 'out' && /מה שנת הרכב/.test(m.text)).wamid, LOCAL)
   await hook({ object: 'whatsapp_business_account', entry: [{ id: 'W1', changes: [{ field: 'messages', value: { metadata: { phone_number_id: 'P1' }, statuses: [{ id: wamid, status: 'delivered', timestamp: ts(), recipient_id: PH }, { id: wamid, status: 'read', timestamp: ts(), recipient_id: PH }] } }] }] })
   await page.waitForFunction((ph) => live(S.waMsgs).some((m) => m.phone === ph && m.dir === 'out' && m.status === 'read'), LOCAL, { timeout: 15000 })
   assert(true, 'סטטוס מ-Meta: ✓✓ נקרא')

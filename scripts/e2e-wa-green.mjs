@@ -70,7 +70,7 @@ try {
   assert(/מחזור משכנתא/.test(await page.locator('#waCard').textContent()), 'ההודעה בהיסטוריה בכרטיס הליד')
   await page.waitForSelector('#waTxt'); await page.fill('#waTxt', 'שלום! נשמח לעזור — מתי נוח לדבר? ' + RUN); await page.click('[data-wasend]')
   await page.waitForFunction((run) => live(S.waMsgs).some((m) => m.dir === 'out' && m.status === 'sent' && m.text.includes(run)), RUN, { timeout: 15000 })
-  const sent = got.find((g) => g.u === `/waInstance${INST}/sendMessage/e2e`)
+  const sent = got.find((g) => g.u === `/waInstance${INST}/sendMessage/e2e` && g.body.chatId === '972541112233@c.us') /* ליד חדש מחוץ לשעות מקבל גם ברכה מהבוט (e2e-wa-bot) */
   assert(sent && sent.body.chatId === '972541112233@c.us' && /מתי נוח לדבר/.test(sent.body.message), 'נשלח לכתובת המופע: ' + (sent && sent.u))
   const out = await page.evaluate((run) => live(S.waMsgs).find((m) => m.dir === 'out' && m.text.includes(run) && /מתי נוח/.test(m.text)), RUN)
   assert(/^GMOCK/.test(out.wamid), 'idMessage נשמר: ' + out.wamid)
