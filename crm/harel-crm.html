@@ -7997,7 +7997,8 @@ function vWa() {
   const head = st && st.enabled === false ? '<div class="notice warn" style="display:block;margin-bottom:10px"><b>וואטסאפ עוד לא מחובר בשרת</b><br>החיבור דרך ה-API הרשמי של Meta — אותו מספר שחובר ב-WISE ממשיך לעבוד שם. צריך 5 משתנים ב-Vercel (טוקן, מספר, חשבון, אימות, סוד) והרשמה ל-webhook — המדריך: docs/WHATSAPP.md.</div>'
     : st && st.enabled && st.mode === 'green' ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center" id="waGreenSt">' +
       (st.state ? (st.state.ok ? '<span class="pill actual">✓ Green-API מחובר' + (st.state.phone ? ' · <span dir="ltr">' + esc(st.state.phone) + '</span>' : '') + '</span>' : '<span class="pill open">Green-API: ' + esc(st.state.state === 'notAuthorized' ? 'המופע לא מחובר לטלפון — לסרוק QR ב-Green-API' : st.state.error || st.state.state) + '</span>') : '<span class="pill muted">בודק חיבור…</span>') +
-      (st.webhook ? '<span class="pill actual">✓ קבלת הודעות (webhook)</span>' : '<span class="pill open">חסר GREEN_API_WEBHOOK_SECRET — הודעות נכנסות לא יתקבלו</span>') +
+      (!st.webhook ? '<span class="pill open">חסר GREEN_API_WEBHOOK_SECRET — הודעות נכנסות לא יתקבלו</span>' : st.hook && !st.hook.ok ? '<span class="pill open">הגדרת ה-webhook ב-Green-API נכשלה: ' + esc(st.hook.error || '') + '</span>' : '<span class="pill actual">✓ קבלת הודעות (webhook' + (st.hook && st.hook.changed ? ' — חובר עכשיו אוטומטית' : st.hook ? ' — מחובר' : '') + ')</span>') +
+      '<span class="pill actual">✓ כל כפתורי הוואטסאפ במערכת שולחים מהמספר הזה</span>' +
       '<span class="hint">מופע ' + esc(st.instance || '') + ' · ' + esc(st.host || '') + '</span></div>'
     : st && st.enabled ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center"><span class="pill actual">✓ שליחה מחוברת</span>' + (st.webhook ? '<span class="pill actual">✓ קבלת הודעות (webhook)</span>' : '<span class="pill open">חסר WA_APP_SECRET — הודעות נכנסות לא יתקבלו</span>') + (st.templates ? '<span class="pill actual">✓ תבניות</span>' : '<span class="pill expected">חסר WA_WABA_ID — בלי תבניות</span>') +
       (S.isDan && st.templates ? '<button class="btn small ghost" data-act="waSubscribe" title="פעם אחת אחרי ההגדרה — כך ההודעות הנכנסות מגיעות גם ל-CRM (ולא רק ל-WISE)">רשום את ה-CRM לקבלת הודעות</button>' : '') + '</div>' : '';
@@ -8007,6 +8008,28 @@ function vWa() {
     '<section class="card wamain">' + (ch ? '<header><h2>' + esc(who(ch)) + '</h2><span class="hint num" dir="ltr">' + esc(ch.phone) + '</span><span class="grow"></span>' + (l ? '<button class="btn small ghost" data-leadopen="' + esc(l.id) + '">לכרטיס הליד ←</button>' : k ? '<button class="btn small ghost" data-client="' + esc(k.id) + '">לכרטיס הלקוח ←</button>' : '') + '</header>' + waThread(ch.phone, (k ? 'client:' + k.id : l ? 'lead:' + l.id : ''), 0)
       : '<p class="empty">בחר שיחה.</p>') + '</section></div>';
 }
+/* דן 30/11: "שהכל ישלח מהוואטסאפ הזה" — כל כפתור וואטסאפ במערכת (קישור wa.me) שולח מהמספר של העסק דרך השרת:
+   חלון קצר עם הנוסח (אפשר לערוך) → שלח → נשמר בהיסטוריית השיחה בכרטיס הליד / הלקוח. בלי חיבור בשרת — נפתח כמו קודם. Ctrl/⌘+לחיצה — הוואטסאפ שלי */
+function waWhoByPhone(ph) { const p = normPhone(ph), same = (x) => x && normPhone(x.phone) === p;
+  const l = live(S.leads).find(same), c = live(S.clients).find(same); return { lead: l || null, client: c || null, name: (c && c.name) || (l && l.name) || '' }; }
+function waQuickSend(digits, text, href) {
+  const phone = normPhone(digits), W = waWhoByPhone(phone), biz = (S.waSt && S.waSt.state && S.waSt.state.phone) || '';
+  drawer('וואטסאפ מהמספר של העסק', '<p class="full" style="margin:0"><b>אל: ' + esc(W.name || 'מספר') + '</b> <span class="hint" dir="ltr">' + esc(phone) + '</span></p>' +
+    '<label class="fl full">ההודעה<textarea class="f" id="d_watxt" name="txt" rows="' + Math.min(14, Math.max(4, String(text).split('\n').length + 1)) + '">' + esc(text) + '</textarea></label>' +
+    '<p class="full hint" style="margin:0">נשלח מהוואטסאפ של העסק' + (biz ? ' (<span dir="ltr">' + esc(biz) + '</span>)' : '') + ' ונשמר בהיסטוריית השיחה' + (W.lead || W.client ? ' בכרטיס של ' + esc(W.name) : ' (מספר לא מוכר)') + '.</p>',
+    async (d) => { const t = String(d.txt || '').trim(); if (!t) return 'כתוב הודעה';
+      try { const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, text: t, ...(W.client ? { clientId: W.client.id } : W.lead ? { leadId: W.lead.id } : {}) }) }), j = await r.json().catch(() => ({}));
+        if (j.ok) { toast('נשלח בוואטסאפ מהמספר של העסק'); return; } if (j.status === 'queued') { toast('בתור — יישלח אוטומטית', 6000); return; } return j.error || 'לא נשלח'; }
+      catch (e) { return 'אין חיבור לשרת — נסה שוב'; } },
+    '<a class="btn ghost" href="' + esc(href) + '" target="_blank" rel="noopener" data-waown="1">פתח בוואטסאפ שלי</a>', 'שלח');
+  const ta = $('d_watxt'); if (ta && !text) ta.focus();
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a[href^="https://wa.me/"]'); if (!a || a.dataset.waown || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (!window.__harelServer || !S.canTask || !(S.waSt && S.waSt.enabled)) return;
+  let u; try { u = new URL(a.href); } catch (er) { return; } const digits = u.pathname.replace(/\D/g, ''); if (digits.length < 9) return;
+  e.preventDefault(); waQuickSend(digits, u.searchParams.get('text') || '', a.href);
+});
 async function waSend(k, tpl) {
   const [phone, ref] = k.split('|'), [kind, id] = String(ref || '').split(':'), body = { phone, ...(kind === 'lead' ? { leadId: id } : kind === 'client' ? { clientId: id } : {}) };
   if (tpl) { const T = (S.waTpl && S.waTpl.templates) || [], sel = (S.f.waTpl || {})[phone] || '', t = T.find((x) => x.name + '|' + x.lang === sel); if (!t) return toast('בחר תבנית');
@@ -14440,6 +14463,7 @@ function render() {
     if (Math.abs(window.scrollY - y0) > 1) window.scrollTo(0, y0);
   }
   setTimeout(attGateMaybe, 0);
+  if (window.__harelServer && S.canTask && S.waSt === undefined) setTimeout(waStatusLoad, 0); /* כפתורי הוואטסאפ שולחים מהמספר של העסק מהלחיצה הראשונה; אצל דן — גם מחבר את ה-webhook */
   if (view0 === view1) for (const [id, v] of Object.entries(drafts0)) { const el = $(id); if (el && el.value === el.defaultValue && el.value !== v) el.value = v; }
   if (active && $(active) && $(active).matches('input[type=search]')) { $(active).focus(); try { $(active).setSelectionRange(pos, pos); } catch (e) {} }
   keep.forEach(([id, v]) => { const el = $(id); if (el && el.value !== v) el.value = v; }); if (KEEP.includes(active) && $(active)) { $(active).focus(); try { $(active).setSelectionRange(pos, pos); } catch (e) {} }
