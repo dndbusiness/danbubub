@@ -122,3 +122,12 @@ describe('שער הכניסה', () => {
     expect(sameToken(a, b)).toBe(true); expect(sameToken('x', b)).toBe(false)
   })
 })
+
+describe('למה גוגל סירבה (דן 30/11)', async () => {
+  const { googleErrCode } = await import('@/lib/crm/google-tools')
+  it('שירות כבוי בפרויקט ≠ חסרה הרשאה', () => {
+    expect(googleErrCode(403, '{"error":{"code":403,"message":"Gmail API has not been used in project 123 before or it is disabled.","status":"PERMISSION_DENIED","details":[{"reason":"SERVICE_DISABLED"}]}}')).toBe('api_disabled')
+    expect(googleErrCode(403, '{"error":{"code":403,"message":"Request had insufficient authentication scopes.","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}')).toBe('not_granted')
+    expect([googleErrCode(401, 'invalid'), googleErrCode(500, 'x')]).toEqual(['not_granted', 'tool_error'])
+  })
+})

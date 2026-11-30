@@ -2019,7 +2019,8 @@ const MAIL_FIX = {
 if (window.__harelServer) Object.assign(MAIL_FIX, {
   needs_reauth: 'החיבור לגוגל פג. בהגדרות המערכת ← "חבר את גוגל" מחדש.',
   server_not_connected: 'גוגל לא מחובר למערכת. בהגדרות המערכת ← "חבר את גוגל" (כולל CRM).',
-  not_granted: 'לחיבור לגוגל אין את ההרשאה הזו. בהגדרות המערכת ← "חבר את גוגל" מחדש, כולל CRM.',
+  not_granted: 'החשבון שחובר לגוגל חובר בלי ההרשאה הזו. בהגדרות המערכת (/settings) ← חשבון גוגל ← לסמן הכל (Gmail, יומן, דרייב, CRM) ← "חבר את גוגל" ← לאשר הכל במסך של גוגל.',
+  api_disabled: 'השירות הזה כבוי בפרויקט של המערכת ב-Google Cloud. console.cloud.google.com ← APIs & Services ← Library ← השירות (Gmail API / Google Drive API / Google Calendar API) ← Enable. לא צריך לחבר מחדש.',
 });
 /* ── עדכונים לבעלים בוואטסאפ (דן 30/11: "שולח לי כבעלים כמו במייל עדכונים דחופים ופתיחת יום סגירת יום") ── */
 const WA_OWNER_KINDS = ['alert', 'day', 'morning'];
@@ -2361,7 +2362,10 @@ async function dayMailLoad() {
     const keep = S.isOwner ? null : (who, M) => { const x = who.kind === 'client' ? S.clients.get(who.id) : S.leads.get(who.id);
       return (x && (who.kind === 'client' ? isMyCase(x, me) : x.resp === S.myKey)) || (my && M.some((m) => [...(m.toRecipients || []), ...(m.ccRecipients || [])].map(mailAddr).includes(my))); };
     S.dayMail = { rows: inboxMail(((p && p.threads) || []).filter((t) => !isSysMail({ subject: ((t.messages || [])[0] || {}).subject, from: ((t.messages || [])[0] || {}).sender })), ix, Date.now(), INBOX_HOURS, keep), t: Date.now() };
-  } catch (e) { S.dayMail = { error: MAIL_FIX[e && e.code] || 'Gmail לא זמין' + (e && e.code ? ' (' + e.code + ')' : ''), t: Date.now() }; }
+  } catch (e) { const c = e && e.code;
+    S.dayMail = { error: c === 'not_granted' ? 'לחיבור לגוגל אין הרשאת Gmail — לכן אי אפשר לקרוא את המיילים. בהגדרות המערכת ← חשבון גוגל ← לסמן "Gmail" (ואת השאר) ← "חבר את גוגל" ← לאשר הכל.'
+      : c === 'api_disabled' ? 'Gmail API כבוי בפרויקט ב-Google Cloud. console.cloud.google.com ← APIs & Services ← Library ← Gmail API ← Enable. לא צריך לחבר מחדש.'
+      : MAIL_FIX[c] || 'Gmail לא זמין' + (c ? ' (' + c + ')' : ''), fix: c === 'not_granted' || c === 'server_not_connected' || c === 'needs_reauth', t: Date.now() }; }
   if (S.view.tab === 'day') render();
 }
 function dayInboxCard() {
@@ -2377,7 +2381,7 @@ function dayInboxCard() {
   const mailRows = R.slice(0, 12).map((r) => '<div class="check inrow"><span style="flex:1 1 220px;min-width:0"><button class="xlink" ' + (r.who.kind === 'client' ? 'data-client' : 'data-cbopen') + '="' + esc(r.who.id) + '"><b>' + esc(r.who.name) + '</b></button>' + (r.who.kind === 'lead' ? ' <span class="pill muted">ליד</span>' : '') + ' · ' + esc(r.subject || '(בלי נושא)') + (r.n > 1 ? ' <span class="hint">(' + r.n + ')</span>' : '') +
     '<br><small class="hint">' + esc(decodeHtml(r.snippet).slice(0, 110)) + '</small></span><span class="inact">' + (r.waiting ? '<span class="pill expected">ממתין לתשובה</span>' : '<span class="pill actual">נענה</span>') + '<span class="hint num">' + when(r.at) + '</span>' +
     (r.url ? '<a class="btn small" href="' + esc(r.url) + '" target="_blank" rel="noopener">לשרשור ב-Gmail</a>' : '') + '</div>').join('');
-  const mailBody = !S.mcp ? '<p class="hint">Gmail לא מחובר בתצוגה הזו.</p>' : D && D.error ? '<p class="hint" style="color:var(--open)">' + esc(D.error) + '</p>' : !D || (D.loading && !D.rows) ? '<p class="hint">טוען מיילים…</p>' :
+  const mailBody = !S.mcp ? '<p class="hint">Gmail לא מחובר בתצוגה הזו.</p>' : D && D.error ? '<p class="hint" style="color:var(--open)">' + esc(D.error) + '</p>' + (D.fix && window.__harelServer ? '<a class="btn small" href="/settings" target="_blank" rel="noopener">להגדרות גוגל ←</a>' : '') : !D || (D.loading && !D.rows) ? '<p class="hint">טוען מיילים…</p>' :
     (mailRows || '<p class="empty">אין מיילים מלקוחות ב-48 השעות האחרונות.</p>') + (R.length > 12 ? '<p class="hint">ועוד ' + (R.length - 12) + '</p>' : '');
   return '<section class="card" id="dayInbox"><header><span class="grow"><h2>📥 פניות מלקוחות — 48 שעות</h2><small class="hint">' + (S.isOwner ? 'כל הצוות' : 'הלקוחות שלך ומיילים שנשלחו אליך') + ' · לחיצה פותחת את השיחה להמשך מול הלקוח</small></span>' +
     (waWait + mWait ? '<span class="pill expected">' + (waWait + mWait) + ' ממתינים לתשובה</span>' : '') + '<button class="btn small ghost" data-act="dayMailRefresh" title="רענון המיילים">↻</button></header>' +
