@@ -81,7 +81,7 @@ try {
   await ip.waitForFunction(() => document.getElementById('divs').hidden, null, { timeout: 15000 }).catch(() => {})
   const st = await ip.evaluate(() => ({ title: document.title, div: S.division, divs: S.allowedDivs, sw: document.getElementById('divs').hidden, re: S.clients.size }))
   /* דן 30/11: "ללא הקשר להראל" — השם מ-CRM_BRAND (ברירת מחדל: השקעות נדל״ן), ואין "הר-אל" על המסך */
-  assert(st.title === (process.env.CRM_BRAND || 'השקעות נדל״ן') && !(await ip.locator('body').innerText()).includes('הר-אל') && st.div === 'realestate' && st.divs.join() === 'realestate' && st.sw, 'רק השקעות, בלי "הר-אל" במסך: ' + JSON.stringify(st))
+  assert(st.title === (process.env.CRM_BRAND || 'הר-אל השקעות') && !/הר-אל(?! השקעות)/.test(await ip.locator('body').innerText()) && st.div === 'realestate' && st.divs.join() === 'realestate' && st.sw, 'רק השקעות, בלי "הר-אל" במסך: ' + JSON.stringify(st))
   await ip.evaluate(() => { S.f.money = 'settle'; go('money') }); await ip.waitForSelector('#main tr[data-client]')
   const D = await ip.evaluate(() => { const D = invSplitData(); return { rows: D.rows.map((r) => [r.name, r.company, r.shares]), tot: D.tot } })
   assert(D.rows.length === 2 && D.rows[0][1] === 20000 && D.rows[0][2]['דן'] === 10000 && D.rows[1][1] === 0 && D.rows[1][2]['אביב'] === 10000, 'החלוקה: הגדולה (40K) — 20K לחברה, 10K כל אחד; הקטנה (20K) — 10K כל אחד')

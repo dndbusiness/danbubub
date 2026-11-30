@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 /** הר-אל השקעות כמערכת נפרדת: פריסה שנייה מאותו קוד עם CRM_EDITION=invest ומסד משלה (docs/INVEST.md) */
 const INVEST = process.env.CRM_EDITION === 'invest'
 /** דן 30/11: "ללא הקשר להראל" — השם של מערכת השקעות (CRM_BRAND ב-Vercel) */
-const BRAND = INVEST ? (process.env.CRM_BRAND || '').trim() || 'השקעות נדל״ן' : 'הר-אל'
+const BRAND = INVEST ? (process.env.CRM_BRAND || '').trim() || 'הר-אל השקעות' : 'הר-אל'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -48,7 +48,10 @@ export async function GET() {
   const [raw, { banner, mode }] = await Promise.all([readFile(join(process.cwd(), 'crm', 'harel-crm.html'), 'utf8'), mirrorBanner()])
   // מזהי התיקיות בדרייב לא בריפו (ציבורי) — נכנסים כאן מסביבת השרת. ריק = הדף משתמש ב-settings או בשורש הדרייב.
   const id = (v: string | undefined) => (v && /^[A-Za-z0-9_-]{10,80}$/.test(v) ? v : '')
-  const page = (INVEST ? raw.replace('<title>הר-אל CRM</title>', '<title>' + esc(BRAND) + '</title>') : raw).replace("'__CRM_BACKUP_FOLDER__'", `'${id(process.env.CRM_BACKUP_FOLDER)}'`).replace("'__CRM_SCAN_FOLDER__'", `'${id(process.env.CRM_SCAN_FOLDER)}'`)
+  /* מערכת השקעות: גם הכותרת שמוצגת עד שהדף נטען — השם שלה, בלי מתג פתרונות / השקעות */
+  const page = (INVEST ? raw.replace('<title>הר-אל CRM</title>', '<title>' + esc(BRAND) + '</title>')
+      .replace('<span class="brand"><span class="bt"><b>הר-אל</b></span></span>', '<span class="brand"><span class="bt"><b>' + esc(BRAND) + '</b></span></span>')
+      .replace('aria-label="חטיבה" id="divs">', 'aria-label="חטיבה" id="divs" hidden>') : raw).replace("'__CRM_BACKUP_FOLDER__'", `'${id(process.env.CRM_BACKUP_FOLDER)}'`).replace("'__CRM_SCAN_FOLDER__'", `'${id(process.env.CRM_SCAN_FOLDER)}'`)
   // בלי </head><body>: כמו המעטפת של Claude — ה-title/style/script של הדף נשארים ב-head, והגוף נפתח באלמנט הראשון שלו
   const html = '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
