@@ -4,6 +4,7 @@
  * לקוח שולח תמונה → נשמרת בכרטיס שלו (סריקות + יומן + קישור) · איש צוות שולח בלי כיתוב → "לאיזה כרטיס לקוח?" (פעם אחת לכמה תמונות) →
  * שם שמתאים לכמה → רשימה ממוספרת → "2" → כל מה שממתין נשמר אצל הלקוח השני + אישור · התמונה הבאה (חצי שעה) → ישר לאותו לקוח ·
  * כיתוב עם שם לקוח → ישר אליו · לאיש צוות לא נפתח ליד · בתיבה: "נשמר בכרטיס של" · מייל התראה לדן → גם וואטסאפ לנייד שלו, פעם אחת.
+ * מצב יום: "פניות מלקוחות — 48 שעות" (וואטסאפ + מיילים) → לחיצה פותחת את השיחה.
  * נמחק ומוחזר בסוף. CHROMIUM=<נתיב>
  */
 import { chromium } from 'playwright'
@@ -49,7 +50,7 @@ try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', ownerEmail: S.settings.ownerEmail || '', waOwnerOff: !!S.settings.waOwnerOff, waQuick: S.settings.waQuick || [] }))
   await page.evaluate(async ([C1, C2, C3, PC1, STAFF, OWNER]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'submitted', fee: 1000, tags: [], log: [] }
-    await write('clients/' + C1, { id: C1, name: 'אורית בדיקתוואטס', phone: PC1, ...base })
+    await write('clients/' + C1, { id: C1, name: 'אורית בדיקתוואטס', phone: PC1, email: 'orit-e2e@example.com', ...base })
     await write('clients/' + C2, { id: C2, name: 'יוסי מסמכיםבדיקה', phone: '0543330001', ...base })
     await write('clients/' + C3, { id: C3, name: 'יוסי מסמכיםבדיקה שני', phone: '0543330002', ...base })
     await write('settings/main', { notifyPhones: { ...(S.settings.notifyPhones || {}), e2ewa: STAFF }, ownerPhone: OWNER, ownerEmail: S.settings.ownerEmail || 'owner-e2e@example.com', waOwnerOff: false }, 'update') }, [C1, C2, C3, PC1, STAFF, OWNER])
@@ -130,6 +131,20 @@ try {
   await page.fill('#d_watxt', 'שלום {בדיקה}'); await page.click('#dsave')
   assert(/משתנה שלא התמלא: \{בדיקה\}/.test(await page.locator('#derr').textContent()), 'משתנה שלא התמלא — לא נשלח')
   await page.click('#layer [data-close]')
+  step('מצב יום: פניות מלקוחות ב-48 שעות — וואטסאפ המשותף + מיילים (Gmail מדומה בדף) → לשיחה')
+  await page.evaluate(() => { const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+    gmail = async (tool) => tool !== 'search_threads' ? {} : { threads: [
+      { id: 'thE2E1', viewUrl: 'https://mail.google.com/mail/#all/thE2E1', messages: [{ subject: 'שלחתי את דפי החשבון', sender: 'orit-e2e@example.com', toRecipients: ['finance@example.com'], date: ago(3), snippet: 'מצורפים 3 חודשים אחרונים' }] },
+      { id: 'thE2E2', messages: [{ subject: 'הצעת מחיר', sender: 'vendor@example.com', date: ago(1) }] }] }
+    S.dayMail = null; go('day') })
+  await page.waitForSelector('#dayInbox'); await page.waitForFunction(() => /שלחתי את דפי החשבון/.test(document.querySelector('#dayInbox').textContent), null, { timeout: 15000 })
+  const inbox = await page.locator('#dayInbox').textContent()
+  assert(/אורית בדיקתוואטס/.test(inbox) && /ממתין לתשובה/.test(inbox) && !/הצעת מחיר/.test(inbox), 'מייל מהלקוחה (ספק — לא) · ממתין לתשובה')
+  assert(await page.locator('#dayInbox [data-waopen="' + PC1 + '"]').count() >= 1, 'השיחה בוואטסאפ של אורית ברשימה')
+  assert(await page.locator('#dayInbox a[href="https://mail.google.com/mail/#all/thE2E1"]').count() === 1, 'קישור ישיר לשרשור ב-Gmail')
+  await page.locator('#dayInbox button.btn[data-waopen="' + PC1 + '"]').click(); await page.waitForSelector('.wamain .wab')
+  assert(await page.evaluate((ph) => S.f.waCur === ph && S.f.leadView === 'wa', PC1) && /אורית בדיקתוואטס/.test(await page.locator('.wamain header').textContent()), 'לחיצה → השיחה עם אורית, עם תיבת תשובה')
+  assert(await page.locator('.wamain #waTxt').count() === 1, 'אפשר להמשיך מול הלקוחה מאותו מסך')
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nמסמכים בוואטסאפ + עדכונים לבעלים — הכל עבר ✓')
 } finally {

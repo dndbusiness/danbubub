@@ -1607,6 +1607,8 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
 .tplrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 4px; border-bottom: 1px solid var(--border); }
 .tplrow.on { background: var(--brand-soft); }
 .tplrow b { overflow-wrap: anywhere; }
+.check.inrow { flex-wrap: wrap; align-items: center; row-gap: 6px; }
+.check.inrow .inact { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-inline-start: auto; }
 </style>
 
 <a class="skip" href="#main">דלג לתוכן</a>
@@ -2302,7 +2304,7 @@ function vDay() {
   const sq = '<div class="lkpis dsq">' + lkpi('alert', 'משימות דחופות', '<span class="num">' + urgent.length + '</span>', urgent.length ? urgent.slice(0, 2).map((t) => esc(t.title)).join(' · ') + (urgent.length > 2 ? ' ועוד ' + (urgent.length - 2) : '') : 'אין דחוף כרגע', 'data-go="tasks:late"', false, urgent.length ? 'open' : '') +
     (S.isOwner ? lkpi('user', 'עובדים במשמרת', '<span class="num">' + onShift.length + '</span>', onShift.length ? onShift.map((a) => esc(a.label || a.key)).join(' · ') : 'אף אחד לא נכנס למשמרת', 'data-sqto="sqTeam"', false, onShift.length ? 'actual' : '') : '') +
     (S.isOwner || S.myKey === 'nissim' || apprP.length ? lkpi('check', S.isDan ? 'אישורים לדן' : 'ממתין לאישורך', '<span class="num">' + apprP.length + '</span>', apprP.length ? apprP.slice(0, 2).map((a) => esc(a.label || '')).join(' · ') : 'אין מה לאשר', 'data-sqto="sqAppr"', false, apprP.length ? 'expected' : '') : '') + '</div>';
-  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + callTodayCard() + sq + qacts +
+  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + callTodayCard() + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
     '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' +
@@ -2327,6 +2329,61 @@ function vDay() {
     (S.isCenter ? '' : '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span><button class="btn small ghost" data-go="settings">ניהול ←</button></header>' + linksBlock(true) + '</section>') + '</div>';
 }
 
+/* ── מצב יום: פניות מלקוחות ב-48 השעות האחרונות (דן 30/11) — מיילים בתיבה המחוברת + וואטסאפ המשותף, כניסה ישירה לשיחה ── */
+const INBOX_HOURS = 48;
+const mailAddr = (s) => { const m = String(s || '').match(/<([^>]+)>/); return (m ? m[1] : String(s || '')).trim().toLowerCase(); };
+/** מייל → לקוח / ליד: המייל בכרטיס, מייל בן/בת הזוג, כינויים (mailAlias). לקוח קודם לליד */
+function contactIndex(clients, leads) {
+  const ix = new Map();
+  for (const [kind, A] of [['client', clients], ['lead', leads]]) for (const x of A || []) { if (!x || x.deletedAt) continue;
+    for (const e of [x.email, x.spouseEmail, ...String(x.mailAlias || '').split(/[,;\n]+/)].map(mailAddr).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))
+      if (!ix.has(e) || (kind === 'client' && ix.get(e).kind === 'lead')) ix.set(e, { kind, id: x.id, name: x.name || '' }); }
+  return ix;
+}
+/** שרשורי Gmail → שורות: רק כשאחד המשתתפים לקוח / ליד וההודעה האחרונה בטווח. waiting = ההודעה האחרונה מהלקוח */
+function inboxMail(threads, ix, nowMs, hours = INBOX_HOURS, keep = null) {
+  const from = nowMs - hours * 3600e3, out = [];
+  for (const t of threads || []) { const M = t.messages || [], last = M[M.length - 1] || {}, at = Date.parse(last.date || ''); if (!(at >= from)) continue;
+    let who = null; for (const m of M) for (const e of [m.sender, ...(m.toRecipients || []), ...(m.ccRecipients || [])].map(mailAddr)) { const h = ix.get(e); if (h && (!who || (who.kind === 'lead' && h.kind === 'client'))) who = h; }
+    if (!who || (keep && !keep(who, M))) continue;
+    out.push({ id: t.id, who, subject: (M[0] || {}).subject || '', snippet: last.snippet || '', at: new Date(at).toISOString(), url: t.viewUrl || last.viewUrl || '', waiting: ix.has(mailAddr(last.sender)), n: M.length }); }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+/** שיחות וואטסאפ שהלקוח כתב בהן בטווח (בלי שיחות של הצוות). waiting = ההודעה האחרונה ממנו */
+function inboxWa(chats, nowMs, hours = INBOX_HOURS) { const from = new Date(nowMs - hours * 3600e3).toISOString();
+  return (chats || []).filter((c) => c && !c.deletedAt && !c.staff && c.lastInAt && c.lastInAt >= from).sort((a, b) => String(b.lastInAt).localeCompare(String(a.lastInAt))); }
+/* END inbox */
+async function dayMailLoad() {
+  if (!S.mcp || (S.dayMail && S.dayMail.loading)) return; S.dayMail = { ...(S.dayMail || {}), loading: true, t: Date.now() };
+  try { const p = await gmail('search_threads', { query: 'newer_than:' + Math.ceil(INBOX_HOURS / 24) + 'd ' + SYS_Q, pageSize: 50 });
+    const me = S.me.id, my = String(mailOf(me) || '').toLowerCase(), ix = contactIndex(live(S.clients), live(S.leads));
+    /* בעלים — הכל. אחרים — הלקוחות / הלידים שלהם, וכל מייל שנשלח לכתובת שלהם */
+    const keep = S.isOwner ? null : (who, M) => { const x = who.kind === 'client' ? S.clients.get(who.id) : S.leads.get(who.id);
+      return (x && (who.kind === 'client' ? isMyCase(x, me) : x.resp === S.myKey)) || (my && M.some((m) => [...(m.toRecipients || []), ...(m.ccRecipients || [])].map(mailAddr).includes(my))); };
+    S.dayMail = { rows: inboxMail(((p && p.threads) || []).filter((t) => !isSysMail({ subject: ((t.messages || [])[0] || {}).subject, from: ((t.messages || [])[0] || {}).sender })), ix, Date.now(), INBOX_HOURS, keep), t: Date.now() };
+  } catch (e) { S.dayMail = { error: MAIL_FIX[e && e.code] || 'Gmail לא זמין' + (e && e.code ? ' (' + e.code + ')' : ''), t: Date.now() }; }
+  if (S.view.tab === 'day') render();
+}
+function dayInboxCard() {
+  if (!S.canTask) return '';
+  const W = window.__harelServer ? inboxWa(live(S.waChats), Date.now()) : [], D = S.dayMail;
+  if (S.mcp && (!D || (!D.loading && Date.now() - (D.t || 0) > 5 * 60e3))) setTimeout(dayMailLoad, 0);
+  const R = (D && D.rows) || [], when = (at) => (dayOf(at) === today() ? 'היום' : dLabel(dayOf(at)).slice(0, 5)) + ' ' + hm(at);
+  const waWho = (c) => { const k = c.clientId && S.clients.get(c.clientId), l = c.leadId && S.leads.get(c.leadId); return { name: (k && k.name) || (l && l.name) || c.name || c.phone, k, l }; };
+  const waWait = W.filter((c) => c.lastDir === 'in').length, mWait = R.filter((r) => r.waiting).length;
+  const waRows = W.slice(0, 12).map((c) => { const x = waWho(c);
+    return '<div class="check inrow"><button class="xlink" style="text-align:start;flex:1 1 220px;min-width:0" data-waopen=""' + esc(c.id) + '" title="לשיחה — להמשך מול הלקוח"><b>' + esc(x.name) + '</b>' + (x.k ? ' <span class="pill committed">לקוח</span>' : x.l ? ' <span class="pill muted">ליד</span>' : '') + '<br><small class="hint">' + (c.lastDir === 'out' ? 'את/ה: ' : '') + esc(String(c.lastText || '').slice(0, 90)) + '</small></button>' +
+      '<span class="inact">' + (n(c.unread) ? '<span class="pill open">' + n(c.unread) + ' חדשות</span>' : c.lastDir === 'in' ? '<span class="pill expected">ממתין לתשובה</span>' : '<span class="pill actual">נענה</span>') + '<span class="hint num">' + when(c.lastAt || c.lastInAt) + '</span><button class="btn small" data-waopen="' + esc(c.id) + '">לשיחה</button></div>'; }).join('');
+  const mailRows = R.slice(0, 12).map((r) => '<div class="check inrow"><span style="flex:1 1 220px;min-width:0"><button class="xlink" ' + (r.who.kind === 'client' ? 'data-client' : 'data-cbopen') + '="' + esc(r.who.id) + '"><b>' + esc(r.who.name) + '</b></button>' + (r.who.kind === 'lead' ? ' <span class="pill muted">ליד</span>' : '') + ' · ' + esc(r.subject || '(בלי נושא)') + (r.n > 1 ? ' <span class="hint">(' + r.n + ')</span>' : '') +
+    '<br><small class="hint">' + esc(decodeHtml(r.snippet).slice(0, 110)) + '</small></span><span class="inact">' + (r.waiting ? '<span class="pill expected">ממתין לתשובה</span>' : '<span class="pill actual">נענה</span>') + '<span class="hint num">' + when(r.at) + '</span>' +
+    (r.url ? '<a class="btn small" href="' + esc(r.url) + '" target="_blank" rel="noopener">לשרשור ב-Gmail</a>' : '') + '</div>').join('');
+  const mailBody = !S.mcp ? '<p class="hint">Gmail לא מחובר בתצוגה הזו.</p>' : D && D.error ? '<p class="hint" style="color:var(--open)">' + esc(D.error) + '</p>' : !D || (D.loading && !D.rows) ? '<p class="hint">טוען מיילים…</p>' :
+    (mailRows || '<p class="empty">אין מיילים מלקוחות ב-48 השעות האחרונות.</p>') + (R.length > 12 ? '<p class="hint">ועוד ' + (R.length - 12) + '</p>' : '');
+  return '<section class="card" id="dayInbox"><header><span class="grow"><h2>📥 פניות מלקוחות — 48 שעות</h2><small class="hint">' + (S.isOwner ? 'כל הצוות' : 'הלקוחות שלך ומיילים שנשלחו אליך') + ' · לחיצה פותחת את השיחה להמשך מול הלקוח</small></span>' +
+    (waWait + mWait ? '<span class="pill expected">' + (waWait + mWait) + ' ממתינים לתשובה</span>' : '') + '<button class="btn small ghost" data-act="dayMailRefresh" title="רענון המיילים">↻</button></header>' +
+    '<div class="grid2"><div><h3 class="sec">💬 וואטסאפ המשותף <span class="pill muted">' + W.length + '</span></h3>' + (window.__harelServer ? (waRows || '<p class="empty">לא התקבלו הודעות ב-48 השעות האחרונות.</p>') + (W.length > 12 ? '<button class="xlink" data-act="waAll">כל השיחות (' + W.length + ')</button>' : '') : '<p class="hint">וואטסאפ — רק במערכת בשרת.</p>') + '</div>' +
+    '<div><h3 class="sec">✉️ מיילים מלקוחות <span class="pill muted">' + R.length + '</span></h3>' + mailBody + '</div></div></section>';
+}
 function vDayClose(cases, tasks) {
   const step = S.f.closeStep, me = S.me.id, t0 = today();
   const d = S.days.get(dayId()) || {};
@@ -15021,6 +15078,8 @@ document.addEventListener('click', async (e) => {
           await write('settings/main', { advisor: { ...(S.settings.advisor || {}), finance: A } }, 'update'); toast('פרטי היועץ נשמרו'); return render(); }
         case 'signFixedSave': { const F = {}; document.querySelectorAll('[data-sfix]').forEach((el) => { const [t, k] = el.dataset.sfix.split(':'); (F[t] = F[t] || {})[k] = el.value.trim(); });
           await write('settings/main', { signFixed: F }, 'update'); return toast('ההסכמים הקבועים נשמרו'); }
+        case 'waAll': S.f.leadView = 'wa'; return go('leads');
+        case 'dayMailRefresh': S.dayMail = null; return dayMailLoad();
         case 'waqSave': { if (!S.canWrite) return; const c = S.clients.get(S._waCli), t = ($('d_watxt') || {}).value || '', lb = (($('d_waqlabel') || {}).value || '').trim();
           if (!t.trim()) return toast('כתוב קודם את ההודעה'); if (!lb) { $('d_waqlabel').focus(); return toast('תן שם לנוסח'); }
           await write('settings/main', { waQuick: [...(S.settings.waQuick || []), { label: lb.slice(0, 40), text: waToTemplate(t, c ? waCliVars(c) : {}), by: S.me.id, at: stamp() }] }, 'update');
