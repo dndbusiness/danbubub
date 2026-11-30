@@ -12,11 +12,22 @@ export class ToolError extends Error {
   constructor(public code: string, message: string) { super(message) }
 }
 
+/**
+ * למה גוגל סירבה (דן 30/11: "מה זה אומר ואיך זה מסתדר?") — שתי סיבות שונות לגמרי:
+ *   api_disabled — השירות (Gmail / Drive / Calendar) לא מופעל בפרויקט ב-Google Cloud. מפעילים שם, בלי לחבר מחדש.
+ *   not_granted  — החשבון חובר בלי ההרשאה הזו (למשל בלי לסמן Gmail). מחברים מחדש עם הסימון.
+ */
+export function googleErrCode(status: number, text: string): 'api_disabled' | 'not_granted' | 'tool_error' {
+  if (status === 403 && /SERVICE_DISABLED|accessNotConfigured|has not been used in project|is disabled/i.test(text)) return 'api_disabled'
+  return status === 401 || status === 403 ? 'not_granted' : 'tool_error'
+}
+const SVC = (u: string) => /gmail\./.test(u) ? 'Gmail' : /calendar/.test(u) ? 'Calendar' : /drive|docs\.google/.test(u) ? 'Drive' : /sheets/.test(u) ? 'Sheets' : 'Google'
+
 async function g(token: string, url: string | URL, init: RequestInit = {}, fetchImpl: F = fetch): Promise<Record<string, unknown>> {
   const res = await fetchImpl(url, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } })
   if (!res.ok) {
     const text = (await res.text()).slice(0, 300)
-    throw new ToolError(res.status === 401 || res.status === 403 ? 'not_granted' : 'tool_error', `Google ${res.status}: ${text}`)
+    throw new ToolError(googleErrCode(res.status, text), `${SVC(String(url))} ${res.status}: ${text}`)
   }
   return res.status === 204 ? {} : (res.json() as Promise<Record<string, unknown>>)
 }
@@ -162,7 +173,7 @@ export async function driveTool(tool: string, input: ToolInput, token: string, f
       const exportType = String(input.exportMimeType ?? 'application/pdf')
       const url = native ? `${DRIVE}/${id}/export?mimeType=${encodeURIComponent(exportType)}` : `${DRIVE}/${id}?alt=media&supportsAllDrives=true`
       const res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` } })
-      if (!res.ok) throw new ToolError(res.status === 401 || res.status === 403 ? 'not_granted' : 'tool_error', `Drive ${res.status}`)
+      if (!res.ok) { const text = (await res.text()).slice(0, 300); throw new ToolError(googleErrCode(res.status, text), `Drive ${res.status}: ${text}`) }
       const buf = Buffer.from(await res.arrayBuffer())
       return { id: meta.id, title: meta.name, mimeType: native ? exportType : meta.mimeType, content: buf.toString('base64') }
     }
