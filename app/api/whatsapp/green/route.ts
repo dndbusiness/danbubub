@@ -3,6 +3,7 @@ import { handleGreenWebhook, logWaEvent } from '@/lib/crm/whatsapp'
 import { secretEq } from '@/lib/secret'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60 /* הורדת מסמך מוואטסאפ והעלאה לדרייב */
 
 /**
  * Green-API → ה-CRM (דן 30/11). הכתובת שמזינים ב-Green-API (הגדרות המופע ← Webhook URL):

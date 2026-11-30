@@ -14,6 +14,8 @@ import { flushOutbox } from '@/lib/jobs/outbox'
 import { fromWa, parseWebhook, waConfig, windowOpen, type WaIn } from '@/lib/rules/wa-cloud'
 import { parseGreen, type GreenMsg } from '@/lib/rules/wa-green'
 import { greenApiConfig } from '@/lib/outbox/green-api'
+import { clientDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
+import { isDoc } from '@/lib/rules/wa-docs'
 
 type Doc = Record<string, unknown>
 const safe = (s: string) => String(s).replace(/[^\w.\-:]/g, '_').slice(0, 180)
@@ -34,11 +36,17 @@ export async function logWaEvent(payload: unknown, now: Date): Promise<string> {
   await writeDoc('waEvents/' + id, 'set', { payload, receivedAt: now.toISOString() }).catch(() => {}); return id
 }
 
-async function inbound(m: WaIn, now: Date): Promise<{ id: string; lead: string | null; client: string | null; createdLead: boolean; dup: boolean }> {
+async function inbound(m: WaIn, now: Date, staff: { key: string; label: string } | null = null): Promise<{ id: string; lead: string | null; client: string | null; createdLead: boolean; dup: boolean }> {
   const id = 'in-' + safe(m.id)
   if (await docById('waMsgs', id)) return { id, lead: null, client: null, createdLead: false, dup: true }
   const phone = fromWa(m.from), at = m.at || now.toISOString()
   const chat = await docById('waChats', phone)
+  if (staff) {
+    /* איש צוות (דן / הדס / ניסים…) — לא ליד ולא לקוח; המסמכים שלו משויכים ללקוח בנפרד (lib/crm/wa-docs.ts) */
+    await writeDoc('waMsgs/' + id, 'set', { id, wamid: m.id, dir: 'in', phone, name: staff.label, type: m.type, text: m.text, media: m.media, replyTo: m.replyTo, at, leadId: null, clientId: null, staff: staff.key, receivedAt: now.toISOString() })
+    await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, name: staff.label, staff: staff.key, leadId: null, clientId: null, lastAt: at, lastText: preview(m), lastDir: 'in', lastInAt: at, unread: Number(chat?.unread || 0) + 1, updatedAt: now.toISOString() })
+    return { id, lead: null, client: null, createdLead: false, dup: false }
+  }
   let leadId = (chat?.leadId as string) || null, clientId = (chat?.clientId as string) || null, createdLead = false
   if (leadId && !(await docById('leads', leadId))) leadId = null; if (clientId && !(await docById('clients', clientId))) clientId = null /* הכרטיס נמחק — מחפשים שוב לפי הטלפון */
   if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
@@ -92,12 +100,24 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
   if (cfg && P.instance && P.instance !== cfg.idInstance) return { ok: true, skipped: 'other_instance' }
   if (P.kind === 'status' && P.status) return { ok: true, status: await status(P.status) }
   if (P.kind !== 'message' || !P.message || !P.message.id) return { ok: true, skipped: P.skipped || 'ignored' }
-  if (P.message.dir === 'in') { const r = await inbound(P.message, now); return { ok: true, dir: 'in', id: r.id, dup: r.dup, leadId: r.lead, clientId: r.client, createdLead: r.createdLead } }
+  if (P.message.dir === 'in') {
+    const m = P.message, phone = fromWa(m.from), staff = await staffByPhone(phone), r = await inbound(m, now, staff)
+    let doc: unknown = null
+    if (!r.dup) {
+      /* מסמכים (דן 30/11): מאיש צוות — לפי הכיתוב / שאלה "לאיזה לקוח"; מלקוח — ישר לכרטיס ולדרייב שלו */
+      const send = (to: string, text: string, dedup: string) => sendWa({ phone: to, text, by: 'whatsapp-bot', dedup }, now)
+      try {
+        if (staff) doc = await staffMessage(staff, phone, r.id, m, now, send)
+        else if (isDoc(m)) { const cid = r.client || (r.lead ? String((await docById('leads', r.lead))?.clientId || '') || null : null); if (cid) doc = await clientDocIn(cid, r.id, m, now) }
+      } catch (e) { console.error('wa doc:', (e as Error).message); doc = { error: (e as Error).message } }
+    }
+    return { ok: true, dir: 'in', id: r.id, dup: r.dup, leadId: r.lead, clientId: r.client, createdLead: r.createdLead, staff: staff?.key ?? null, doc }
+  }
   const r = await outgoing(P.message, now); return { ok: true, dir: 'out', id: r.id, dup: r.dup }
 }
 
-export interface WaSend { phone: string; leadId?: string | null; clientId?: string | null; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } | null; by: string }
-export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string }> {
+export interface WaSend { phone: string; leadId?: string | null; clientId?: string | null; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } | null; by: string; /** אותו מפתח = נשלח פעם אחת */ dedup?: string }
+export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string; dup?: boolean }> {
   /* Meta (ה-API הרשמי) כשמוגדר; אחרת Green-API — שם אין חלון 24 שעות ואין תבניות */
   const cfg = waConfig(), green = !cfg && !!greenApiConfig(); if (!cfg && !green) return { ok: false, error: 'וואטסאפ לא מחובר בשרת (Green-API: GREEN_API_ID_INSTANCE + GREEN_API_TOKEN)' }
   const phone = fromWa(o.phone); if (!/^0\d{8,9}$/.test(phone)) return { ok: false, error: 'מספר טלפון לא תקין' }
@@ -109,14 +129,16 @@ export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: 
   let leadId = o.leadId ?? (chat?.leadId as string) ?? null, clientId = o.clientId ?? (chat?.clientId as string) ?? null
   /* כפתור וואטסאפ מכל מקום במערכת — ההודעה נשמרת בכרטיס הליד / הלקוח של המספר */
   if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
-  await writeDoc('waMsgs/' + local, 'set', { id: local, dir: 'out', phone, type: tpl ? 'template' : 'text', text: shown, template: tpl ? { name: tpl.name, lang: tpl.lang || 'he', params: tpl.params || [] } : null, at: now.toISOString(), by: o.by, leadId, clientId, status: 'pending' })
-  const key = 'wa:' + local
+  const key = o.dedup ? 'wa:' + o.dedup : 'wa:' + local
   const [ins] = await sql<{ id: string }[]>`insert into outbox (channel, target, subject, body, payload, dedup_key)
-    values ('whatsapp', ${phone}, ${'וואטסאפ'}, ${shown}, ${sql.json((tpl ? { wa: { kind: 'template', name: tpl.name, lang: tpl.lang || 'he', params: tpl.params || [] } } : { wa: { kind: 'text', text } }) as never)}, ${key}) returning id`
-  await flushOutbox({ ids: [ins!.id] }).catch((e) => console.error('outbox:', (e as Error).message))
-  const [r] = await sql<{ status: string; last_error: string | null; payload: { messageId?: string } | null }[]>`select status, last_error, payload from outbox where id = ${ins!.id}`
+    values ('whatsapp', ${phone}, ${'וואטסאפ'}, ${shown}, ${sql.json((tpl ? { wa: { kind: 'template', name: tpl.name, lang: tpl.lang || 'he', params: tpl.params || [] } } : { wa: { kind: 'text', text } }) as never)}, ${key})
+    on conflict (dedup_key) where dedup_key is not null and deleted_at is null do nothing returning id`
+  if (!ins) return { ok: true, dup: true }
+  await writeDoc('waMsgs/' + local, 'set', { id: local, dir: 'out', phone, type: tpl ? 'template' : 'text', text: shown, template: tpl ? { name: tpl.name, lang: tpl.lang || 'he', params: tpl.params || [] } : null, at: now.toISOString(), by: o.by, leadId, clientId, status: 'pending' })
+  await flushOutbox({ ids: [ins.id] }).catch((e) => console.error('outbox:', (e as Error).message))
+  const [r] = await sql<{ status: string; last_error: string | null; payload: { messageId?: string } | null }[]>`select status, last_error, payload from outbox where id = ${ins.id}`
   const sent = r?.status === 'sent', st = sent ? 'sent' : r?.status === 'failed' ? 'failed' : 'queued'
-  await writeDoc('waMsgs/' + local, 'update', { status: st, ...(sent ? { wamid: r?.payload?.messageId ?? null, sentAt: now.toISOString() } : {}), ...(r?.last_error ? { error: r.last_error } : {}), outboxId: ins!.id })
+  await writeDoc('waMsgs/' + local, 'update', { status: st, ...(sent ? { wamid: r?.payload?.messageId ?? null, sentAt: now.toISOString() } : {}), ...(r?.last_error ? { error: r.last_error } : {}), outboxId: ins.id })
   await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, leadId, clientId, lastAt: now.toISOString(), lastText: shown.slice(0, 160), lastDir: 'out', unread: 0, updatedAt: now.toISOString() })
   return sent ? { ok: true, id: local, status: st } : { ok: false, id: local, status: st, error: r?.last_error || (st === 'queued' ? 'ממתין בתור — ננסה שוב אוטומטית' : 'לא נשלח') }
 }

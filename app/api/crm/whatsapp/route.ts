@@ -46,7 +46,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ ok: false, error: 'צריך להיכנס' }, { status: 401 })
   if (!canWrite(s, 'leads', sessionPerms(s, s.r === 'owner' ? null : await crmSettings()))) return NextResponse.json({ ok: false, error: 'אין הרשאה' }, { status: 403 })
-  const b = (await req.json().catch(() => null)) as { action?: string; phone?: string; leadId?: string; clientId?: string; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
+  const b = (await req.json().catch(() => null)) as { action?: string; phone?: string; leadId?: string; clientId?: string; text?: string; dedup?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
   /* בעלים: רישום האפליקציה ל-webhooks של חשבון הוואטסאפ (POST /{waba}/subscribed_apps) — פעם אחת אחרי ההגדרה */
   if (b && b.action === 'subscribe') {
     if (s.r !== 'owner') return NextResponse.json({ ok: false, error: 'רק בעלים' }, { status: 403 })
@@ -54,6 +54,15 @@ export async function POST(req: Request) {
     const r = await fetch(`${cfg.base}/${cfg.version}/${cfg.wabaId}/subscribed_apps`, { method: 'POST', headers: { authorization: 'Bearer ' + cfg.token }, signal: AbortSignal.timeout(15000) }).catch(() => null)
     const j = (await r?.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } } | undefined
     return NextResponse.json(r?.ok && j?.success ? { ok: true } : { ok: false, error: 'Meta: ' + (j?.error?.message || (r ? r.status : 'אין חיבור')) }, { status: r?.ok ? 200 : 502 })
+  }
+  /* עדכונים לבעלים (דן 30/11: "כמו במייל — עדכונים דחופים, פתיחת יום, סגירת יום"): לנייד של דן בלבד — המספר נקבע בשרת, לא בדף */
+  if (b && b.action === 'owner') {
+    const st = (await crmSettings()) as { ownerPhone?: string; notifyPhones?: Record<string, string>; waOwnerOff?: boolean } | null
+    if (st?.waOwnerOff) return NextResponse.json({ ok: true, skipped: 'off' })
+    const to = String(st?.ownerPhone || st?.notifyPhones?.dan || '').trim(); if (!to) return NextResponse.json({ ok: false, error: 'אין נייד של דן בהגדרות' }, { status: 412 })
+    const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
+    const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
+    return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
   }
   if (!b || !b.phone) return NextResponse.json({ ok: false, error: 'חסר מספר' }, { status: 400 })
   const r = await sendWa({ phone: b.phone, leadId: b.leadId ?? null, clientId: b.clientId ?? null, text: b.text, template: b.template ?? null, by: s.k }, new Date())
