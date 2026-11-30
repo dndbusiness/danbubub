@@ -14,12 +14,26 @@ import { GATE_COOKIE, gateToken, sameToken } from '@/lib/gate'
 // דן 18/11 ("שולח קבוע להר-אל כספים — זו הכניסה הלא נכונה, אני רוצה את הכניסה הרגילה"): ה-CRM נפתח ישר במסך הכניסה שלו.
 // עוברים בלי שער המשרד רק הדף (קוד, בלי נתונים), הכניסה עצמה (סיסמה בשרת + האטה), ומה שמסך הכניסה מושך —
 // /api/crm/sync ו-/api/crm/me לא מחזירים כלום בלי כניסה אישית או שער (lib/crm/auth.ts: gatePassed). אחרי הכניסה נקבעת גם עוגיית השער.
-const CRM_LOGIN_PATHS = ['/crm', '/crm-shim.js', '/crm-apple-touch-icon.png', '/api/crm/login', '/api/crm/sync', '/api/crm/me']
+const CRM_LOGIN_PATHS = ['/crm', '/api/crm/manifest', '/crm-shim.js', '/crm-apple-touch-icon.png', '/api/crm/login', '/api/crm/sync', '/api/crm/me']
 const OPEN_PATHS = [...CRM_LOGIN_PATHS, '/api/health', '/api/jobs', '/api/crm/inbound', '/api/voicenter/cdr', '/api/voicenter/popup', '/api/whatsapp/webhook', '/api/whatsapp/green', '/privacy', '/api/google/callback', '/gate', '/s', '/api/s', '/crm-manifest.webmanifest', '/crm-icon.svg', '/crm-icon-192.png', '/crm-icon-512.png']
+
+/** מערכת השקעות (CRM_EDITION=invest, דן 30/11): "קישור ייעודי לאביב — ללא הקשר להראל". כל דף שאינו ה-CRM (מערכת הכספים של הר-אל, השער)
+ *  מפנה ל-/crm — מסך הכניסה של המערכת. ה-API, דפי החתימה (/s) וקבצים סטטיים — כרגיל. */
+export function investRedirect(pathname: string, edition = process.env.CRM_EDITION): boolean {
+  if (edition !== 'invest') return false
+  if (pathname === '/crm' || pathname.startsWith('/crm/') || pathname.startsWith('/api/') || pathname === '/s' || pathname.startsWith('/s/') || pathname === '/privacy') return false
+  return !/\.[a-z0-9]{2,12}$/i.test(pathname)
+}
 
 export async function middleware(req: NextRequest) {
   const password = process.env.APP_PASSWORD
   const { pathname, searchParams } = req.nextUrl
+  if (investRedirect(pathname)) {
+    const u = req.nextUrl.clone(); u.pathname = '/crm'; u.search = ''; const res = NextResponse.redirect(u)
+    /* קישור עם ?key= — גם כאן קובע את עוגיית השער (כמו בכל נתיב) */
+    if (password && sameToken(searchParams.get('key'), password)) res.cookies.set(GATE_COOKIE, await gateToken(password), { httpOnly: true, sameSite: 'lax', secure: req.nextUrl.protocol === 'https:', path: '/', maxAge: 60 * 60 * 24 * 30 })
+    return res
+  }
   if (!password) {
     // מקומי — פתוח (פיתוח). בענן (Vercel) בלי סיסמה — נעול: אחרת כל מי שיש לו את הכתובת קורא את הלקוחות דרך ה-API.
     if (!process.env.VERCEL || OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return NextResponse.next()
