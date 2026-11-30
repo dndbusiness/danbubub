@@ -47,7 +47,7 @@ const C1 = 'e2ewd-c1', C2 = 'e2ewd-c2', C3 = 'e2ewd-c3', PC1 = '0543334466', STA
 let saved = null
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', ownerEmail: S.settings.ownerEmail || '', waOwnerOff: !!S.settings.waOwnerOff }))
+  saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', ownerEmail: S.settings.ownerEmail || '', waOwnerOff: !!S.settings.waOwnerOff, waQuick: S.settings.waQuick || [] }))
   await page.evaluate(async ([C1, C2, C3, PC1, STAFF, OWNER]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'submitted', fee: 1000, tags: [], log: [] }
     await write('clients/' + C1, { id: C1, name: 'אורית בדיקתוואטס', phone: PC1, ...base })
     await write('clients/' + C2, { id: C2, name: 'יוסי מסמכיםבדיקה', phone: '0543330001', ...base })
@@ -108,6 +108,28 @@ try {
   await page.evaluate(async (run) => sendMail({ to: ['someone-else@example.com'], subject: 'x', html: '<p>x</p>', kind: 'alert', ref: 'e2e-x-' + run }), RUN)
   await new Promise((ok) => setTimeout(ok, 1500))
   assert(sentTo('972509990002').length === before + 1, 'מייל לאחר — בלי וואטסאפ לדן')
+  step('כרטיס הלקוח: 💬 וואטסאפ → נוסח מוכן → עריכה → שליחה → ביומן הלקוח; נוסח קבוע חדש')
+  await page.evaluate((id) => go('client', id), C1); await page.waitForSelector('[data-wacli]')
+  await page.click('[data-wacli]'); await page.waitForSelector('#d_watxt')
+  await page.click('[data-waq="status"]')
+  const filled = await page.inputValue('#d_watxt')
+  assert(/^שלום אורית,\nעדכון קצר: התיק שלך נמצא כעת בשלב "הוגש לגוף מממן"/.test(filled) && !/\{/.test(filled), 'הנוסח התמלא: ' + filled.replace(/\n/g, ' / '))
+  await page.fill('#d_watxt', filled + '\nנשמח לדבר מחר ' + RUN)
+  await page.fill('#d_waqlabel', 'בדיקה ' + RUN); await page.click('[data-act="waqSave"]')
+  await page.waitForFunction((run) => (S.settings.waQuick || []).some((q) => q.label === 'בדיקה ' + run && q.text.startsWith('שלום {שם},')), RUN, { timeout: 10000 }); assert(true, 'נוסח קבוע נשמר עם {שם}')
+  const nC = sentTo('972543334466').length
+  await page.click('#dsave'); await page.waitForFunction(() => !document.querySelector('#d_watxt'), null, { timeout: 15000 })
+  const last = sentTo('972543334466')
+  assert(last.length === nC + 1 && last.at(-1).includes('נשמח לדבר מחר ' + RUN), 'נשלח מהמספר של העסק, כולל העריכה')
+  await page.waitForFunction(([c, run]) => (S.clients.get(c).log || []).some((l) => /^💬 וואטסאפ לאורית בדיקתוואטס: /.test(l.text) && l.text.includes(run) && !l.auto), [C1, RUN], { timeout: 10000 }); assert(true, 'נרשם ביומן הלקוח')
+  await page.waitForFunction(([c, run]) => live(S.waMsgs).some((m) => m.dir === 'out' && m.clientId === c && m.text.includes(run)), [C1, RUN], { timeout: 10000 }); assert(true, 'ובהיסטוריית השיחה בכרטיס')
+  await page.click('[data-wacli]'); await page.waitForSelector('#d_watxt'); await page.click('[data-act="waCliOwn"]').catch(() => {})
+  assert(await page.locator('#layer button[data-waq]', { hasText: 'בדיקה ' + RUN }).count() === 1, 'הנוסח החדש ברשימה')
+  await page.locator('#layer button[data-waq]', { hasText: 'בדיקה ' + RUN }).click()
+  assert((await page.inputValue('#d_watxt')).startsWith('שלום אורית,'), 'הנוסח הקבוע מתמלא בשם הלקוח')
+  await page.fill('#d_watxt', 'שלום {בדיקה}'); await page.click('#dsave')
+  assert(/משתנה שלא התמלא: \{בדיקה\}/.test(await page.locator('#derr').textContent()), 'משתנה שלא התמלא — לא נשלח')
+  await page.click('#layer [data-close]')
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nמסמכים בוואטסאפ + עדכונים לבעלים — הכל עבר ✓')
 } finally {
