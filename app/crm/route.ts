@@ -6,6 +6,8 @@ export const dynamic = 'force-dynamic'
 
 /** הר-אל השקעות כמערכת נפרדת: פריסה שנייה מאותו קוד עם CRM_EDITION=invest ומסד משלה (docs/INVEST.md) */
 const INVEST = process.env.CRM_EDITION === 'invest'
+/** דן 30/11: "ללא הקשר להראל" — השם של מערכת השקעות (CRM_BRAND ב-Vercel) */
+const BRAND = INVEST ? (process.env.CRM_BRAND || '').trim() || 'השקעות נדל״ן' : 'הר-אל'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -32,7 +34,7 @@ async function mirrorBanner(): Promise<{ banner: string; mode: 'live' | 'mirror'
  * את מה ש-Claude סיפק: מסד נתונים, משתמש, Gmail/Drive והורדות — מול השרת.
  */
 /** מסד ריק (פריסה ראשונה): מסך אחד עם כפתור שמקים את הסכימה — /api/setup/db. */
-const SETUP_PAGE = '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>הר-אל — הקמה</title></head>' +
+const SETUP_PAGE = '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + (INVEST ? BRAND : 'הר-אל') + ' — הקמה</title></head>' +
   '<body style="font:16px/1.6 Heebo,Arial,sans-serif;max-width:520px;margin:12vh auto;padding:0 16px;color:#111827;background:#F6F7F9">' +
   '<h1 style="font-size:22px">מסד הנתונים עוד לא מוקם</h1><p>המערכת מחוברת למסד ריק. לחיצה אחת מקימה את הטבלאות ובודקת שההגנות שלהן עובדות.</p>' +
   '<button id="go" style="font:inherit;padding:10px 18px;border-radius:10px;border:0;background:#111827;color:#fff;cursor:pointer">הקמת מסד הנתונים</button><p id="st" role="status"></p>' +
@@ -46,15 +48,15 @@ export async function GET() {
   const [raw, { banner, mode }] = await Promise.all([readFile(join(process.cwd(), 'crm', 'harel-crm.html'), 'utf8'), mirrorBanner()])
   // מזהי התיקיות בדרייב לא בריפו (ציבורי) — נכנסים כאן מסביבת השרת. ריק = הדף משתמש ב-settings או בשורש הדרייב.
   const id = (v: string | undefined) => (v && /^[A-Za-z0-9_-]{10,80}$/.test(v) ? v : '')
-  const page = raw.replace("'__CRM_BACKUP_FOLDER__'", `'${id(process.env.CRM_BACKUP_FOLDER)}'`).replace("'__CRM_SCAN_FOLDER__'", `'${id(process.env.CRM_SCAN_FOLDER)}'`)
+  const page = (INVEST ? raw.replace('<title>הר-אל CRM</title>', '<title>' + esc(BRAND) + '</title>') : raw).replace("'__CRM_BACKUP_FOLDER__'", `'${id(process.env.CRM_BACKUP_FOLDER)}'`).replace("'__CRM_SCAN_FOLDER__'", `'${id(process.env.CRM_SCAN_FOLDER)}'`)
   // בלי </head><body>: כמו המעטפת של Claude — ה-title/style/script של הדף נשארים ב-head, והגוף נפתח באלמנט הראשון שלו
   const html = '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
-    '<link rel="manifest" href="/crm-manifest.webmanifest"><meta name="theme-color" content="#071D26">' +
+    '<link rel="manifest" href="' + (INVEST ? '/api/crm/manifest' : '/crm-manifest.webmanifest') + '"><meta name="theme-color" content="#071D26">' +
     '<link rel="icon" href="/crm-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/crm-apple-touch-icon.png">' +
-    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="' + (INVEST ? 'הר-אל השקעות' : 'הר-אל') + '">' +
+    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="' + esc(BRAND) + '">' +
     // מצב המערכת לדף: לפני המעבר (mirror) הדף בשרת לא מסנכרן טבלאות ולא מגבה — הדף ב-Claude עושה את זה
     // הגרסה שרצה (Vercel ממלא את ה-SHA) — מוצגת בכספים, כדי לדעת בדיוק איזו גרסה דן רואה
-    '<script>window.__CRM_MODE=' + JSON.stringify(mode) + ';window.__CRM_EDITION=' + JSON.stringify(INVEST ? 'invest' : 'harel') + ';window.__CRM_VERSION=' + JSON.stringify(String(process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)) + '</script><script src="/crm-shim.js"></script>' + page + banner
+    '<script>window.__CRM_MODE=' + JSON.stringify(mode) + ';window.__CRM_EDITION=' + JSON.stringify(INVEST ? 'invest' : 'harel') + ';window.__CRM_BRAND=' + JSON.stringify(INVEST ? BRAND : '') + ';window.__CRM_VERSION=' + JSON.stringify(String(process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7)) + '</script><script src="/crm-shim.js"></script>' + page + banner
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }

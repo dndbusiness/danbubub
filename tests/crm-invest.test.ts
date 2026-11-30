@@ -90,3 +90,12 @@ describe('מי נכנס לאיזו מערכת (דן 30/11)', async () => {
     expect([dan, aviv, center, hadas].map((s) => editionAllows({ investMoved: { at: '2026-12-01' } }, s, undefined))).toEqual([true, false, true, true])
   })
 })
+
+describe('קישור ייעודי למערכת השקעות (דן 30/11)', async () => {
+  const { investRedirect } = await import('@/middleware')
+  it('כל דף שאינו ה-CRM → /crm; API, חתימה וקבצים — לא', () => {
+    expect(['/', '/gate', '/settings', '/nissim'].map((p) => investRedirect(p, 'invest'))).toEqual([true, true, true, true])
+    expect(['/crm', '/api/health', '/api/crm/login', '/s/abc', '/crm-shim.js', '/crm-icon-192.png', '/privacy'].map((p) => investRedirect(p, 'invest'))).toEqual([false, false, false, false, false, false, false])
+    expect(investRedirect('/', undefined)).toBe(false)
+  })
+})
