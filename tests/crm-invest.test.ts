@@ -99,3 +99,17 @@ describe('קישור ייעודי למערכת השקעות (דן 30/11)', async
     expect(investRedirect('/', undefined)).toBe(false)
   })
 })
+
+describe('אביב משנה סיסמה בעצמו (דן 30/11)', async () => {
+  const { changeOwnPassword, pwHash } = await import('@/lib/crm/auth')
+  const salt = 'aa'.repeat(16), S = { users: [{ username: 'AVIV011', resp: 'aviv', role: 'admin_re', salt, iter: 1000, hash: pwHash('old-pass', salt, 1000) }, { username: 'x', resp: 'x', role: 'center' }] }
+  const aviv = { k: 'aviv', r: 'admin_re' as const }
+  it('נוכחית שגויה / קצרה / זהה — לא; נכונה — גיבוב חדש עם מלח חדש, השאר לא משתנה', () => {
+    expect(changeOwnPassword(S as any, aviv, 'wrong', 'new-pass-1', 'bb'.repeat(16))).toEqual({ ok: false, error: 'הסיסמה הנוכחית לא נכונה' })
+    expect(changeOwnPassword(S as any, aviv, 'old-pass', '123', 'bb'.repeat(16))).toMatchObject({ ok: false })
+    expect(changeOwnPassword(S as any, aviv, 'old-pass', 'old-pass', 'bb'.repeat(16))).toMatchObject({ ok: false })
+    const r = changeOwnPassword(S as any, aviv, 'old-pass', 'new-pass-1', 'bb'.repeat(16)) as any
+    expect(r.ok).toBe(true); expect(r.users[0].hash).toBe(pwHash('new-pass-1', 'bb'.repeat(16), 210000)); expect(r.users[1]).toEqual(S.users[1])
+    expect(changeOwnPassword(S as any, { k: 'dan', r: 'owner' }, 'a', 'b', 'c')).toMatchObject({ ok: false })
+  })
+})
