@@ -100,17 +100,16 @@ export function attStep(a: AttDoc | null | undefined, c: { now: number; inRange?
   const r: AttStep = { patch: null, notify: [], logout: false, why: '' }
   if (!a || !a.in || !a.in.at || a.out || a.deletedAt) return r
   const now = c.now, nowIso = new Date(now).toISOString(), z = attTz(now), last = a.lastActive || a.in.at
-  if (a.date < z.date || (a.date === z.date && z.hour >= ATT.dayEndHour)) return { patch: attOutPatch(a, last, 'eod', nowIso), notify: [], logout: false, why: 'eod' }
+  // דן 30/11: "שהמערכת לא תוציא לבד" — אחרי סוף היום לא נוגעים: בלי יציאה רשומה היום מסומן "לא נרשמה יציאה" לבירור
+  if (a.date < z.date || (a.date === z.date && z.hour >= ATT.dayEndHour)) return r
   const home = a.home ?? {}, P: Record<string, unknown> = {}
   if (!a.in.device && home.status !== 'approved') {
     if (a.awayAt) {
       if (c.inRange === true) {
         P.awayAt = null; P.aways = [...(a.aways ?? []), { from: a.awayAt, back: nowIso }]
         if (home.reason === 'away' && home.status === 'pending') P.home = { ...home, status: 'back', at: nowIso }
-      } else if (home.status === 'rejected' || now - Date.parse(a.awayAt) >= ATT.awayGraceMin * 60e3) {
-        const why = home.status === 'rejected' ? 'rejected' : 'away'
-        return { patch: attOutPatch(a, a.awayAt, why, nowIso), notify: [], logout: true, why }
       } else {
+        // יציאה מהמשרד לא סוגרת את המשמרת — נרשמת, המנהל מקבל התראה, והעובד מסביר אותה בסוף החודש
         const k = attRuleKey('away', a.key, a.date, a.awayAt)
         if (!(a.notified ?? []).includes(k)) r.notify.push({ kind: 'away', ruleKey: k, at: a.awayAt })
       }
