@@ -101,3 +101,22 @@ Vercel ← danbubub ← Settings ← **Environment Variables**. כל אחד ב-P
   - `app/api/crm/whatsapp`: שליחה, תבניות ורישום.
   - `app/api/crm/whatsapp/media`.
 - בדיקה מקצה לקצה עם Meta מדומה: `node scripts/e2e-whatsapp.mjs`.
+
+
+## Green-API (דן 30/11) — החיבור הפעיל
+
+כשאין משתני Meta (`WA_CLOUD_TOKEN`), ה-CRM עובד דרך Green-API: שליחה מהכרטיס ומהתיבה, וקבלת הודעות.
+
+| משתנה ב-Vercel | מה |
+|---|---|
+| `GREEN_API_ID_INSTANCE` | מזהה המופע (למשל 7107665937). הכתובת נגזרת ממנו: `https://7107.api.greenapi.com` |
+| `GREEN_API_TOKEN` | הטוקן של המופע |
+| `GREEN_API_WEBHOOK_SECRET` | מפתח סודי לכתובת ה-webhook |
+| `GREEN_API_HOST` | לא חובה — גובר על הכתובת הנגזרת |
+
+**ב-Green-API** (console.green-api.com ← המופע ← Settings):
+- **Webhook URL**: `https://danbubub.vercel.app/api/whatsapp/green?key=<GREEN_API_WEBHOOK_SECRET>`
+- להדליק: **Receive webhooks on incoming messages and files**, **Receive webhooks on sent messages statuses**, ו-**Receive webhooks on messages sent from phone** (כדי שגם מה שנשלח מהטלפון יופיע בהיסטוריה).
+
+כל הודעה נכנסת נשמרת בכרטיס הליד / הלקוח לפי הטלפון (מספר לא מוכר → ליד חדש "וואטסאפ") ומופיעה בהיסטוריית השיחה בכרטיס ובתיבה (לידים ← 💬 וואטסאפ).
+בראש התיבה: ✓ Green-API מחובר · המספר · ✓ קבלת הודעות — בדיקה חיה מול Green-API. אין חלון 24 שעות ואין תבניות.

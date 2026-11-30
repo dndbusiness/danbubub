@@ -12,6 +12,8 @@ import { leadByPhone } from '@/lib/crm/voicenter'
 import { phoneVariants } from '@/lib/crm/inbound'
 import { flushOutbox } from '@/lib/jobs/outbox'
 import { fromWa, parseWebhook, waConfig, windowOpen, type WaIn } from '@/lib/rules/wa-cloud'
+import { parseGreen, type GreenMsg } from '@/lib/rules/wa-green'
+import { greenApiConfig } from '@/lib/outbox/green-api'
 
 type Doc = Record<string, unknown>
 const safe = (s: string) => String(s).replace(/[^\w.\-:]/g, '_').slice(0, 180)
@@ -68,13 +70,38 @@ export async function handleWaWebhook(body: unknown, now: Date) {
   return { ok: true, messages: res.filter((r) => !r.dup).length, createdLeads: res.filter((r) => r.createdLead).length, statuses: st }
 }
 
+/* ── Green-API (דן 30/11): אותו מבנה בדיוק — waMsgs / waChats, כרטיס הליד / הלקוח לפי הטלפון ── */
+/** הודעה שנשלחה מהטלפון עצמו או דרך ה-API ולא מה-CRM — נשמרת כיוצאת, כדי שההיסטוריה תהיה מלאה */
+async function outgoing(m: GreenMsg, now: Date): Promise<{ id: string; dup: boolean }> {
+  const [ex] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'waMsgs' and data->>'wamid' = ${m.id} and deleted_at is null limit 1`
+  if (ex) return { id: ex.doc_id, dup: true }
+  const id = 'out-g-' + safe(m.id), phone = fromWa(m.from), at = m.at || now.toISOString(), chat = await docById('waChats', phone)
+  if (await docById('waMsgs', id)) return { id, dup: true }
+  let leadId = (chat?.leadId as string) || null, clientId = (chat?.clientId as string) || null
+  if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
+  await writeDoc('waMsgs/' + id, 'set', { id, wamid: m.id, dir: 'out', phone, type: m.type, text: m.text, media: m.media, at, leadId, clientId, status: 'sent', by: 'phone', receivedAt: now.toISOString() })
+  await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, leadId, clientId, lastAt: at, lastText: preview(m), lastDir: 'out', updatedAt: now.toISOString() })
+  return { id, dup: false }
+}
+export async function handleGreenWebhook(body: unknown, now: Date) {
+  const P = parseGreen(body), cfg = greenApiConfig()
+  /* webhook של מופע אחר — לא שלנו */
+  if (cfg && P.instance && P.instance !== cfg.idInstance) return { ok: true, skipped: 'other_instance' }
+  if (P.kind === 'status' && P.status) return { ok: true, status: await status(P.status) }
+  if (P.kind !== 'message' || !P.message || !P.message.id) return { ok: true, skipped: P.skipped || 'ignored' }
+  if (P.message.dir === 'in') { const r = await inbound(P.message, now); return { ok: true, dir: 'in', id: r.id, dup: r.dup, leadId: r.lead, clientId: r.client, createdLead: r.createdLead } }
+  const r = await outgoing(P.message, now); return { ok: true, dir: 'out', id: r.id, dup: r.dup }
+}
+
 export interface WaSend { phone: string; leadId?: string | null; clientId?: string | null; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } | null; by: string }
 export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string }> {
-  const cfg = waConfig(); if (!cfg) return { ok: false, error: 'וואטסאפ לא מחובר בשרת (WA_CLOUD_TOKEN / WA_PHONE_NUMBER_ID)' }
+  /* Meta (ה-API הרשמי) כשמוגדר; אחרת Green-API — שם אין חלון 24 שעות ואין תבניות */
+  const cfg = waConfig(), green = !cfg && !!greenApiConfig(); if (!cfg && !green) return { ok: false, error: 'וואטסאפ לא מחובר בשרת (Green-API: GREEN_API_ID_INSTANCE + GREEN_API_TOKEN)' }
   const phone = fromWa(o.phone); if (!/^0\d{8,9}$/.test(phone)) return { ok: false, error: 'מספר טלפון לא תקין' }
   const chat = await docById('waChats', phone), tpl = o.template && o.template.name ? o.template : null, text = String(o.text || '').trim()
   if (!tpl && !text) return { ok: false, error: 'אין מה לשלוח' }
-  if (!tpl && !windowOpen(chat?.lastInAt as string, now.getTime())) return { ok: false, error: 'עברו 24 שעות מההודעה האחרונה של הלקוח (או שהוא עוד לא כתב) — אפשר לשלוח רק תבנית מאושרת' }
+  if (tpl && green) return { ok: false, error: 'תבניות — רק בחיבור הרשמי של Meta. ב-Green-API שולחים הודעה רגילה' }
+  if (!tpl && !green && !windowOpen(chat?.lastInAt as string, now.getTime())) return { ok: false, error: 'עברו 24 שעות מההודעה האחרונה של הלקוח (או שהוא עוד לא כתב) — אפשר לשלוח רק תבנית מאושרת' }
   const local = 'out-' + randomUUID(), shown = tpl ? (tpl.body || ('תבנית: ' + tpl.name)).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, i) => (tpl.params || [])[Number(i) - 1] ?? m) : text
   const leadId = o.leadId ?? (chat?.leadId as string) ?? null, clientId = o.clientId ?? (chat?.clientId as string) ?? null
   await writeDoc('waMsgs/' + local, 'set', { id: local, dir: 'out', phone, type: tpl ? 'template' : 'text', text: shown, template: tpl ? { name: tpl.name, lang: tpl.lang || 'he', params: tpl.params || [] } : null, at: now.toISOString(), by: o.by, leadId, clientId, status: 'pending' })

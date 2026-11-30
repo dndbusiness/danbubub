@@ -4,7 +4,7 @@ import { greenApiConfig, sendWhatsApp, toChatId } from '@/lib/outbox/green-api.j
 describe('Green-API — תחבורת וואטסאפ (שלב 5)', () => {
   it('בלי מפתחות בסביבה — אין תחבורה (ההודעות נשארות pending)', () => {
     expect(greenApiConfig({})).toBeNull()
-    expect(greenApiConfig({ GREEN_API_ID_INSTANCE: '1101', GREEN_API_TOKEN: 't' })?.host).toBe('https://api.green-api.com')
+    expect(greenApiConfig({ GREEN_API_ID_INSTANCE: '1101', GREEN_API_TOKEN: 't' })?.host).toBe('https://1101.api.greenapi.com') // כתובת לפי המופע (דן 30/11)
   })
 
   it('chatId: מספר בינלאומי → @c.us', () => {
