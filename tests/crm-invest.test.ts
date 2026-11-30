@@ -59,20 +59,34 @@ describe('ייצוא השקעות — רק מה ששייך להשקעות', () =
     { coll: 'reTx', doc_id: 't1', data: { net: 1 } }, { coll: 'transactions', doc_id: 't2', data: { division: 'finance' } },
     { coll: 'tasks', doc_id: 'k1', data: { resp: 'aviv' } }, { coll: 'tasks', doc_id: 'k2', data: { resp: 'dan' } }, { coll: 'tasks', doc_id: 'k3', data: { resp: 'eden', division: 'finance' } },
     { coll: 'team', doc_id: 'm1', data: { resp: 'aviv' } }, { coll: 'team', doc_id: 'm2', data: { resp: 'nissim' } },
+    { coll: 'kaveretPool', doc_id: 'kp1', data: { rows: [[1, 'א', '0501111111', 1]] } },
     { coll: 'private', doc_id: 'p1', data: { division: 'realestate' } }, { coll: 'payroll', doc_id: 'x', data: { division: 'realestate' } },
   ]
   const D = investDump(rows as any, '2026-11-29T00:00:00Z')
   it('השקעות כן, פתרונות לא, פרייבט ושכר לא', () => {
     expect(Object.fromEntries(Object.entries(D.collections).map(([k, v]) => [k, Object.keys(v).sort()]))).toEqual({
-      clients: ['c1'], leads: ['l1'], intakes: ['c1'], files: ['f1'], waChats: ['w1'], reTx: ['t1'], tasks: ['k1'], team: ['m1'] })
+      clients: ['c1'], leads: ['l1'], intakes: ['c1'], files: ['f1'], waChats: ['w1'], reTx: ['t1'], tasks: ['k1'], team: ['m1'], kaveretPool: ['kp1'] })
     expect(D.scope).toBe('invest')
   })
   it('הגדרות: בלי ניסים ובלי חלוקת פתרונות; משתמשי השקעות עם הסיסמאות', () => {
     expect(Object.keys(D.settings).sort()).toEqual(['lock', 'partnersRE', 'users', 'vatRate'])
-    expect((D.settings.users as any[]).map((u) => u.username)).toEqual(['aviv', 'eden'])
+    /* דן 30/11: מערכת פרטית — רק אביב (ודן בסיסמה שלו); עובדי מוקד לא עוברים */
+    expect((D.settings.users as any[]).map((u) => u.username)).toEqual(['aviv'])
     expect((D.settings.users as any[])[0].hash).toBe('x')
   })
   it('מי עובר', () => {
-    expect([investUser({ role: 'admin_re' }), investUser({ role: 'partner' }), investUser({ role: 'admin' }), investUser({ divs: ['realestate'] }), investUser({ role: 'center', divs: ['finance'] })]).toEqual([true, false, false, true, false])
+    expect([investUser({ role: 'admin_re' }), investUser({ role: 'partner' }), investUser({ role: 'admin' }), investUser({ divs: ['realestate'] }), investUser({ role: 'center', divs: ['finance'] }), investUser({ role: 'center', divs: ['realestate'] })]).toEqual([true, false, false, false, false, false])
+  })
+})
+
+describe('מי נכנס לאיזו מערכת (דן 30/11)', async () => {
+  const { editionAllows } = await import('@/lib/crm/auth')
+  const dan = { k: 'dan', r: 'owner' as const }, aviv = { k: 'aviv', r: 'admin_re' as const }, center = { k: 'eden', r: 'center' as const }, hadas = { k: 'hadas', r: 'admin' as const }
+  it('מערכת השקעות: רק דן ואביב', () => {
+    expect([dan, aviv, center, hadas].map((s) => editionAllows({}, s, 'invest'))).toEqual([true, true, false, false])
+  })
+  it('הראשית: אביב נכנס עד שהשקעות עוברת; אחרי — לא. השאר כרגיל, דן תמיד', () => {
+    expect([dan, aviv, center, hadas].map((s) => editionAllows({}, s, undefined))).toEqual([true, true, true, true])
+    expect([dan, aviv, center, hadas].map((s) => editionAllows({ investMoved: { at: '2026-12-01' } }, s, undefined))).toEqual([true, false, true, true])
   })
 })
