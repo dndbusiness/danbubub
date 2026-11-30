@@ -122,6 +122,8 @@ export function permsOf(u: UserRec | null | undefined, role: CrmRole | 'team'): 
   const set = new Set(ROLE_AREAS[role] ?? ROLE_AREAS.team), p = u?.perms ?? {}
   for (const k of AREAS) if (k in p) { if (p[k]) set.add(k); else set.delete(k) }
   set.add('day')
+  /* מערכת השקעות (דן 30/11): מי שאינו דן לא מגיע לכספים, להתחשבנות ולגופים (של פתרונות) — גם אם קיבל אותם במערכת הראשית */
+  if (process.env.CRM_EDITION === 'invest') for (const k of [...DAN_GRANT, 'lenders']) set.delete(k)
   return AREAS.filter((k) => set.has(k))
 }
 const userKeyOf = (u: UserRec) => u.resp || normUser(u.username)
@@ -298,4 +300,22 @@ export async function effectiveSession(req: Request): Promise<CrmSession | null>
   if (req.headers.has('x-gh-oidc') && (await githubOidc(req)).ok) return owner /* השומר מ-GitHub Actions, בלי סוד */
   /* מערכת בלי סיסמת נעילה: מי שעבר את שער המשרד הוא הבעלים — רק מאחורי השער (הדף והכניסה פתוחים בלי השער) */
   return lockConfigured(await crmSettings()) || !(await gatePassed(req)) ? null : owner
+}
+
+/**
+ * שינוי הסיסמה של המשתמש עצמו (דן 30/11: "הוא יוכל לשנות סיסמה"). הסיסמה הנוכחית נבדקת מול הגיבוב בשרת;
+ * הדפדפן לא רואה גיבובים. דן — דרך הסיסמה של המנעול (הגדרות). salt מוזרק (בדיקות).
+ */
+export function changeOwnPassword(settings: Settings, s: Pick<CrmSession, 'k' | 'r'>, current: string, next: string, saltHex: string, iter = 210000):
+  { ok: true; users: UserRec[] } | { ok: false; error: string } {
+  if (s.r === 'owner' && s.k === 'dan') return { ok: false, error: 'הסיסמה של דן — בהגדרות ← סיסמה' }
+  const users = settings.users ?? [], i = users.findIndex((u) => userKeyOf(u) === s.k)
+  if (i < 0) return { ok: false, error: 'המשתמש לא נמצא' }
+  const u = users[i]!
+  if (!u.hash || !u.salt || !sameHex(pwHash(String(current ?? ''), u.salt, u.iter || 210000), u.hash)) return { ok: false, error: 'הסיסמה הנוכחית לא נכונה' }
+  const pw = String(next ?? '')
+  if (pw.length < 6) return { ok: false, error: 'סיסמה חדשה — לפחות 6 תווים' }
+  if (pw === current) return { ok: false, error: 'הסיסמה החדשה זהה לישנה' }
+  const out = users.slice(); out[i] = { ...u, salt: saltHex, iter, hash: pwHash(pw, saltHex, iter) }
+  return { ok: true, users: out }
 }
