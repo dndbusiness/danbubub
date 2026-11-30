@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseGreen } from '@/lib/rules/wa-green'
-import { greenApiConfig, greenHost, sendWhatsApp, toChatId } from '@/lib/outbox/green-api'
+import { greenApiConfig, greenEnsureWebhook, greenHookPatch, greenHost, sendWhatsApp, toChatId } from '@/lib/outbox/green-api'
 
 /** Green-API (דן 30/11): הכתובת לפי המופע, ופענוח ה-webhook */
 const inst = { idInstance: 7107665937, wid: '972502258371@c.us', typeInstance: 'whatsapp' }
@@ -47,5 +47,21 @@ describe('webhook', () => {
     expect(parseGreen({ typeWebhook: 'outgoingMessageStatus', instanceData: inst, timestamp: 1796040100, idMessage: 'MID1', status: 'read' }).status).toEqual({ id: 'MID1', status: 'read', at: new Date(1796040100 * 1000).toISOString(), error: null })
     expect(parseGreen({ typeWebhook: 'outgoingMessageStatus', instanceData: inst, idMessage: 'MID2', status: 'noAccount' }).status).toMatchObject({ status: 'failed', error: 'למספר אין וואטסאפ' })
     expect(parseGreen({ typeWebhook: 'stateInstanceChanged', instanceData: inst }).kind).toBe('other')
+  })
+})
+
+describe('חיבור אוטומטי של ה-webhook', () => {
+  const U = 'https://danbubub.vercel.app/api/whatsapp/green?key=K'
+  it('מה צריך לשנות; כשהכל כבר מוגדר — כלום', () => {
+    expect(greenHookPatch({ webhookUrl: '', incomingWebhook: 'no', outgoingWebhook: 'yes' }, U)).toEqual({ webhookUrl: U, incomingWebhook: 'yes', outgoingMessageWebhook: 'yes', outgoingAPIMessageWebhook: 'yes', stateWebhook: 'yes' })
+    expect(greenHookPatch({ webhookUrl: U, incomingWebhook: 'yes', outgoingWebhook: 'yes', outgoingMessageWebhook: 'yes', outgoingAPIMessageWebhook: 'yes', stateWebhook: 'yes' }, U)).toBeNull()
+  })
+  it('getSettings → setSettings רק כשצריך', async () => {
+    const calls: string[] = []
+    const f = (async (u: string, init?: RequestInit) => { calls.push(u.split('/')[4] + (init?.body ? ' ' + init.body : ''))
+      return new Response(JSON.stringify(u.includes('getSettings') ? { webhookUrl: 'https://old' } : { saveSettings: true }), { status: 200 }) }) as unknown as typeof fetch
+    const r = await greenEnsureWebhook(greenApiConfig({ GREEN_API_ID_INSTANCE: '7107665937', GREEN_API_TOKEN: 'T' })!, U, f)
+    expect(r).toEqual({ ok: true, changed: true })
+    expect(calls[0]).toBe('getSettings'); expect(JSON.parse(calls[1]!.slice('setSettings '.length)).webhookUrl).toBe(U)
   })
 })

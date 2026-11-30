@@ -18,11 +18,12 @@ import { greenApiConfig } from '@/lib/outbox/green-api'
 type Doc = Record<string, unknown>
 const safe = (s: string) => String(s).replace(/[^\w.\-:]/g, '_').slice(0, 180)
 async function docById(coll: string, id: string): Promise<Doc | null> {
-  const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = ${coll} and doc_id = ${id} and deleted_at is null`; return r?.data ?? null
+  /* מחיקה במערכת = deletedAt במסמך — נחשב כאילו אין (שהודעה לא תיפול לליד / לקוח / שיחה שנמחקו) */
+  const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = ${coll} and doc_id = ${id} and deleted_at is null`; return r?.data && !r.data.deletedAt ? r.data : null
 }
 async function clientByPhone(phone: string): Promise<{ id: string; data: Doc } | null> {
   const v = phoneVariants(phone); if (!v.length) return null
-  const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'clients' and deleted_at is null
+  const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'clients' and deleted_at is null and coalesce(data->>'deletedAt', '') = ''
     and regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${v}::text[]) order by updated_at desc limit 1`
   return r ? { id: r.doc_id, data: r.data } : null
 }
@@ -39,6 +40,7 @@ async function inbound(m: WaIn, now: Date): Promise<{ id: string; lead: string |
   const phone = fromWa(m.from), at = m.at || now.toISOString()
   const chat = await docById('waChats', phone)
   let leadId = (chat?.leadId as string) || null, clientId = (chat?.clientId as string) || null, createdLead = false
+  if (leadId && !(await docById('leads', leadId))) leadId = null; if (clientId && !(await docById('clients', clientId))) clientId = null /* הכרטיס נמחק — מחפשים שוב לפי הטלפון */
   if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
   if (!leadId && !clientId) {
     leadId = 'wa-' + phone + '-' + at.slice(0, 10)
@@ -78,6 +80,7 @@ async function outgoing(m: GreenMsg, now: Date): Promise<{ id: string; dup: bool
   const id = 'out-g-' + safe(m.id), phone = fromWa(m.from), at = m.at || now.toISOString(), chat = await docById('waChats', phone)
   if (await docById('waMsgs', id)) return { id, dup: true }
   let leadId = (chat?.leadId as string) || null, clientId = (chat?.clientId as string) || null
+  if (leadId && !(await docById('leads', leadId))) leadId = null; if (clientId && !(await docById('clients', clientId))) clientId = null
   if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
   await writeDoc('waMsgs/' + id, 'set', { id, wamid: m.id, dir: 'out', phone, type: m.type, text: m.text, media: m.media, at, leadId, clientId, status: 'sent', by: 'phone', receivedAt: now.toISOString() })
   await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, leadId, clientId, lastAt: at, lastText: preview(m), lastDir: 'out', updatedAt: now.toISOString() })
@@ -103,7 +106,9 @@ export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: 
   if (tpl && green) return { ok: false, error: 'תבניות — רק בחיבור הרשמי של Meta. ב-Green-API שולחים הודעה רגילה' }
   if (!tpl && !green && !windowOpen(chat?.lastInAt as string, now.getTime())) return { ok: false, error: 'עברו 24 שעות מההודעה האחרונה של הלקוח (או שהוא עוד לא כתב) — אפשר לשלוח רק תבנית מאושרת' }
   const local = 'out-' + randomUUID(), shown = tpl ? (tpl.body || ('תבנית: ' + tpl.name)).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, i) => (tpl.params || [])[Number(i) - 1] ?? m) : text
-  const leadId = o.leadId ?? (chat?.leadId as string) ?? null, clientId = o.clientId ?? (chat?.clientId as string) ?? null
+  let leadId = o.leadId ?? (chat?.leadId as string) ?? null, clientId = o.clientId ?? (chat?.clientId as string) ?? null
+  /* כפתור וואטסאפ מכל מקום במערכת — ההודעה נשמרת בכרטיס הליד / הלקוח של המספר */
+  if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
   await writeDoc('waMsgs/' + local, 'set', { id: local, dir: 'out', phone, type: tpl ? 'template' : 'text', text: shown, template: tpl ? { name: tpl.name, lang: tpl.lang || 'he', params: tpl.params || [] } : null, at: now.toISOString(), by: o.by, leadId, clientId, status: 'pending' })
   const key = 'wa:' + local
   const [ins] = await sql<{ id: string }[]>`insert into outbox (channel, target, subject, body, payload, dedup_key)

@@ -30,7 +30,7 @@ export async function markEvent(id: string, ok: boolean, info: Doc = {}): Promis
 /** הליד החדש ביותר עם הטלפון הזה (בכל הפורמטים שבהם הוא עשוי להיות שמור) */
 export async function leadByPhone(phone: string): Promise<{ id: string; data: Doc } | null> {
   const v = phoneVariants(phone); if (!v.length) return null
-  const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'leads' and deleted_at is null
+  const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'leads' and deleted_at is null and coalesce(data->>'deletedAt', '') = ''
     and regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${v}::text[]) order by updated_at desc limit 1`
   return r ? { id: r.doc_id, data: r.data } : null
 }

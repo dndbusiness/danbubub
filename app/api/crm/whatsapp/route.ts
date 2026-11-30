@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
-import { greenApiConfig, greenState } from '@/lib/outbox/green-api'
+import { greenApiConfig, greenEnsureWebhook, greenState } from '@/lib/outbox/green-api'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,7 +20,16 @@ export async function GET(req: Request) {
     const g = greenApiConfig(); if (!g) return NextResponse.json({ enabled: false, reason: 'not_configured' })
     const base = { enabled: true, mode: 'green', webhook: !!process.env.GREEN_API_WEBHOOK_SECRET, templates: false, instance: g.idInstance, host: g.host }
     if (u.searchParams.get('templates')) return NextResponse.json({ templates: [], message: 'ב-Green-API אין תבניות — שולחים הודעה רגילה בכל זמן' })
-    return NextResponse.json(u.searchParams.get('state') ? { ...base, state: await greenState(g) } : base)
+    if (!u.searchParams.get('state')) return NextResponse.json(base)
+    const state = await greenState(g), sec = process.env.GREEN_API_WEBHOOK_SECRET
+    /* דן פותח את המערכת → כתובת ה-webhook נקבעת במופע לבד (אם השתנתה / לא הוגדרה) */
+    let hook: { ok: boolean; changed: boolean; error?: string } | null = null
+    /* רק מהפריסה הראשית (לא מתצוגה מקדימה) — לכתובת הקבועה של האתר */
+    if (s.r === 'owner' && sec && state.ok && (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production')) {
+      const site = (process.env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL : u.origin).replace(/\/+$/, '')
+      hook = await greenEnsureWebhook(g, site + '/api/whatsapp/green?key=' + encodeURIComponent(sec))
+    }
+    return NextResponse.json({ ...base, state, hook })
   }
   if (!u.searchParams.get('templates')) return NextResponse.json({ enabled: true, webhook: !!cfg.appSecret, templates: !!cfg.wabaId })
   if (!cfg.wabaId) return NextResponse.json({ templates: [], message: 'חסר WA_WABA_ID בשרת — בלי זה אי אפשר למשוך את התבניות' })

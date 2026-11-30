@@ -51,3 +51,24 @@ export async function greenState(cfg: GreenApiConfig, fetchImpl: typeof fetch = 
     return { ok: s.stateInstance === 'authorized', state: s.stateInstance ?? 'unknown', phone }
   } catch (e) { return { ok: false, state: 'error', phone: null, error: (e as Error).message } }
 }
+
+/* ── חיבור אוטומטי (דן 30/11: "שהכל יתחבר אוטומטית"): כתובת ה-webhook וסוגי ההתראות נקבעים מהשרת, בלי להזין ידנית ── */
+export const GREEN_HOOK_FLAGS = { incomingWebhook: 'yes', outgoingWebhook: 'yes', outgoingMessageWebhook: 'yes', outgoingAPIMessageWebhook: 'yes', stateWebhook: 'yes' } as const
+/** מה צריך לשנות בהגדרות המופע כדי שההודעות יגיעו ל-CRM; null = כבר מחובר */
+export function greenHookPatch(cur: Record<string, unknown> | null | undefined, url: string): Record<string, string> | null {
+  const c = cur ?? {}, patch: Record<string, string> = {}
+  if (String(c.webhookUrl ?? '') !== url) patch.webhookUrl = url
+  for (const [k, v] of Object.entries(GREEN_HOOK_FLAGS)) if (String(c[k] ?? '') !== v) patch[k] = v
+  return Object.keys(patch).length ? patch : null
+}
+export async function greenEnsureWebhook(cfg: GreenApiConfig, hookUrl: string, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; changed: boolean; error?: string }> {
+  try {
+    const g = await fetchImpl(url(cfg, 'getSettings'), { signal: AbortSignal.timeout(10000) })
+    if (!g.ok) return { ok: false, changed: false, error: `getSettings ${g.status}` }
+    const patch = greenHookPatch((await g.json().catch(() => ({}))) as Record<string, unknown>, hookUrl)
+    if (!patch) return { ok: true, changed: false }
+    const r = await fetchImpl(url(cfg, 'setSettings'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch), signal: AbortSignal.timeout(10000) })
+    const j = (await r.json().catch(() => ({}))) as { saveSettings?: boolean }
+    return r.ok && j.saveSettings !== false ? { ok: true, changed: true } : { ok: false, changed: false, error: `setSettings ${r.status}` }
+  } catch (e) { return { ok: false, changed: false, error: (e as Error).message } }
+}
