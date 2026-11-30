@@ -81,3 +81,34 @@ describe('וואטסאפ ללקוח מהכרטיס — נוסחים', () => {
     expect(M.waToTemplate('שלום ישראל, ישראל כהן — האישור העקרוני התקבל ', V)).toBe('שלום {שם}, {שם מלא} — האישור העקרוני התקבל')
   })
 })
+
+describe('מצב יום: פניות מלקוחות ב-48 שעות', () => {
+  const html = readFileSync('crm/harel-crm.html', 'utf8'), a = html.indexOf('const INBOX_HOURS = 48;'), b = html.indexOf('/* END inbox */')
+  type Row = { id: string; who: { kind: string; id: string; name: string }; subject: string; waiting: boolean; n: number }
+  const M = new Function(html.slice(a, b) + '; return { contactIndex, inboxMail, inboxWa, mailAddr };')() as {
+    contactIndex: (c: unknown[], l: unknown[]) => Map<string, { kind: string; id: string }>; inboxMail: (t: unknown[], ix: Map<string, unknown>, now: number, h?: number, keep?: ((who: { id: string }) => boolean) | null) => Row[]
+    inboxWa: (c: unknown[], now: number) => { id: string }[]; mailAddr: (s: string) => string }
+  const NOW = Date.parse('2026-11-30T12:00:00Z'), ago = (h: number) => new Date(NOW - h * 3600e3).toISOString()
+  const ix = M.contactIndex([{ id: 'c1', name: 'ישראל כהן', email: 'Israel@Mail.com', mailAlias: 'cohen.work@x.co.il, משרד' }, { id: 'c2', name: 'מחוק', email: 'old@x.com', deletedAt: 'x' }],
+    [{ id: 'l1', name: 'ליד', email: 'lead@x.com' }, { id: 'l2', name: 'ליד שהפך ללקוח', email: 'israel@mail.com' }])
+  it('אינדקס: מייל, כינויים, אותיות קטנות; לקוח גובר על ליד; מחוקים — לא', () => {
+    expect(ix.get('israel@mail.com')).toMatchObject({ kind: 'client', id: 'c1' })
+    expect(ix.get('cohen.work@x.co.il')?.id).toBe('c1'); expect(ix.get('lead@x.com')?.kind).toBe('lead'); expect(ix.has('old@x.com')).toBe(false)
+    expect(M.mailAddr('Israel <Israel@Mail.com>')).toBe('israel@mail.com')
+  })
+  it('רק שרשורים עם לקוח / ליד, ב-48 שעות, מהחדש; ממתין = ההודעה האחרונה מהלקוח', () => {
+    const T = [
+      { id: 't1', messages: [{ subject: 'דפי חשבון', sender: 'israel@mail.com', toRecipients: ['finance@harelinvest.co.il'], date: ago(30) }] },
+      { id: 't2', messages: [{ subject: 'שאלה', sender: 'lead@x.com', date: ago(5) }, { sender: 'finance@harelinvest.co.il', toRecipients: ['lead@x.com'], date: ago(2) }] },
+      { id: 't3', messages: [{ subject: 'ישן', sender: 'israel@mail.com', date: ago(50) }] },
+      { id: 't4', messages: [{ subject: 'ספק', sender: 'vendor@x.com', date: ago(1) }] },
+    ]
+    const R = M.inboxMail(T, ix, NOW)
+    expect(R.map((r) => [r.id, r.who.id, r.waiting, r.n])).toEqual([['t2', 'l1', false, 2], ['t1', 'c1', true, 1]])
+    expect(M.inboxMail(T, ix, NOW, 48, (who) => who.id === 'c1').map((r) => r.id)).toEqual(['t1'])
+  })
+  it('וואטסאפ: הלקוח כתב ב-48 שעות, בלי צוות ומחוקים, מהחדש', () => {
+    const C = [{ id: 'a', lastInAt: ago(3) }, { id: 'b', lastInAt: ago(49) }, { id: 'c', lastInAt: ago(1), staff: 'dan' }, { id: 'd', lastInAt: ago(2), deletedAt: 'x' }, { id: 'e', lastInAt: ago(0.5) }, { id: 'f' }]
+    expect(M.inboxWa(C, NOW).map((c) => c.id)).toEqual(['e', 'a'])
+  })
+})
