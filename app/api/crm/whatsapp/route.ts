@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
+import { greenApiConfig, greenState } from '@/lib/outbox/green-api'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,8 +14,14 @@ export const dynamic = 'force-dynamic'
 let tplCache: { at: number; list: unknown[] } | null = null
 export async function GET(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ enabled: false }, { status: 401 })
-  const cfg = waConfig(); if (!cfg) return NextResponse.json({ enabled: false, reason: 'not_configured' })
-  const u = new URL(req.url)
+  const cfg = waConfig(), u = new URL(req.url)
+  if (!cfg) {
+    /* Green-API (דן 30/11): שליחה + קבלה דרך המופע; ?state=1 — בדיקה חיה מול Green-API (מחובר? לאיזה מספר?) */
+    const g = greenApiConfig(); if (!g) return NextResponse.json({ enabled: false, reason: 'not_configured' })
+    const base = { enabled: true, mode: 'green', webhook: !!process.env.GREEN_API_WEBHOOK_SECRET, templates: false, instance: g.idInstance, host: g.host }
+    if (u.searchParams.get('templates')) return NextResponse.json({ templates: [], message: 'ב-Green-API אין תבניות — שולחים הודעה רגילה בכל זמן' })
+    return NextResponse.json(u.searchParams.get('state') ? { ...base, state: await greenState(g) } : base)
+  }
   if (!u.searchParams.get('templates')) return NextResponse.json({ enabled: true, webhook: !!cfg.appSecret, templates: !!cfg.wabaId })
   if (!cfg.wabaId) return NextResponse.json({ templates: [], message: 'חסר WA_WABA_ID בשרת — בלי זה אי אפשר למשוך את התבניות' })
   if (tplCache && Date.now() - tplCache.at < 10 * 60e3 && !u.searchParams.get('fresh')) return NextResponse.json({ templates: tplCache.list })

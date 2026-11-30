@@ -26,7 +26,7 @@ export function windowLeftMin(lastInAt: string | null | undefined, nowMs: number
   const t = Date.parse(String(lastInAt || '')); return Number.isFinite(t) ? Math.max(0, Math.round((t + 24 * 3600e3 - nowMs) / 60000)) : 0
 }
 
-export interface WaIn { id: string; from: string; name: string; at: string; type: string; text: string; media: { id: string; mime: string; caption: string; filename: string } | null; replyTo: string | null }
+export interface WaIn { id: string; from: string; name: string; at: string; type: string; text: string; media: { id?: string; url?: string; mime: string; caption: string; filename: string } | null; replyTo: string | null }
 export interface WaStatus { id: string; status: string; at: string; to: string; error: string | null }
 type Obj = Record<string, unknown>
 const arr = (v: unknown): Obj[] => (Array.isArray(v) ? (v as Obj[]) : [])
