@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { crmSettings, gateCookie, lockConfigured, sessionCookie, throttle, verifyLogin } from '@/lib/crm/auth'
+import { crmSettings, gateCookie, lockConfigured, sessionCookie, throttle, verifyLogin, EDITION_DENIED } from '@/lib/crm/auth'
 import { ensureMember } from '@/lib/crm/store'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +18,11 @@ export async function POST(req: Request) {
   if (!lockConfigured(settings) && !body.username) return NextResponse.json({ code: 'failed_precondition', message: 'עוד לא הוגדרה סיסמה' }, { status: 412 })
   const s = verifyLogin(settings, String(body.username ?? ''), String(body.password ?? ''))
   throttle(ip, !!s)
-  if (!s) return NextResponse.json({ code: 'unauthenticated', message: 'שם משתמש או סיסמה שגויים' }, { status: 401 })
+  if (!s) {
+    /* הסיסמה נכונה אבל המשתמש לא שייך למערכת הזו (אביב בראשית אחרי המעבר / עובד אחר במערכת השקעות) */
+    const any = verifyLogin(settings, String(body.username ?? ''), String(body.password ?? ''), Date.now(), null)
+    return NextResponse.json({ code: 'unauthenticated', message: any ? EDITION_DENIED() : 'שם משתמש או סיסמה שגויים' }, { status: any ? 403 : 401 })
+  }
   /* עובד בלי חבר צוות — נוצר עכשיו, כדי שיופיע בשמו (S.me) ולא כדן. כשל כאן לא חוסם כניסה. */
   await ensureMember(s).catch(() => {})
   const res = NextResponse.json({ key: s.k, role: s.r, divs: s.d, label: s.l })

@@ -3,14 +3,15 @@
  * כדי לטעון אותו פעם אחת במערכת הנפרדת (פרויקט Vercel שני עם CRM_EDITION=invest ומסד משלו).
  *
  * אין סנכרון בין המערכות — קובץ אחד, פעם אחת. אותו קובץ ישמש גם כשכל שותף יקבל מערכת משלו.
- * לא נכנס: פרייבט, סנכרון בנק, שכר, בקשות פיתוח, תיבת יוצא, ריצות, מאגר הכוורת — ושום דבר של הר-אל פתרונות.
+ * לא נכנס: פרייבט, סנכרון בנק, שכר, בקשות פיתוח, תיבת יוצא, ריצות — ושום דבר של הר-אל פתרונות.
+ * מאגר הכוורת (כל אנשי הקשר שיוצאו מכוורת) — עובר (דן 30/11: "יחד עם הלידים וכל זה").
  */
 import type { CrmDoc } from '@/lib/crm/docs.js'
 
 /** אוספים שלא עוברים בכלל */
-export const INVEST_SKIP = ['stmts', 'private', 'payroll', 'devRequests', 'outbox', 'runs', 'kaveretPool', 'loginCodes', 'vcEvents', 'aiJobFiles', 'aiJobs', 'leadBills']
+export const INVEST_SKIP = ['stmts', 'private', 'payroll', 'devRequests', 'outbox', 'runs', 'loginCodes', 'vcEvents', 'aiJobFiles', 'aiJobs', 'leadBills']
 /** אוספים של השקעות בלבד — עוברים במלואם */
-export const INVEST_COLLS = ['reTx', 'reExpenses', 'rePlanned']
+export const INVEST_COLLS = ['reTx', 'reExpenses', 'rePlanned', 'kaveretPool']
 /** הגדרות שעוברות. השאר (ניסים, חלוקת פתרונות, אשראי, ספקים, שמאים, טפסי הגופים…) נשאר בפתרונות */
 export const INVEST_SETTINGS = ['lock', 'users', 'ownerId', 'ownerEmail', 'ownerPhone', 'ownerExt', 'office', 'officeDevices', 'vatRate', 'statusSets', 'savedViews',
   'partnersRE', 'reReserve', 'reZoomTarget', 'reLawyer', 'reCfg', 'categories', 'tags', 'sources', 'platforms', 'notifyEmails', 'notifyPhones', 'teamEmails', 'loginEmail',
@@ -20,8 +21,8 @@ interface Row { coll: string; doc_id: string; data: CrmDoc }
 type User = { username?: string; resp?: string; role?: string; divs?: string[] }
 
 const keyOf = (u: User) => u.resp || String(u.username ?? '').trim().toLowerCase()
-/** מי עובר: אביב (מנהל השקעות), עובדי מוקד שרשומים להשקעות. לא ניסים (פתרונות) ולא מנהלת המערכת של שתי החברות. דן נכנס בסיסמה שלו (lock) */
-export const investUser = (u: User) => u.role === 'admin_re' || (u.role === 'center' && (u.divs ?? []).includes('realestate')) || (!u.role && (u.divs ?? []).length > 0 && (u.divs ?? []).every((d) => d === 'realestate'))
+/** מי עובר: רק אביב (מנהל השקעות). דן 30/11: "מערכת פרטית — הוא ואני בלבד" — לא עובדי מוקד, לא ניסים ולא הדס. דן נכנס בסיסמה שלו (lock) */
+export const investUser = (u: User) => u.role === 'admin_re'
 
 export function investDump(rows: Row[], exportedAt: string) {
   const live = rows.filter((r) => !INVEST_SKIP.includes(r.coll))

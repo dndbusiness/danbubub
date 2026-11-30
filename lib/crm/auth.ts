@@ -145,8 +145,21 @@ export function guardPerms(incoming: Record<string, unknown>, stored: Settings |
   }) }
 }
 
+/**
+ * מי נכנס לאיזו מערכת (דן 30/11: "מערכת פרטית לאביב — הוא ואני בלבד; אני משתמש בשתיהן, לאביב גישה אך ורק לזה"):
+ *   מערכת השקעות (CRM_EDITION=invest) — רק דן ומנהל השקעות (admin_re). לא מוקד, לא אחרים.
+ *   המערכת הראשית — אחרי "השקעות עברה" (settings.investMoved) מנהל השקעות כבר לא נכנס.
+ */
+export function editionAllows(settings: { investMoved?: { at?: string } | null } | null | undefined, s: Pick<CrmSession, 'k' | 'r'>, edition = process.env.CRM_EDITION): boolean {
+  if (s.r === 'owner' && s.k === 'dan') return true
+  if (edition === 'invest') return s.r === 'admin_re'
+  return !(settings?.investMoved?.at && s.r === 'admin_re')
+}
+export const EDITION_DENIED = (edition = process.env.CRM_EDITION) => edition === 'invest' ? 'המערכת הזו פרטית — רק לדן ולאביב' : 'הר-אל השקעות עברה למערכת נפרדת — הכניסה שלך היא שם'
+
 /** בדיקת סיסמה מול ההגדרות. בלי שם משתמש = דן (סיסמת הנעילה). מחזיר סשן או null. */
-export function verifyLogin(settings: Settings, username: string, password: string, now = Date.now()): CrmSession | null {
+/** edition = null — בלי בדיקת המערכת (רק כדי להסביר למה הכניסה נחסמה) */
+export function verifyLogin(settings: Settings, username: string, password: string, now = Date.now(), edition: string | null | undefined = process.env.CRM_EDITION): CrmSession | null {
   const e = now + SESSION_DAYS * 86400e3
   if (!password) return null
   if (!normUser(username)) {
@@ -157,7 +170,8 @@ export function verifyLogin(settings: Settings, username: string, password: stri
   const u = (settings.users ?? []).find((x) => normUser(x.username) === normUser(username))
   if (!u?.hash || !u.salt) return null
   if (!sameHex(pwHash(password, u.salt, u.iter || 210000), u.hash)) return null
-  return userSession(u, now)
+  const us = userSession(u, now)
+  return edition === null || editionAllows(settings as { investMoved?: { at?: string } }, us, edition) ? us : null
 }
 
 function userSession(u: UserRec, now: number): CrmSession {
@@ -186,6 +200,7 @@ export function codeLoginFor(settings: CodeSettings, username: string, now = Dat
   const u = (settings.users ?? []).find((x) => normUser(x.username) === normUser(username)) as (UserRec & { email?: string; phone?: string }) | undefined
   if (!u) return null
   const s = userSession(u, now)
+  if (!editionAllows(settings as { investMoved?: { at?: string } }, s)) return null
   return { session: s, email: String(u.email ?? '').trim() || fallback, phone: String(u.phone ?? phones[s.k] ?? '').trim() || null }
 }
 
@@ -276,7 +291,8 @@ export function throttle(ip: string, ok?: boolean): number {
  */
 export async function effectiveSession(req: Request): Promise<CrmSession | null> {
   const s = sessionOf(req)
-  if (s) return s
+  /* סשן פתוח של מי שכבר לא שייך למערכת הזו (אביב בראשית אחרי המעבר) — נסגר */
+  if (s) return s.r === 'owner' || editionAllows((await crmSettings()) as { investMoved?: { at?: string } }, s) ? s : null
   const e = Date.now() + 60e3, owner: CrmSession = { k: 'dan', r: 'owner', d: DIVS, l: 'דן', e }
   if (secretEq(req.headers.get('x-crm-keeper'), envSecret('JOBS_SECRET'))) return owner
   if (req.headers.has('x-gh-oidc') && (await githubOidc(req)).ok) return owner /* השומר מ-GitHub Actions, בלי סוד */

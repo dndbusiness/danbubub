@@ -35,3 +35,30 @@ describe('הלוואות והתחייבויות קודמות — על דן וי�
     expect(F.finSplitShare(27000, null, RE, 0.5, 0.5, 3000).each).toBe(4500)
   })
 })
+
+describe('דן 30/11: תיק שנחתם עד 30/11 — במודל הקודם גם כשהכסף נכנס בדצמבר; ההוצאות מהטוטאל', () => {
+  const M = new Function(html.slice(a, b) + '; return { finSplitAt, finMixPct, finSplitMix };')() as any
+  const X = M.finSplitAt(L, '2026-12')
+  it('אחוז ניסים משוקלל לפי חלק ההכנסה: רק ישן = 50%, רק חדש = שליש, חצי-חצי = 41.67%', () => {
+    expect(M.finMixPct(10000, 0, 0.5, 1 / 3)).toBe(0.5)
+    expect(M.finMixPct(0, 10000, 0.5, 1 / 3)).toBeCloseTo(1 / 3)
+    expect(M.finMixPct(10000, 10000, 0.5, 1 / 3)).toBeCloseTo(5 / 12)
+    expect(M.finMixPct(0, 0, 0.5, 1 / 3)).toBeCloseTo(1 / 3)
+  })
+  it('20,000 הכנסה (10,000 ישן + 10,000 חדש), 8,000 הוצאות → רווח 12,000: ניסים 5,000; ישן לשלושה, חדש לדן ויונס', () => {
+    const r = M.finSplitMix(12000, X, RE, 0.5, 0.5, 0, 10000, 10000, RE)
+    expect(r.nissimPct * 12000).toBeCloseTo(5000)
+    expect(r.oldPart).toBe(3000); expect(r.newPart).toBe(4000); expect(r.group).toBe(7000)
+    expect(r.per).toEqual({ 'יונס': 3000, 'אביב': 1000, 'דן': 3000 })
+    expect(r.nissimPct * 12000 + r.group).toBeCloseTo(12000)
+  })
+  it('הלוואה (חשבון קודם, 2,000) — לא יורדת מניסים ולא מאביב; רק מדן ויונס', () => {
+    const r = M.finSplitMix(10000, X, RE, 0.5, 0.5, 2000, 10000, 10000, RE)
+    expect(r.nissimPct * 12000).toBeCloseTo(5000); expect(r.per['אביב']).toBe(1000); expect(r.per['דן']).toBe(2000)
+    expect(5000 + r.group + 2000).toBeCloseTo(12000)
+  })
+  it('חודש בלי כסף ישן = בדיוק כמו קודם (שליש)', () => {
+    const r = M.finSplitMix(30000, X, RE, 0.5, 0.5, 0, 0, 30000, RE)
+    expect(r.group).toBe(20000); expect(r.per).toEqual({ 'יונס': 10000, 'דן': 10000 }); expect(r.who).toEqual(['יונס', 'דן'])
+  })
+})

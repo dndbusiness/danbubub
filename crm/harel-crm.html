@@ -1932,11 +1932,41 @@ function finSplitShare(profit, split, rePartners, basePct, baseGroupPct, own = 0
   const g = 1 - Number(split.nissimPct), group = Math.round(((profit + own) * g - own) * 100) / 100;
   return { nissimPct: Number(split.nissimPct), who, group, each: who.length ? Math.round(group / who.length * 100) / 100 : 0 };
 }
+/* דן 30/11: "כל מי שנסגר עד היום — לפי המודל הקיים, כולל כספים שיכנסו; מי שנכנס מ-1/12/26 — לפי המודל החדש.
+   כל ההוצאות יורדות מהטוטאל (חוץ מהלוואות וחשבונות קודמים שאני מאשר — לא יורדים מניסים)". תיק = לפי תאריך החתימה.
+   לכן בחודש עם כסף משני הסוגים: האחוז של ניסים משוקלל לפי חלק ההכנסה (ישן — האחוז הקודם, חדש — החדש), על הרווח אחרי כל ההוצאות. */
+function finMixPct(oldInc, newInc, pOld, pNew) { const o = Math.max(0, Number(oldInc) || 0), w = Math.max(0, Number(newInc) || 0), t = o + w; return t > 0 ? (o * pOld + w * pNew) / t : pNew; }
+/** חלק הקבוצה בחודש מעורב: החלק הישן — לשותפי המודל הקודם (oldWho, oldGroupPct), החדש — לפי split (בלי exclude); own רק מהחדשים. per = לכל שותף */
+function finSplitMix(profit, split, rePartners, pOld, oldGroupPct, own, oldInc, newInc, oldWho) {
+  const o = Math.max(0, Number(oldInc) || 0), w = Math.max(0, Number(newInc) || 0), t = o + w, wOld = t > 0 ? o / t : 0, base = profit + own, r2_ = (v) => Math.round(v * 100) / 100;
+  const ex = (split.exclude || []).map((x) => String(x).trim()).filter(Boolean), who = (rePartners || []).filter((p) => !ex.some((e) => String(p).includes(e))), ow = oldWho || rePartners || [];
+  const gOld = r2_(base * wOld * oldGroupPct), gNew = r2_(base * (1 - wOld) * (1 - Number(split.nissimPct)) - own), per = {};
+  if (o > 0) for (const p of ow) per[p] = r2_((per[p] || 0) + (ow.length ? gOld / ow.length : 0));
+  for (const p of who) per[p] = r2_((per[p] || 0) + (who.length ? gNew / who.length : 0));
+  const all = [...new Set([...who, ...(o > 0 ? ow : [])])];
+  return { nissimPct: finMixPct(o, w, pOld, Number(split.nissimPct)), who: all, group: r2_(gOld + gNew), each: who.length ? per[who[0]] : 0, per, oldPart: gOld, newPart: gNew, wOld };
+}
 /* ══ סוף חלוקת הר-אל פתרונות — פונקציות טהורות ══ */
 /* ברירת מחדל מההחלטה של דן (22/11) — ההגדרות (settings.finSplit) גוברות */
 const FIN_SPLIT_DEFAULT = [{ from: '2026-12', nissimPct: 1 / 3, exclude: ['אביב'], note: 'דן 22/11: ניסים, דן ויונס — שליש כל אחד; אביב לא בהתחשבנות' }];
 const finSplitList = () => (Array.isArray(S.settings.finSplit) ? S.settings.finSplit : FIN_SPLIT_DEFAULT);
-const nisPct = (m) => { const x = finSplitAt(finSplitList(), m); return x ? Number(x.nissimPct) : n(S.settings.nissimPct || 0.5); };
+/* תיק ישן = נחתם לפני תחילת החלוקה (תאריך החתימה בכרטיס; בלי — מתי נפתח). כסף בלי לקוח — חדש */
+const clientSignedOn = (c) => String((c && (c.signDate || c.createdAt)) || '').slice(0, 10);
+function finIncOldNew(m, from) {
+  const cut = from + '-01'; let o = 0, w = 0;
+  for (const t of live(S.transactions)) { if (t.nature !== 'income' || (t.division || 'finance') !== 'finance' || String(t.date).slice(0, 7) !== m) continue;
+    const c = t.clientId && S.clients.get(t.clientId), d = c ? clientSignedOn(c) : ''; if (c && (!d || d < cut)) o += n(t.net); else w += n(t.net); }
+  return { old: r2(o), new: r2(w) };
+}
+/** המודל הקודם — מה שחל בחודש שלפני תחילת החלוקה הנוכחית */
+function finPrevRule(x) { const pv = finSplitAt(finSplitList(), prevMonthOf(x.from)); return { pct: pv ? Number(pv.nissimPct) : n(S.settings.nissimPct || 0.5), groupPct: pv ? 1 - Number(pv.nissimPct) : finGroupPct(),
+  who: pv ? partnersOf('realestate').filter((p) => !(pv.exclude || []).some((e) => String(p).includes(e))) : partnersOf('realestate') }; }
+/** הסבר לאחוז משוקלל: "משוקלל — X ₪ מתיקים ישנים ב-50%, Y ₪ מחדשים ב-33.3%" */
+function finMixNote(m) { const x = finSplitAt(finSplitList(), m); if (!x || S.settings.finSplitByCash) return ''; const I = finIncOldNew(m, x.from); if (!(I.old > 0)) return '';
+  return ' משוקלל: ' + plain(I.old) + ' מתיקים שנחתמו לפני ' + mLabel(x.from) + ' ב-' + pctLabel(finPrevRule(x).pct) + '%, ' + plain(Math.max(0, I.new)) + ' מחדשים ב-' + pctLabel(Number(x.nissimPct)) + '%'; }
+const nisPct = (m) => { const x = finSplitAt(finSplitList(), m); if (!x) return n(S.settings.nissimPct || 0.5);
+  if (S.settings.finSplitByCash) return Number(x.nissimPct); /* הדרך הקודמת — לפי חודש הכניסה בלבד */
+  const I = finIncOldNew(m, x.from); return finMixPct(I.old, I.new, finPrevRule(x).pct, Number(x.nissimPct)); };
 /* קטגוריות של הלוואות / התחייבויות קודמות — על דן ויונס בלבד (מהחודש שבו החלוקה החדשה חלה) */
 const ownersOnlyCats = () => (Array.isArray(S.settings.ownersOnlyCats) ? S.settings.ownersOnlyCats : ['הלוואה', 'הלוואות', 'החזר הלוואה', 'החזרי הלוואות']);
 const isOwnersOnlyTx = (t) => t.nature === 'expense' && !t.clientId && t.deductible && (t.division || 'finance') === 'finance' && t.ownersOnly !== false && (t.ownersOnly === true || ownersOnlyCats().includes(String(t.category || '').trim()));
@@ -12148,7 +12178,7 @@ function settleReport(m) {
   const r = D.r, p = Math.round(nisPct(m) * 1000) / 10;
   const summary = [
     ['הכנסות שנכנסו (נטו)', r.income], ['פחות: הוצאות קבועות של הפעילות', -r.fixed], ['פחות: הוצאות ישירות על לקוחות (שולמו בחודש)', -r.direct],
-    ['רווח לחלוקה', r.distributable], ['חלקו של ניסים (' + p + '%)', r.share], ['חלקה של הר-אל (' + (100 - p) + '%)', r.harel],
+    ['רווח לחלוקה', r.distributable], ['חלקו של ניסים (' + p + '%' + finMixNote(m) + ')', r.share], ['חלקה של הר-אל (' + (100 - p) + '%)', r.harel],
     ['יתרת מקדמות בפתיחת החודש', r.opening], ['מקדמות ששולמו בחודש', r.adv], ['יתרה בסוף החודש (חיובי = ניסים קיבל יותר מחלקו)', r.closing],
     ['להעביר לניסים עד ה-10', r.transfer], ['מקדמות שעוד לא חויבו (כרטיס)', D.pendingSum], ['יתרה צפויה אחרי החיובים', D.projected],
   ];
@@ -12458,8 +12488,11 @@ const finGroupPct = () => (S.settings.finGroupPct ?? 0.5);
 const finShare = (...a) => withAll(() => finShareAll(...a));
 function finShareAll() {
   /* מ-12/2026 (דן 22/11): החלק של הר-אל = 1 − החלק של ניסים, רק לשותפים שבחלוקה (בלי אביב) */
-  return pnl('finance').map((r) => { const sh = finSplitShare(r2(r.distributable), finSplitAt(finSplitList(), r.month), partnersOf('realestate'), nisPct(r.month), finGroupPct(), ownersOnlyTx(r.month));
-    return { month: r.month, income: r2(r.income), profit: r2(r.distributable), group: sh.group, each: sh.each, who: sh.who }; });
+  return pnl('finance').map((r) => { const x = finSplitAt(finSplitList(), r.month), own = ownersOnlyTx(r.month);
+    let sh;
+    if (x && !S.settings.finSplitByCash) { const I = finIncOldNew(r.month, x.from), P = finPrevRule(x); sh = finSplitMix(r2(r.distributable), x, partnersOf('realestate'), P.pct, P.groupPct, own, I.old, I.new, P.who); sh.oldInc = I.old; sh.newInc = I.new; }
+    else sh = finSplitShare(r2(r.distributable), x, partnersOf('realestate'), nisPct(r.month), finGroupPct(), own);
+    return { month: r.month, income: r2(r.income), profit: r2(r.distributable), group: sh.group, each: sh.each, who: sh.who, per: sh.per || null, oldInc: sh.oldInc || 0, newInc: sh.newInc || 0 }; });
 }
 const reInclFin = () => S.settings.reIncludeFin !== false;
 function finShareCard() {
@@ -12475,7 +12508,7 @@ const drawAmt = (t) => t.drawReturn ? -Math.abs(n(t.gross || t.net)) : Math.abs(
 function reSettle(month) {
   const C = reCard(), names = partnersOf('realestate'), draws = live(S.transactions).filter((t) => t.nature === 'draw' && t.division === 'realestate');
   const row = C.find((x) => x.month === month) || { month, income: 0, direct: 0, fixed: 0, payroll: 0, distributable: 0, released: 0, reserve: 0, toDist: 0, each: 0 };
-  const FS = reInclFin() ? finShare() : [], finOf = (x, p) => (x && (!x.who || x.who.includes(p)) ? x.each : 0), fin0 = FS.find((x) => x.month === month), fin = r2(fin0 ? fin0.each : 0);
+  const FS = reInclFin() ? finShare() : [], finOf = (x, p) => (!x ? 0 : x.per ? n(x.per[p]) : (!x.who || x.who.includes(p)) ? x.each : 0), fin0 = FS.find((x) => x.month === month), fin = r2(fin0 ? fin0.each : 0);
   const beforeRE = C.filter((x) => x.month < month).reduce((a, x) => a + x.each, 0);
   const P = names.map((p) => { const mine = draws.filter((t) => t.partner === p), fin = r2(finOf(fin0, p)), before = r2(beforeRE + FS.filter((x) => x.month < month).reduce((a, x) => a + finOf(x, p), 0));
     const prevDrawn = mine.filter((t) => String(t.date).slice(0, 7) < month).reduce((a, t) => a + drawAmt(t), 0);
@@ -12487,7 +12520,8 @@ function reSettle(month) {
   const poolT = draws.filter((t) => t.pool && inM(t)), viaT = draws.filter((t) => t.viaPool && inM(t));
   const pool = poolT.length ? { list: poolT, gross: r2(poolT.reduce((a, t) => a + Math.abs(n(t.gross || t.net)), 0)), net: r2(poolT.reduce((a, t) => a + Math.abs(n(t.net)), 0)), vat: r2(poolT.reduce((a, t) => a + Math.abs(n(t.vat)), 0)), alloc: r2(viaT.reduce((a, t) => a + drawAmt(t), 0)), via: viaT } : null;
   if (pool) pool.left = r2(pool.net - pool.alloc);
-  const finLabel = fin0 && fin0.who ? pctLabel(1 - nisPct(month)) + '% מהרווח לחלוקה ÷ ' + fin0.who.length + ' — ' + fin0.who.join(', ') : Math.round(finGroupPct() * 100) + '% מהרווח לחלוקה ÷ ' + (names.length || 3);
+  const finLabel = (fin0 && fin0.who ? pctLabel(1 - nisPct(month)) + '% מהרווח לחלוקה ÷ ' + fin0.who.length + ' — ' + fin0.who.join(', ') : Math.round(finGroupPct() * 100) + '% מהרווח לחלוקה ÷ ' + (names.length || 3)) +
+    (fin0 && fin0.oldInc > 0 ? ' · כולל ' + plain(fin0.oldInc) + ' מתיקים שנחתמו לפני החלוקה החדשה — במודל הקודם (גם אביב)' : '');
   return { row, P, orphan, pool, months: C.map((x) => x.month), fin, finLabel, withFin: reInclFin() };
 }
 function reSettleHtml(D, forPdf) {
@@ -12602,7 +12636,7 @@ function investSepCard() {
       : '<p class="hint">' + (moved.length ? 'אין עוד הוצאות להעביר.' : 'אין הוצאות קבועות פעילות בהשקעות.') + '</p>') +
     (moved.length ? '<p class="hint">עברו לפתרונות: ' + moved.map((e) => esc(e.name)).join(' · ') + '</p>' : '') +
     '<h3 class="sec">2. כתובת המערכת של השקעות</h3><div class="row"><input class="f" id="fInvestUrl" type="url" dir="ltr" placeholder="https://….vercel.app" value="' + esc(url) + '" aria-label="כתובת המערכת של השקעות" style="min-width:260px">' + (url ? '<a class="btn small ghost" href="' + esc(url.replace(/\/+$/, '') + '/crm') + '" target="_blank" rel="noopener">פתח ↗</a>' : '') + '</div>' +
-    '<h3 class="sec">3. ייצוא השקעות לקובץ → טעינה במערכת החדשה</h3>' + (srv ? '<div class="row"><a class="btn small" href="/api/crm/backup?scope=invest" download>⬇ ייצוא השקעות לקובץ</a></div><p class="hint">לקוחות, לידים, עסקאות, משימות, תנועות והוצאות של השקעות, ומשתמשי השקעות (אביב, מוקד השקעות) עם הסיסמאות שלהם. בלי שום דבר של פתרונות. במערכת החדשה: "עדכן מקובץ גיבוי" בפס התחתון, ואז "לעבור לעבוד מכאן".</p>' : '<p class="hint">זמין רק מהשרת (danbubub.vercel.app/crm).</p>') +
+    '<h3 class="sec">3. ייצוא השקעות לקובץ → טעינה במערכת החדשה</h3>' + (srv ? '<div class="row"><a class="btn small" href="/api/crm/backup?scope=invest" download>⬇ ייצוא השקעות לקובץ</a></div><p class="hint">לקוחות, לידים, מאגר כוורת, עסקאות, משימות, תנועות והוצאות של השקעות, ואביב עם הסיסמה שלו. מערכת פרטית: נכנסים רק דן ואביב; אחרי שלב 4 אביב כבר לא נכנס לכאן. בלי שום דבר של פתרונות. במערכת החדשה: "עדכן מקובץ גיבוי" בפס התחתון, ואז "לעבור לעבוד מכאן".</p>' : '<p class="hint">זמין רק מהשרת (danbubub.vercel.app/crm).</p>') +
     '<h3 class="sec">4. להוריד את השקעות מהמערכת הזו</h3>' + (mv.at ? '<div class="row"><span class="hint grow">השקעות לא מוצגת כאן מ-' + dLabel(dayOf(mv.at)) + '. הנתונים נשמרו.</span><button class="btn small ghost" data-act="invUnmove">החזר את השקעות לכאן</button></div>'
       : '<div class="row"><button class="btn small" data-act="invMoved">השקעות עברה — הורד אותה מכאן</button></div><p class="hint">אחרי שהמערכת החדשה עובדת. שום דבר לא נמחק — רק לא מוצג כאן. אפשר להחזיר.</p>') + '</section>';
 }
