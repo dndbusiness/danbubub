@@ -3165,7 +3165,7 @@ function vClient(id) {
           (c.tags || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button aria-label="הסר תגית" data-untag="' + esc(t) + '">×</button>' : '') + '</span>').join('') +
         (w ? '<button class="btn small ghost" data-act="addTag">+ תגית</button>' : '') +
         '</div>' + (st0 ? '<div class="chm hint">' + esc(st0[ci0][1]) + ' · שלב ' + (ci0 + 1) + ' מתוך ' + st0.length + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>' : '') + '</div>' +
-      '<div class="chacts">' + (wa0 ? '<a class="btn wa" href="' + esc(wa0) + '" target="_blank" rel="noopener">' + IC('wa') + 'וואטסאפ</a>' : '') + (c.phone ? '<a class="btn call chcall" href="tel:' + esc(normPhone(c.phone)) + '">' + IC('call') + 'חיוג</a>' + vcBtn(c.phone, true, 'client:' + c.id) : '') +
+      '<div class="chacts">' + (wa0 ? '<button class="btn wa" data-wacli="' + esc(c.id) + '" title="הודעה ללקוח — נוסח מוכן או חופשי, עריכה, שליחה ורישום בכרטיס">' + IC('wa') + 'וואטסאפ</button>' : '') + (c.phone ? '<a class="btn call chcall" href="tel:' + esc(normPhone(c.phone)) + '">' + IC('call') + 'חיוג</a>' + vcBtn(c.phone, true, 'client:' + c.id) : '') +
         (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
       (st0 ? '<div class="chprog" aria-hidden="true">' + st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('') + '</div>' : '') +
       '</section>' + caseSummaryCard(c) + '<section class="card chmgmt" aria-label="ניהול התיק">' + '<div class="row">' + (S.canTask ? '<button class="btn ' + ((fileOf(c.id) || {}).needsDan ? 'danger' : 'ghost') + '" data-needsdan="' + esc(c.id) + '">' + ((fileOf(c.id) || {}).needsDan ? (S.isDan ? '✓ אישרתי' : 'ממתין לאישור דן ✕') : 'לאישור דן') + '</button>' : '') +
@@ -3226,7 +3226,7 @@ function vClient(id) {
             : '<p class="empty">היומן ריק.</p>') + ((c.log || []).length > 5 ? '<button class="btn small ghost" data-logall="' + (S.f.logAll === c.id ? '' : esc(c.id)) + '">' + (S.f.logAll === c.id ? 'צמצם' : 'כל היומן (' + Math.min(60, c.log.length) + ')') + '</button>' : '') + '</section>' +
         (S.canTask ? '<div class="row"><button class="btn small danger ghost" data-act="archiveClient">' + (canApproveDel(c.division || 'finance') ? 'מחק / העבר לארכיון' : 'בקש מחיקה — לאישור ' + delApprover(c.division || 'finance')) + '</button>' + (delPending('clients', c.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') + '</div>' : '') +
       '</div>' +
-    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + signCard(c) + docsCard(c) + '</div>' : ''); /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
+    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + signCard(c) + docsCard(c) + '</div>' : S.canTask && c.phone ? '<div style="margin-top:16px">' + waCard(c.phone, 'client:' + c.id) + '</div>' : ''); /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
 }
 /* ══ מוכנות להגשה — פונקציה טהורה (דן 22/11: "מוכנות להגשה להוסיף", כמו ב-WISE) ══
    inp = {poa:[{label,ok}], data:[{label,ok}], pti (0..1|null), ltv (0..1|null), ltvMax, regs:[{label,ok}], docs:[{label,ok}]}
@@ -8048,6 +8048,51 @@ function waQuickSend(digits, text, href) {
       catch (e) { return 'אין חיבור לשרת — נסה שוב'; } },
     '<a class="btn ghost" href="' + esc(href) + '" target="_blank" rel="noopener" data-waown="1">פתח בוואטסאפ שלי</a>', 'שלח');
   const ta = $('d_watxt'); if (ta && !text) ta.focus();
+}
+/* ── וואטסאפ ללקוח מתוך הכרטיס (דן 30/11: "אפשרות לשלוח וואצפ בתוך כרטיס לקוח לכל לקוח, לערוך את ההודעה ולרשום ללקוח") ──
+   נוסח מוכן (או חופשי) → עריכה → שליחה מהמספר של העסק → בהיסטוריית השיחה + ביומן הלקוח. נוסחים קבועים נוספים — בהגדרות (settings.waQuick). */
+const WA_QUICK = [
+  { key: 'welcome', label: '👋 ברוכים הבאים', text: 'שלום {שם},\nתודה שבחרת בהר-אל פתרונות מימון 🙏\nאני {אני} ואלווה אותך לאורך כל התהליך. בכל שאלה — אפשר לכתוב כאן.' },
+  { key: 'docs', label: '📄 מסמכים חסרים', text: 'שלום {שם},\nכדי להתקדם בתיק חסרים לנו עוד מסמכים:\n{מסמכים}\n\nאפשר לצלם ולשלוח כאן בוואטסאפ 🙏' },
+  { key: 'remind', label: '⏰ תזכורת', text: 'שלום {שם},\nתזכורת קטנה{משימה}.\nנשמח לעדכון 🙏' },
+  { key: 'status', label: '📢 עדכון בתיק', text: 'שלום {שם},\nעדכון קצר: התיק שלך נמצא כעת בשלב "{שלב}". נעדכן בכל התקדמות.' },
+  { key: 'pay', label: '💳 תזכורת תשלום', text: 'שלום {שם},\nתזכורת לגבי יתרת שכר הטרחה בסך {יתרה}.\nתודה!' },
+];
+/** {שם} {שם מלא} {אני} {שלב} {יתרה} {משימה} {מסמכים} → הערכים; משתנה בלי ערך נשאר כמו שהוא (רואים שצריך להשלים), חוץ מ-{משימה} */
+const WA_OPT = ['משימה']; /* משתנה שמותר שיהיה ריק */
+function waFill(t, v) { return String(t || '').replace(/\{([^{}\n]{1,20})\}/g, (m, k) => (v[k] != null && (v[k] !== '' || WA_OPT.includes(k)) ? String(v[k]) : m)); }
+/** נוסח קבוע מהודעה ששלחו: השם של הלקוח חוזר להיות {שם} */
+function waToTemplate(t, v) { let x = String(t || ''); if (v['שם מלא']) x = x.split(v['שם מלא']).join('{שם מלא}'); if (v['שם']) x = x.split(v['שם']).join('{שם}'); return x.trim(); }
+/* END waFill */
+function waCliVars(c) {
+  const first = String(c.name || '').trim().split(/\s+/)[0] || '', m = clientMoney(c), x = S.intakes.get(c.id), D = x ? intakeDocs(intakeDoc(c.id)) : [];
+  return { 'שם': first, 'שם מלא': c.name || '', 'אני': (nameOf(S.me.id) || '').split(' ')[0], 'שלב': L.stage[c.stage] || '', 'יתרה': m.open > 0 ? plain(m.open) : '',
+    'משימה': c.nextAction && c.nextAction.text ? ' — ' + c.nextAction.text : '', 'מסמכים': D.length ? D.map((d) => '• ' + d.d + (d.who && d.who !== 'תיק' ? ' (' + d.who + ')' : '')).join('\n') : '' };
+}
+const waQuickAll = () => [...WA_QUICK, ...((S.settings.waQuick || []).filter((q) => q && q.text).map((q, i) => ({ key: 'c' + i, label: q.label || 'נוסח ' + (i + 1), text: q.text, custom: i })))];
+function waCliMsg(cid) {
+  const c = S.clients.get(cid); if (!c) return; S._waCli = cid;
+  const to = [[c.phone, c.name || 'הלקוח'], [c.spousePhone, (c.spouseName || 'בן/בת הזוג')]].filter(([p]) => normPhone(p).length >= 9);
+  if (!to.length) return toast('אין טלפון בכרטיס');
+  const srv = !!(window.__harelServer && S.waSt && S.waSt.enabled), Q = waQuickAll();
+  drawer('💬 וואטסאפ ל' + (c.name || 'לקוח'),
+    (to.length > 1 ? '<label class="fl full">אל<select class="f" name="to" id="d_wato">' + to.map(([p, w]) => '<option value="' + esc(normPhone(p)) + '">' + esc(w) + ' · ' + esc(normPhone(p)) + '</option>').join('') + '</select></label>' : '<input type="hidden" name="to" value="' + esc(normPhone(to[0][0])) + '"><p class="full" style="margin:0"><b>אל: ' + esc(to[0][1]) + '</b> <span class="hint" dir="ltr">' + esc(normPhone(to[0][0])) + '</span></p>') +
+    '<div class="full"><div class="hint" style="margin-bottom:4px">נוסח מוכן — אפשר לערוך אחרי הבחירה</div><div class="row" style="gap:6px;flex-wrap:wrap">' + Q.map((q) => '<button type="button" class="btn small ghost" data-waq="' + esc(q.key) + '">' + esc(q.label) + '</button>' + (q.custom != null && S.canWrite ? '<button type="button" class="btn small ghost danger" data-waqrm="' + q.custom + '" title="הסר את הנוסח" aria-label="הסר את הנוסח ' + esc(q.label) + '">✕</button>' : '')).join('') + '</div></div>' +
+    '<label class="fl full">ההודעה<textarea class="f" id="d_watxt" name="txt" rows="8" placeholder="כתוב הודעה, או בחר נוסח מוכן למעלה"></textarea></label>' +
+    '<label class="check full" style="border:0"><input type="checkbox" name="log" checked> לרשום ביומן הלקוח</label>' +
+    (S.canWrite ? '<div class="row full" style="gap:6px;align-items:flex-end"><label class="fl grow">שמור את הנוסח הזה לפעם הבאה בשם<input class="f" id="d_waqlabel" placeholder="למשל: אישור עקרוני התקבל"></label><button type="button" class="btn small" data-act="waqSave">שמור נוסח</button></div>' : '') +
+    '<p class="full hint" style="margin:0">' + (srv ? 'נשלח מהוואטסאפ של העסק ונשמר בהיסטוריית השיחה בכרטיס.' : 'וואטסאפ לא מחובר בשרת — ייפתח הוואטסאפ שלך עם ההודעה.') + ' {שם}, {שלב}, {יתרה} מתמלאים לבד.</p>',
+    async (d) => { const t = String(d.txt || '').trim(), ph = normPhone(d.to || ''), who = (to.find(([p]) => normPhone(p) === ph) || [])[1] || c.name;
+      if (!t) return 'כתוב הודעה'; if (/\{[^{}\n]{1,20}\}/.test(t)) return 'יש בהודעה משתנה שלא התמלא: ' + t.match(/\{[^{}\n]{1,20}\}/)[0] + ' — השלם או מחק';
+      if (srv) {
+        try { const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: ph, text: t, clientId: cid }) }), j = await r.json().catch(() => ({}));
+          if (!j.ok && j.status !== 'queued') return j.error || 'לא נשלח';
+          if (d.log) await logClient(cid, '💬 וואטסאפ ל' + who + ': ' + t.slice(0, 400), false).catch(() => {});
+          toast(j.ok ? 'נשלח בוואטסאפ' + (d.log ? ' ונרשם בכרטיס' : '') : 'בתור — יישלח אוטומטית', 5000); return; }
+        catch (e) { return 'אין חיבור לשרת — נסה שוב'; } }
+      window.open('https://wa.me/972' + ph.replace(/^0/, '') + '?text=' + encodeURIComponent(t), '_blank', 'noopener');
+      if (d.log) await logClient(cid, '💬 וואטסאפ ל' + who + ' (מהוואטסאפ שלי): ' + t.slice(0, 400), false).catch(() => {}); },
+    srv ? '<button type="button" class="btn ghost" data-act="waCliOwn">פתח בוואטסאפ שלי</button>' : '', srv ? 'שלח' : 'פתח בוואטסאפ');
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest && e.target.closest('a[href^="https://wa.me/"]'); if (!a || a.dataset.waown || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -14518,7 +14563,7 @@ document.addEventListener('click', (e) => { const a = e.target.closest('a[data-p
 document.addEventListener('click', async (e) => {
   if (e.target.closest('a.lnk')) return;
   const el = e.target.closest('button, tr[data-client], tr[data-clmgrrow], tr[data-attn], tr[data-pm], tr[data-cat], tr[data-owner], tr[data-sm], tr[data-intake], tr[data-lead], a[data-leadopen], tr[data-sdrill], article[data-sdrill], article[data-ictl], tr[data-expchk], article[data-go], [data-client]');
-  if (!el || (el.closest('#layer') && !el.matches('[data-pick], [data-signcopy], [data-signsms], [data-vccopy], [data-vcgo]'))) return;
+  if (!el || (el.closest('#layer') && !el.matches('[data-pick], [data-signcopy], [data-signsms], [data-vccopy], [data-vcgo], [data-waq], [data-waqrm], [data-act="waqSave"], [data-act="waCliOwn"]'))) return;
   const d = el.dataset;
   try {
     if (d.tab) { S.f.closeStep = 0; return go(d.tab); }
@@ -14774,6 +14819,10 @@ document.addEventListener('click', async (e) => {
     if (d.owner) { S.f.clientOwner = d.owner; S.f.clientStatus = 'open'; return go('clients'); }
     if (d.attn != null) { const a = (window.__attn || [])[Number(d.attn)]; if (a) go(...a.go); return; }
     if (d.etaask) return etaForm(d.etaask);
+    if (d.wacli) return waCliMsg(d.wacli);
+    if (d.waq) { const q = waQuickAll().find((x) => x.key === d.waq), c = S.clients.get(S._waCli), ta = $('d_watxt'); if (q && c && ta) { ta.value = waFill(q.text, waCliVars(c)); ta.focus(); const u = ta.value.search(/\{[^{}\n]{1,20}\}/); if (u >= 0) ta.setSelectionRange(u, ta.value.indexOf('}', u) + 1); } return; }
+    if (d.waqrm != null) { if (!S.canWrite) return; const L0 = [...(S.settings.waQuick || [])], q = L0[Number(d.waqrm)]; if (!q || !confirm('להסיר את הנוסח "' + (q.label || '') + '"?')) return; L0.splice(Number(d.waqrm), 1);
+      await write('settings/main', { waQuick: L0 }, 'update'); el.previousElementSibling && el.previousElementSibling.remove(); el.remove(); return toast('הנוסח הוסר'); }
     if (d.wasend) return waSend(d.wasend, false);
     if (d.wasendtpl) return waSend(d.wasendtpl, true);
     if (d.wachat) { S.f.waCur = d.wachat; return render(); }
@@ -14972,6 +15021,12 @@ document.addEventListener('click', async (e) => {
           await write('settings/main', { advisor: { ...(S.settings.advisor || {}), finance: A } }, 'update'); toast('פרטי היועץ נשמרו'); return render(); }
         case 'signFixedSave': { const F = {}; document.querySelectorAll('[data-sfix]').forEach((el) => { const [t, k] = el.dataset.sfix.split(':'); (F[t] = F[t] || {})[k] = el.value.trim(); });
           await write('settings/main', { signFixed: F }, 'update'); return toast('ההסכמים הקבועים נשמרו'); }
+        case 'waqSave': { if (!S.canWrite) return; const c = S.clients.get(S._waCli), t = ($('d_watxt') || {}).value || '', lb = (($('d_waqlabel') || {}).value || '').trim();
+          if (!t.trim()) return toast('כתוב קודם את ההודעה'); if (!lb) { $('d_waqlabel').focus(); return toast('תן שם לנוסח'); }
+          await write('settings/main', { waQuick: [...(S.settings.waQuick || []), { label: lb.slice(0, 40), text: waToTemplate(t, c ? waCliVars(c) : {}), by: S.me.id, at: stamp() }] }, 'update');
+          $('d_waqlabel').value = ''; return toast('הנוסח נשמר — יופיע לכל הלקוחות'); }
+        case 'waCliOwn': { const ta = $('d_watxt'), to = document.querySelector('#layer [name=to]'), ph = normPhone(to ? to.value : ''); if (!ph) return;
+          window.open('https://wa.me/972' + ph.replace(/^0/, '') + '?text=' + encodeURIComponent(ta ? ta.value : ''), '_blank', 'noopener'); return; }
         case 'ownerEmailSave': await write('settings/main', { ownerEmail: ($('ownerEmail').value || '').trim(), ...($('waOwnerOn') ? { waOwnerOff: !$('waOwnerOn').checked } : {}), ...($('ownerPhone') ? { ownerPhone: $('ownerPhone').value.trim() } : {}), ...($('loginEmail') ? { loginEmail: $('loginEmail').value.trim() } : {}), ...($('ownerExt') ? { ownerExt: $('ownerExt').value.trim() } : {}) }, 'update'); return toast('נשמר');
         case 'expPreset': return formExpense({ name: d.name, frequency: 'monthly', day: Number(d.day) || 15, category: d.cat, division: S.division === 'all' ? 'finance' : S.division, amount: '' });
         case 'leadDatesClear': S.f.leadFrom = ''; S.f.leadTo = ''; return render();

@@ -67,3 +67,17 @@ describe('עדכונים לבעלים בוואטסאפ — המייל בטקסט
     expect(mailToWa('x', '<p>' + 'א'.repeat(50) + '</p>', 20)).toHaveLength(20)
   })
 })
+
+describe('וואטסאפ ללקוח מהכרטיס — נוסחים', () => {
+  const html = readFileSync('crm/harel-crm.html', 'utf8'), a = html.indexOf('const WA_QUICK = ['), b = html.indexOf('/* END waFill */')
+  const M = new Function(html.slice(a, b) + '; return { WA_QUICK, waFill, waToTemplate };')() as { WA_QUICK: { key: string; text: string }[]; waFill: (t: string, v: Record<string, string>) => string; waToTemplate: (t: string, v: Record<string, string>) => string }
+  const V = { 'שם': 'ישראל', 'שם מלא': 'ישראל כהן', 'אני': 'הדס', 'שלב': 'הגשה לבנקים', 'יתרה': '', 'משימה': '', 'מסמכים': '' }
+  it('ממלא את המשתנים; משתנה בלי ערך נשאר גלוי', () => {
+    expect(M.waFill(M.WA_QUICK.find((q) => q.key === 'status')!.text, V)).toBe('שלום ישראל,\nעדכון קצר: התיק שלך נמצא כעת בשלב "הגשה לבנקים". נעדכן בכל התקדמות.')
+    expect(M.waFill(M.WA_QUICK.find((q) => q.key === 'pay')!.text, V)).toContain('{יתרה}')
+    expect(M.waFill(M.WA_QUICK.find((q) => q.key === 'remind')!.text, V)).toBe('שלום ישראל,\nתזכורת קטנה.\nנשמח לעדכון 🙏')
+  })
+  it('נוסח קבוע מהודעה: השם חוזר להיות משתנה', () => {
+    expect(M.waToTemplate('שלום ישראל, ישראל כהן — האישור העקרוני התקבל ', V)).toBe('שלום {שם}, {שם מלא} — האישור העקרוני התקבל')
+  })
+})
