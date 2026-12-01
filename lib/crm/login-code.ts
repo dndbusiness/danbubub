@@ -1,6 +1,6 @@
 /**
  * כניסה בקוד חד-פעמי (דן, 19/10: "זיהוי מהנייד או מהמייל שיהיה קל להתחבר, מחובר 14 יום").
- * הקוד נשלח דרך outbox (הנחיה 16) — וואטסאפ אם יש טלפון ו-Green API, ומייל דרך גוגל.
+ * הקוד נשלח דרך outbox (הנחיה 16) — SMS (SLNG, דן 1/12: "שישים שם משתמש וישלח לו SMS"), וואטסאפ (Green API) ומייל דרך גוגל.
  * נשמר רק גיבוב של הקוד, באוסף loginCodes שלא יוצא לדפדפן (SERVER_ONLY).
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
@@ -9,6 +9,8 @@ import { codeLoginFor, crmSettings, normUserKey, type CrmSession } from '@/lib/c
 import { writeDoc } from '@/lib/crm/store'
 import { enqueueOutbox, flushOutbox } from '@/lib/jobs/outbox'
 import { greenApiConfig } from '@/lib/outbox/green-api'
+import { slngConfig } from '@/lib/outbox/slng'
+import { ilMobile } from '@/lib/rules/sms'
 import { googleIntegration, hasScope } from '@/lib/google/store'
 import { maskEmail, maskPhone, OTP_MAX_ATTEMPTS, OTP_RESEND_MS, OTP_TTL_MS, waTarget } from '@/lib/rules/sign'
 
@@ -30,14 +32,23 @@ export async function sendLoginCode(username: string, now = Date.now()): Promise
   if (!who) return { ok: false, error: 'אין משתמש כזה, או שעוד לא הוגדרה לו סיסמה' }
   const id = docId(username), prev = await current(id)
   if (prev && !prev.used && now - prev.sentAt < OTP_RESEND_MS) return { ok: false, error: 'קוד נשלח לפני פחות מדקה — בדקו את הוואטסאפ ואת המייל (גם בספאם)' }
-  const wa = !!greenApiConfig() && !!waTarget(who.phone)
+  /* וואטסאפ (חינם) כשמחובר; אחרת SMS (מערכת השקעות — אין בה וואטסאפ) */
+  const wa = !!greenApiConfig() && !!waTarget(who.phone), smsTo = !wa && slngConfig()?.mode === 'api' ? ilMobile(who.phone) : null
   const google = await googleIntegration().catch(() => null)
   const mail = !!who.email && hasScope(google, 'https://www.googleapis.com/auth/gmail.send')
-  if (!wa && !mail) return { ok: false, error: 'אין עדיין דרך לשלוח קוד (וואטסאפ או מייל לא מחוברים) — היכנסו בסיסמה' }
+  if (!wa && !mail && !smsTo) return { ok: false, error: !who.phone ? 'למשתמש הזה אין נייד בהגדרות (משתמשים ← נייד) — היכנסו בסיסמה' : 'אין עדיין דרך לשלוח קוד (SMS / וואטסאפ / מייל לא מחוברים בשרת) — היכנסו בסיסמה' }
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0'), salt = randomBytes(16).toString('hex')
   await writeDoc('loginCodes/' + id, 'set', { hash: hashOf(salt, code), salt, exp: now + OTP_TTL_MS, sentAt: now, tries: 0 } satisfies CodeDoc)
   const key = `login-code:${id}:${now}`, to: string[] = []
   const rows = []
+  const brand = process.env.CRM_EDITION === 'invest' ? (process.env.CRM_BRAND || 'הר-אל השקעות') : 'הר-אל'
+  if (smsTo) {
+    /* SMS — עם payload (הנוסח), לכן לא דרך enqueueOutbox. בגוף השורה בתור — בלי הקוד */
+    const text = `קוד הכניסה ל${brand}: ${code}\nבתוקף 10 דקות. אם לא ביקשת — אפשר להתעלם.`
+    await sql`insert into outbox (channel, target, subject, body, payload, dedup_key) values ('sms', ${smsTo}, ${'קוד כניסה'}, ${'קוד כניסה ל-' + who.session.l}, ${sql.json({ name: who.session.l, phone: smsTo, link: '', title: brand + ' · קוד כניסה', text })}, ${key + ':sms'})
+      on conflict (dedup_key) where dedup_key is not null and deleted_at is null do nothing`
+    to.push('SMS ' + maskPhone(smsTo))
+  }
   if (wa) { rows.push({ channel: 'whatsapp' as const, target: waTarget(who.phone)!, subject: 'קוד כניסה', body: `קוד הכניסה למערכת הר-אל: ${code}\nבתוקף 10 דקות. אם לא ביקשת — אפשר להתעלם.`, dedupKey: key + ':wa' }); to.push('וואטסאפ ' + maskPhone(who.phone)) }
   if (mail) { rows.push({ channel: 'email' as const, target: who.email!, subject: `קוד כניסה להר-אל: ${code}`, body: `<div dir="rtl" style="font-family:Arial,sans-serif;font-size:15px;color:#111827"><p>קוד הכניסה למערכת הר-אל (${escHtml(who.session.l)}):</p><p style="font-size:28px;letter-spacing:6px;font-weight:700">${code}</p><p style="color:#6B7280;font-size:13px">הקוד בתוקף 10 דקות. אם לא ביקשת — אפשר להתעלם.</p></div>`, dedupKey: key + ':mail' }); to.push(maskEmail(who.email)) }
   await enqueueOutbox(rows)

@@ -11,7 +11,8 @@ import { ilMobile, firstName, smsText } from '@/lib/rules/sms'
 export type SlngConfig =
   | { mode: 'api'; url: string; user: string; password: string; from: string }
   | { mode: 'form'; url: string; fName: string; fPhone: string; fLink: string }
-export interface SmsPayload { name: string; phone: string; link: string }
+/** text — נוסח חופשי (קוד כניסה, דן 1/12); בלי — הנוסח של קישור לחתימה */
+export interface SmsPayload { name: string; phone: string; link: string; text?: string; title?: string }
 
 export const SLNG_API_URL = 'https://slng5.com/Api/SendSmsJsonBody.ashx'
 // https בלבד; http רק לשרת מקומי (בדיקות)
@@ -56,7 +57,7 @@ export async function sendSlng(cfg: SlngConfig, p: SmsPayload, fetchImpl: typeof
   const phone = ilMobile(p.phone)
   if (!phone) throw new Error('מספר נייד לא תקין')
   if (cfg.mode === 'api') {
-    const body = { Username: cfg.user, Password: cfg.password, MsgName: 'הר-אל · מסמך לחתימה', MsgBody: smsText(p.name, p.link), FromMobile: cfg.from, DeliveryAckUrl: null, MsgScheduleTime: null, Mobiles: [{ Mobile: phone, AckID: null }] }
+    const body = { Username: cfg.user, Password: cfg.password, MsgName: p.title || 'הר-אל · מסמך לחתימה', MsgBody: p.text || smsText(p.name, p.link), FromMobile: cfg.from, DeliveryAckUrl: null, MsgScheduleTime: null, Mobiles: [{ Mobile: phone, AckID: null }] }
     const res = await fetchImpl(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(body) })
     const text = await res.text().catch(() => '')
     if (res.status !== 200) throw new Error(`SLNG ${res.status}: ${text.slice(0, 160)}`)
@@ -64,6 +65,8 @@ export async function sendSlng(cfg: SlngConfig, p: SmsPayload, fetchImpl: typeof
     if (!r.ok) { const x = slngRejection(r.description); throw x.permanent ? new PermanentSendError('SLNG: ' + x.message) : new Error('SLNG: ' + x.message) }
     return 'slng:' + (r.guid || 'ok')
   }
+  /* בטופס של SLNG הנוסח קבוע (המענה האוטומטי שם) — אי אפשר לשלוח בו קוד */
+  if (p.text) throw new PermanentSendError('SMS עם נוסח חופשי (קוד כניסה) — רק בחיבור ה-API של SLNG (SLNG_API_USER / SLNG_API_PASSWORD / SLNG_FROM)')
   const fd = new FormData()
   fd.append(cfg.fName, firstName(p.name)); fd.append(cfg.fPhone, phone); fd.append(cfg.fLink, p.link)
   const res = await fetchImpl(cfg.url, { method: 'POST', body: fd })
