@@ -30,8 +30,24 @@ async function clientsLite(): Promise<ClientLite[]> {
   const rows = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'clients' and deleted_at is null and coalesce(data->>'deletedAt', '') = ''`
   return rows.map((r) => ({ id: r.doc_id, name: String(r.data.name ?? ''), phone: String(r.data.phone ?? ''), spousePhone: String(r.data.spousePhone ?? r.data.phone2 ?? ''), status: String(r.data.status ?? '') }))
 }
-async function clientDoc(id: string): Promise<Doc | null> {
-  const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'clients' and doc_id = ${id} and deleted_at is null`; return r?.data && !r.data.deletedAt ? r.data : null
+async function clientDoc(id: string, coll: 'clients' | 'leads' = 'clients'): Promise<Doc | null> {
+  const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = ${coll} and doc_id = ${id} and deleted_at is null`; return r?.data && !r.data.deletedAt ? r.data : null
+}
+/* "הר-אל CRM — סריקות לקוחות" בדרייב של דן — אותה תיקייה שהדף פותח בה תיקיות ללקוחות (SCAN_ROOT ב-crm/harel-crm.html) */
+const SCAN_ROOT = '1smk0GUKWz5eFAyrOe7e2sxAHphemmPoU'
+const isFolderId = (v: unknown) => /^[A-Za-z0-9_-]{10,}$/.test(String(v ?? ''))
+/**
+ * התיקייה של הלקוח / הליד בדרייב (דן 1/12: "שלחתי מסמך ואין קבלה בדרייב"):
+ * התיקייה הראשית (driveFolder) → תיקייה מקושרת (driveLinks) → אין — נפתחת "הר-אל — <שם>" בתיקיית הסריקות ונשמרת בכרטיס, כמו בדף.
+ */
+async function folderFor(coll: 'clients' | 'leads', id: string, c: Doc, token: string, now: Date, fetchImpl: typeof fetch): Promise<string> {
+  if (isFolderId(c.driveFolder)) return String(c.driveFolder)
+  const link = (Array.isArray(c.driveLinks) ? c.driveLinks as Doc[] : []).find((l) => isFolderId(l?.id)); if (link) return String(link.id)
+  const [st] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'settings' and doc_id = 'main' and deleted_at is null`.catch(() => [])
+  const root = isFolderId(st?.data?.scanFolderId) ? String(st!.data.scanFolderId) : SCAN_ROOT
+  const fid = await ensureChildFolder(token, root, (coll === 'leads' && c.division === 'realestate' ? 'הר-אל השקעות — ' : 'הר-אל — ') + String(c.name ?? id).replace(/[\\/]/g, ' ').slice(0, 80), fetchImpl)
+  await writeDoc(coll + '/' + id, 'update', { driveFolder: fid, updatedAt: now.toISOString() })
+  return fid
 }
 
 async function download(url: string, fetchImpl: typeof fetch = fetch): Promise<{ bytes: Buffer; mime: string }> {
@@ -41,28 +57,28 @@ async function download(url: string, fetchImpl: typeof fetch = fetch): Promise<{
   return { bytes: buf, mime: (r.headers.get('content-type') || '').split(';')[0] || 'application/octet-stream' }
 }
 
-/** שמירת מסמך אחד בכרטיס הלקוח: דרייב (או המערכת) + סריקות + יומן. מחזיר את שם הקובץ והקישור */
-export async function saveDocToClient(clientId: string, msgDocId: string, m: WaDocMsg, from: string, now: Date, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; name?: string; url?: string; where?: 'drive' | 'system'; error?: string; ai?: unknown }> {
-  const c = await clientDoc(clientId); if (!c) return { ok: false, error: 'הלקוח לא נמצא' }
+/** שמירת מסמך אחד בכרטיס הלקוח (או הליד): דרייב (או המערכת) + סריקות + יומן. מחזיר את שם הקובץ והקישור */
+export async function saveDocToClient(clientId: string, msgDocId: string, m: WaDocMsg, from: string, now: Date, fetchImpl: typeof fetch = fetch, coll: 'clients' | 'leads' = 'clients'): Promise<{ ok: boolean; name?: string; url?: string; where?: 'drive' | 'system'; error?: string; driveErr?: string; ai?: unknown }> {
+  const c = await clientDoc(clientId, coll); if (!c) return { ok: false, error: coll === 'leads' ? 'הליד לא נמצא' : 'הלקוח לא נמצא' }
   if (!m.media?.url) return { ok: false, error: 'אין קובץ' }
   let f: { bytes: Buffer; mime: string }
   try { f = await download(m.media.url, fetchImpl) } catch (e) { await writeDoc('waMsgs/' + msgDocId, 'update', { doc: { state: 'error', clientId, error: (e as Error).message, at: now.toISOString() } }); return { ok: false, error: (e as Error).message } }
   const mime = m.media.mime || f.mime, name = docFileName(String(c.name ?? ''), m, m.at || now.toISOString())
   let url = '', driveId: string | null = null, where: 'drive' | 'system' = 'system', driveErr = ''
-  const folder = String(c.driveFolder ?? '')
-  if (/^[A-Za-z0-9_-]{10,}$/.test(folder)) {
-    try { const token = await googleAccessToken(), sub = await ensureChildFolder(token, folder, WA_DOCS_FOLDER, fetchImpl), up = await uploadFile(token, sub, name, mime, f.bytes, fetchImpl); url = up.webViewLink; driveId = up.id; where = 'drive' }
-    catch (e) { driveErr = (e as Error).message }
-  } else driveErr = 'ללקוח אין תיקייה בדרייב'
+  try { const token = await googleAccessToken(), folder = await folderFor(coll, clientId, c, token, now, fetchImpl), sub = await ensureChildFolder(token, folder, WA_DOCS_FOLDER, fetchImpl), up = await uploadFile(token, sub, name, mime, f.bytes, fetchImpl); url = up.webViewLink; driveId = up.id; where = 'drive' }
+  catch (e) { driveErr = /no_google|לא מחובר|not connected|refresh/i.test((e as Error).message) ? 'גוגל לא מחובר בשרת (הגדרות ← "חבר את גוגל")' : (e as Error).message.slice(0, 200) }
   if (!url) url = storedFileUrl(await storeFile(f.bytes, name, mime, 'whatsapp'))
   const rec = { id: 'wa-' + msgDocId, key: 'וואטסאפ', name, driveId, url, at: now.toISOString(), by: 'whatsapp', from, waMsg: msgDocId }
   const scans = (Array.isArray(c.scans) ? c.scans as Doc[] : []).filter((s) => s.id !== rec.id), log = Array.isArray(c.log) ? c.log : []
   const text = '📎 מסמך מוואטסאפ (' + from + '): ' + name + (where === 'drive' ? ' — נשמר בדרייב, תיקיית "' + WA_DOCS_FOLDER + '"' : ' — נשמר במערכת' + (driveErr ? ' (לא בדרייב: ' + driveErr + ')' : ''))
-  await writeDoc('clients/' + clientId, 'update', { scans: [...scans, rec], log: [{ at: now.toISOString(), text, auto: true, by: 'whatsapp', url }, ...log].slice(0, 300), updatedAt: now.toISOString() })
-  await writeDoc('waMsgs/' + msgDocId, 'update', { clientId, doc: { state: 'saved', clientId, name, url, where, at: now.toISOString() } })
-  /* הבוט: איזה מסמך זה (הצעה של Claude) ולאיזה פריט ברשימת המסמכים — לאישור בכרטיס */
-  const ai = await suggestDocType(clientId, rec.id, msgDocId, f.bytes, mime, name, now).catch((e) => { console.error('wa doc type:', (e as Error).message); return null })
-  return { ok: true, name, url, where, ai }
+  /* יומן הליד — לפי הסדר (הישן קודם, כמו בדף); יומן הלקוח — החדש קודם */
+  const line = { at: now.toISOString(), text, auto: true, by: 'whatsapp', url }
+  await writeDoc(coll + '/' + clientId, 'update', { scans: [...scans, rec], log: coll === 'leads' ? [...log, line].slice(-300) : [line, ...log].slice(0, 300), updatedAt: now.toISOString() })
+  await writeDoc('waMsgs/' + msgDocId, 'update', { ...(coll === 'leads' ? { leadId: clientId } : { clientId }), doc: { state: 'saved', ...(coll === 'leads' ? { leadId: clientId } : { clientId }), name, url, where, ...(driveErr ? { driveErr } : {}), at: now.toISOString() } })
+  if (driveErr) console.error('wa doc drive:', coll, clientId, driveErr)
+  /* הבוט: איזה מסמך זה (הצעה של Claude) ולאיזה פריט ברשימת המסמכים — לאישור בכרטיס (רק ללקוח — לליד אין רשימה) */
+  const ai = coll === 'clients' ? await suggestDocType(clientId, rec.id, msgDocId, f.bytes, mime, name, now).catch((e) => { console.error('wa doc type:', (e as Error).message); return null }) : null
+  return { ok: true, name, url, where, ...(driveErr ? { driveErr } : {}), ai }
 }
 
 async function pendingDocs(phone: string, now: Date): Promise<{ doc_id: string; data: Doc }[]> {
@@ -132,6 +148,11 @@ export async function staffMessage(staff: { key: string; label: string }, phone:
   return { action: 'asked' }
 }
 
+/** מסמך מליד (עוד לא לקוח) — לתיקייה של הליד בדרייב ולכרטיס הליד */
+export async function leadDocIn(leadId: string, msgDocId: string, m: WaDocMsg, now: Date, fetchImpl: typeof fetch = fetch) {
+  if (!isDoc(m)) return null
+  return saveDocToClient(leadId, msgDocId, m, 'הליד', now, fetchImpl, 'leads')
+}
 /** מסמך מלקוח (הטלפון שלו בכרטיס) — ישר לתיקייה שלו */
 export async function clientDocIn(clientId: string, msgDocId: string, m: WaDocMsg, now: Date, fetchImpl: typeof fetch = fetch) {
   const c = await clientDoc(clientId); if (!c || !isDoc(m)) return null
