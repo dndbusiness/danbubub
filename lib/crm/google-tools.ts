@@ -17,19 +17,31 @@ export class ToolError extends Error {
  *   api_disabled — השירות (Gmail / Drive / Calendar) לא מופעל בפרויקט ב-Google Cloud. מפעילים שם, בלי לחבר מחדש.
  *   not_granted  — החשבון חובר בלי ההרשאה הזו (למשל בלי לסמן Gmail). מחברים מחדש עם הסימון.
  */
-export function googleErrCode(status: number, text: string): 'api_disabled' | 'not_granted' | 'tool_error' {
+export function googleErrCode(status: number, text: string): 'api_disabled' | 'not_granted' | 'rate_limited' | 'tool_error' {
   if (status === 403 && /SERVICE_DISABLED|accessNotConfigured|has not been used in project|is disabled/i.test(text)) return 'api_disabled'
+  /* דן 1/12: "Gmail לא זמין (tool_error)" — 429 / "rateLimitExceeded" / "Too many concurrent requests" = עומס זמני, לא הרשאה */
+  if (status === 429 || (status === 403 && /rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT|Too many concurrent/i.test(text))) return 'rate_limited'
   return status === 401 || status === 403 ? 'not_granted' : 'tool_error'
 }
+/** כמה במקביל — Gmail מגביל בקשות מקבילות למשתמש */
+export async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length); let i = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]!) } }))
+  return out
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SVC = (u: string) => /gmail\./.test(u) ? 'Gmail' : /calendar/.test(u) ? 'Calendar' : /drive|docs\.google/.test(u) ? 'Drive' : /sheets/.test(u) ? 'Sheets' : 'Google'
 
-async function g(token: string, url: string | URL, init: RequestInit = {}, fetchImpl: F = fetch): Promise<Record<string, unknown>> {
-  const res = await fetchImpl(url, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } })
-  if (!res.ok) {
-    const text = (await res.text()).slice(0, 300)
-    throw new ToolError(googleErrCode(res.status, text), `${SVC(String(url))} ${res.status}: ${text}`)
+/** retryDelays — עומס (429) או תקלה זמנית (5xx) בקריאה: עוד ניסיון אחרי ההמתנה. רק לקריאות (GET) — שליחה לא חוזרת פעמיים */
+async function g(token: string, url: string | URL, init: RequestInit = {}, fetchImpl: F = fetch, retryDelays: number[] = [400, 1500]): Promise<Record<string, unknown>> {
+  const canRetry = !init.method || init.method === 'GET'
+  for (let a = 0; ; a++) {
+    const res = await fetchImpl(url, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) } })
+    if (res.ok) return res.status === 204 ? {} : (res.json() as Promise<Record<string, unknown>>)
+    const text = (await res.text()).slice(0, 300), code = googleErrCode(res.status, text)
+    if (canRetry && a < retryDelays.length && (code === 'rate_limited' || res.status >= 500)) { await sleep(retryDelays[a]!); continue }
+    throw new ToolError(code, `${SVC(String(url))} ${res.status}: ${text}`)
   }
-  return res.status === 204 ? {} : (res.json() as Promise<Record<string, unknown>>)
 }
 
 const GM = 'https://gmail.googleapis.com/gmail/v1/users/me'
@@ -108,13 +120,18 @@ export async function gmailTool(tool: string, input: ToolInput, token: string, a
       if (input.query) u.searchParams.set('q', String(input.query))
       u.searchParams.set('maxResults', String(Math.min(50, Number(input.pageSize) || 20)))
       const list = await g(token, u, {}, fetchImpl) as { threads?: { id: string }[] }
-      const threads = await Promise.all((list.threads ?? []).map(async (t) => {
+      /* עד 6 במקביל (Gmail חוסם 50 בבת אחת: "Too many concurrent requests"); שרשור אחד שנכשל — מדלגים, לא מפילים את הכל */
+      let failed = 0, lastErr: ToolError | null = null
+      const threads = (await pool(list.threads ?? [], 6, async (t) => {
         const m = new URL(`${GM}/threads/${t.id}`); m.searchParams.set('format', 'metadata')
         for (const h of ['From', 'To', 'Cc', 'Subject', 'Date']) m.searchParams.append('metadataHeaders', h)
-        const th = await g(token, m, {}, fetchImpl) as { id: string; messages?: GMsg[] }
-        return { id: th.id, viewUrl: viewUrl(th.id, account), messages: (th.messages ?? []).slice(0, 5).map((x) => msgView(x, account)) }
-      }))
-      return { threads }
+        try {
+          const th = await g(token, m, {}, fetchImpl) as { id: string; messages?: GMsg[] }
+          return { id: th.id, viewUrl: viewUrl(th.id, account), messages: (th.messages ?? []).slice(0, 5).map((x) => msgView(x, account)) }
+        } catch (e) { failed++; lastErr = e as ToolError; return null }
+      })).filter((x): x is NonNullable<typeof x> => !!x)
+      if (!threads.length && lastErr) throw lastErr /* הכל נכשל — הסיבה האמיתית */
+      return { threads, ...(failed ? { skipped: failed } : {}) }
     }
     case 'get_thread': {
       const th = await g(token, `${GM}/threads/${encodeURIComponent(String(input.threadId))}?format=full`, {}, fetchImpl) as { id: string; messages?: GMsg[] }
