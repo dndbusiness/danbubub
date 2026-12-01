@@ -8092,8 +8092,9 @@ function waBubble(m) {
 }
 /* דן 30/11: מסמך מוואטסאפ → כרטיס הלקוח + דרייב. איפה הוא נשמר (או שממתין לשיוך) */
 function waDocNote(m) { const d = m && m.doc; if (!d) return '';
-  const c = d.clientId && S.clients.get(d.clientId);
-  return (d.state === 'saved' ? '<div class="hint">📎 נשמר בכרטיס של ' + (c ? '<button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button>' : 'הלקוח') + (d.where === 'drive' ? ' ובדרייב' : '') + (d.url && /^(https:\/\/|\/api\/files\/)/.test(d.url) ? ' · <a class="xlink" href="' + esc(d.url) + '" target="_blank" rel="noopener">הקובץ</a>' : '') + '</div>'
+  const c = d.clientId && S.clients.get(d.clientId), l = !c && d.leadId && S.leads.get(d.leadId);
+  return (d.state === 'saved' ? '<div class="hint">📎 נשמר בכרטיס של ' + (c ? '<button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button>' : l ? 'הליד <button class="xlink" data-leadopen="' + esc(l.id) + '">' + esc(l.name || '') + '</button>' : 'הלקוח') + (d.where === 'drive' ? ' ובדרייב' : '') + (d.url && /^(https:\/\/|\/api\/files\/)/.test(d.url) ? ' · <a class="xlink" href="' + esc(d.url) + '" target="_blank" rel="noopener">הקובץ</a>' : '') + '</div>' +
+      (d.where !== 'drive' && d.driveErr ? '<div class="hint" style="color:var(--open)">לא נשמר בדרייב: ' + esc(d.driveErr) + '</div>' : '')
     : d.state === 'pending' ? '<div class="hint" style="color:var(--expected)">ממתין לשיוך ללקוח — נשאלה שאלה בוואטסאפ</div>'
     : d.state === 'error' ? '<div class="hint" style="color:var(--open)">לא נשמר בכרטיס: ' + esc(d.error || '') + '</div>' : '') + waAiNote(d.ai); }
 /* הבוט: מה Claude חושב שזה — הצעה בלבד, מאשרים בכרטיס הלקוח */

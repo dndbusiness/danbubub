@@ -46,6 +46,7 @@ const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.pu
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
 const C1 = 'e2ewd-c1', C2 = 'e2ewd-c2', C3 = 'e2ewd-c3', PC1 = '0543334466', STAFF = '05099' + String(Date.now()).slice(-5), WSTAFF = '972' + STAFF.slice(1) /* מספר חדש בכל ריצה — מצב השיוך (waPending) רק בשרת */, OWNER = '0509990002'
 let saved = null
+const leadsToClean = [], phonesToClean = []
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', ownerEmail: S.settings.ownerEmail || '', waOwnerOff: !!S.settings.waOwnerOff, waQuick: S.settings.waQuick || [] }))
@@ -65,6 +66,14 @@ try {
   const f = await page.evaluate(async (u) => { const r = await fetch(u); return { st: r.status, len: (await r.arrayBuffer()).byteLength } }, sc.url)
   assert(f.st === 200 && f.len > 10, 'הקובץ נפתח מהכרטיס (' + sc.url + ')')
   assert(await page.evaluate((c) => (S.clients.get(c).log || []).some((l) => /מסמך מוואטסאפ \(הלקוח\)/.test(l.text)), C1), 'נרשם ביומן הלקוח')
+
+  step('ליד (מספר חדש) שולח מסמך → נשמר בכרטיס הליד (דן 1/12)')
+  const LD = '05433' + String(Date.now()).slice(-5)
+  const rl = await hook(msg('WD-L1', '972' + LD.slice(1), 'ליד מסמכים', img('id.jpg', 'ת״ז')))
+  assert(rl.createdLead && rl.leadId && rl.doc && rl.doc.ok, 'נשמר אצל הליד: ' + JSON.stringify(rl.doc))
+  assert(rl.doc.where === 'drive' || (rl.doc.where === 'system' && rl.doc.driveErr), 'דרייב, או במערכת עם הסיבה: ' + (rl.doc.driveErr || 'דרייב'))
+  await page.waitForFunction((id) => { const l = S.leads.get(id); return l && (l.scans || []).some((x) => x.key === 'וואטסאפ') && (l.log || []).some((x) => /מסמך מוואטסאפ \(הליד\)/.test(x.text)) }, rl.leadId, { timeout: 15000 }); assert(true, 'בכרטיס הליד: סריקה + יומן')
+  leadsToClean.push(rl.leadId); phonesToClean.push(LD)
 
   step('איש צוות שולח בלי כיתוב → שאלה אחת לכמה תמונות')
   const a1 = await hook(msg('WD-S1', WSTAFF, 'צוות', img('a.jpg')))
@@ -153,6 +162,6 @@ try {
     for (const m of live(S.waMsgs).filter((m) => phones.includes(m.phone))) await write('waMsgs/' + m.id, { deletedAt: stamp() }, 'update').catch(() => {})
     for (const ph of phones) await write('waChats/' + ph, { deletedAt: stamp() }, 'update').catch(() => {})
     if (saved) await write('settings/main', saved, 'update').catch(() => {})
-  }, [['clients/' + C1, 'clients/' + C2, 'clients/' + C3], saved, [PC1, STAFF, OWNER]]).catch((e) => console.error('ניקוי:', e.message))
+  }, [['clients/' + C1, 'clients/' + C2, 'clients/' + C3, ...leadsToClean.map((l) => 'leads/' + l)], saved, [PC1, STAFF, OWNER, ...phonesToClean]]).catch((e) => console.error('ניקוי:', e.message))
   await b.close(); mock.close()
 }

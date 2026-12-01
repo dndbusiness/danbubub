@@ -14,7 +14,7 @@ import { flushOutbox } from '@/lib/jobs/outbox'
 import { fromWa, parseWebhook, waConfig, windowOpen, type WaIn } from '@/lib/rules/wa-cloud'
 import { parseGreen, type GreenMsg } from '@/lib/rules/wa-green'
 import { greenApiConfig } from '@/lib/outbox/green-api'
-import { clientDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
+import { clientDocIn, leadDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
 import { isDoc } from '@/lib/rules/wa-docs'
 import { ackClient, leadBot } from '@/lib/crm/wa-bot'
 
@@ -116,6 +116,8 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
         else {
           const cid = r.client || (r.lead ? String((await docById('leads', r.lead))?.clientId || '') || null : null)
           if (isDoc(m) && cid) { doc = await clientDocIn(cid, r.id, m, now); if ((doc as { ok?: boolean } | null)?.ok) await ackClient(cid, phone, now, send) }
+          /* ליד (עוד לא לקוח) ששולח מסמך — לתיקייה של הליד בדרייב (דן 1/12) */
+          else if (isDoc(m) && r.lead) doc = await leadDocIn(r.lead, r.id, m, now)
           /* ליד חדש מחוץ לשעות הפעילות — הבוט שואל כמה שאלות (lib/crm/wa-bot.ts) */
           if (r.lead && !cid) bot = await leadBot(r.lead, phone, r.id, m.text || '', r.createdLead, now, send)
         }
