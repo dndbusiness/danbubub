@@ -21,7 +21,9 @@ export async function POST(req: Request) {
   if (!s) {
     /* הסיסמה נכונה אבל המשתמש לא שייך למערכת הזו (אביב בראשית אחרי המעבר / עובד אחר במערכת השקעות) */
     const any = verifyLogin(settings, String(body.username ?? ''), String(body.password ?? ''), Date.now(), null)
-    return NextResponse.json({ code: 'unauthenticated', message: any ? EDITION_DENIED() : 'שם משתמש או סיסמה שגויים' }, { status: any ? 403 : 401 })
+    /* מערכת חדשה (השקעות) שעוד לא נטען אליה קובץ — אין משתמשים בכלל. לא מגלה מי קיים, רק שהמערכת ריקה */
+    const empty = !!body.username && !(settings.users ?? []).length
+    return NextResponse.json({ code: 'unauthenticated', message: any ? EDITION_DENIED() : empty ? 'במערכת הזו עוד אין משתמשים — דן צריך להיכנס ולטעון את קובץ ההשקעות (docs/INVEST.md, שלב 6), או להוסיף משתמש בהגדרות' : 'שם משתמש או סיסמה שגויים' }, { status: any ? 403 : 401 })
   }
   /* עובד בלי חבר צוות — נוצר עכשיו, כדי שיופיע בשמו (S.me) ולא כדן. כשל כאן לא חוסם כניסה. */
   await ensureMember(s).catch(() => {})
