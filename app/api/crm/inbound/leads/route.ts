@@ -1,36 +1,53 @@
 import { NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
-import { writeDoc } from '@/lib/crm/store'
-import { crmSettings } from '@/lib/crm/auth'
-import { keyOk, leadFromPayload, phoneVariants } from '@/lib/crm/inbound'
+import { throttle } from '@/lib/crm/auth'
+import { connByKey, ingestLead } from '@/lib/crm/lead-api'
 
 export const dynamic = 'force-dynamic'
 
 /**
- * לידים ממערכות חיצוניות (פייסבוק דרך Zapier/Make, דפי נחיתה, משווקים): POST עם JSON או טופס.
- * מפתח: כותרת x-api-key או ?key= — LEADS_API_KEY. אותו טלפון שכבר נכנס ב-10 הדקות האחרונות = אותו ליד.
+ * לידים ממערכות חיצוניות (ספקי לידים, דפי נחיתה, פייסבוק דרך Zapier / Make). התיעוד למשווקים: docs/LEADS_API.md.
+ * מפתח: כותרת x-api-key, או Authorization: Bearer <מפתח>, או ?key=. מפתח לכל ספק — הגדרות ← "חיבור לידים (API)";
+ * המפתח הישן LEADS_API_KEY (סביבה) ממשיך לעבוד.
+ *   POST  ליד אחד (JSON / טופס), או { leads: [...] } עד 100 בבת אחת.  ?dry_run=1 — בודק ומחזיר איך יישמר, בלי לשמור.
+ *   GET   בדיקת חיבור: מחזיר את שם החיבור והשדות — בלי לשמור כלום.
+ * אותו טלפון שכבר נכנס ב-10 הדקות האחרונות = אותו ליד (duplicate: true). כפילות מאוחרת יותר — מסומנת בדף כ"כפול".
  */
+const FIELDS = { name: 'שם מלא (חובה: שם או טלפון)', phone: 'טלפון נייד (05XXXXXXXX / 972…)', email: 'מייל', campaign: 'קמפיין', ad: 'מודעה', city: 'עיר', type: 'סוג: נכסים / רכב / עסקים', notes: 'הערות', '*': 'כל שדה אחר נשמר כתשובה בכרטיס הליד' }
+const ipOf = (req: Request) => (req.headers.get('x-forwarded-for') ?? '').split(',')[0]?.trim() || 'local'
+const keyOf = (req: Request, url: URL) => req.headers.get('x-api-key') ?? req.headers.get('authorization') ?? url.searchParams.get('key')
+
+async function auth(req: Request, url: URL) {
+  const ip = ipOf(req), wait = throttle('leadapi:' + ip)
+  if (wait) return { res: NextResponse.json({ ok: false, code: 'rate_limited', message: `יותר מדי ניסיונות עם מפתח שגוי — נסו בעוד ${wait} שניות` }, { status: 429 }) }
+  const conn = await connByKey(keyOf(req, url))
+  throttle('leadapi:' + ip, conn !== undefined)
+  if (conn === undefined) return { res: NextResponse.json({ ok: false, code: 'unauthenticated', message: 'מפתח חסר או שגוי (x-api-key)' }, { status: 401 }) }
+  return { conn }
+}
+
+export async function GET(req: Request) {
+  const url = new URL(req.url), a = await auth(req, url); if ('res' in a) return a.res
+  return NextResponse.json({ ok: true, connection: a.conn ? a.conn.name : 'מפתח כללי', division: a.conn?.division ?? null, fields: FIELDS })
+}
+
 export async function POST(req: Request) {
-  const url = new URL(req.url)
-  if (!process.env.LEADS_API_KEY) return NextResponse.json({ code: 'failed_precondition', message: 'LEADS_API_KEY לא מוגדר' }, { status: 503 })
-  if (!keyOk(req.headers.get('x-api-key') ?? url.searchParams.get('key'), process.env.LEADS_API_KEY)) return NextResponse.json({ code: 'unauthenticated', message: 'מפתח שגוי' }, { status: 401 })
+  const url = new URL(req.url), a = await auth(req, url); if ('res' in a) return a.res
   let body: Record<string, unknown> = {}
   try {
     const ct = req.headers.get('content-type') ?? ''
     body = ct.includes('json') ? await req.json() : Object.fromEntries((await req.formData()).entries()) as Record<string, unknown>
-  } catch { return NextResponse.json({ code: 'invalid_argument', message: 'גוף הבקשה לא נקרא' }, { status: 400 }) }
-  for (const [k, v] of url.searchParams) if (k !== 'key' && body[k] == null) body[k] = v
-  const s = await crmSettings() as Record<string, unknown>
-  const r = leadFromPayload(body, new Date(), { defaultResp: (s.defaultResp as Record<string, string | null>) ?? undefined })
-  if ('error' in r) return NextResponse.json({ code: 'invalid_argument', message: r.error }, { status: 400 })
-  const phone = String(r.doc.phone || '')
-  if (phone) {
-    const [dup] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and deleted_at is null
-      and regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${phoneVariants(phone)}::text[]) and updated_at > now() - interval '10 minutes' limit 1`
-    if (dup) return NextResponse.json({ ok: true, id: dup.doc_id, duplicate: true })
+  } catch { return NextResponse.json({ ok: false, code: 'invalid_argument', message: 'גוף הבקשה לא נקרא (JSON או טופס)' }, { status: 400 }) }
+  const dry = /^(1|true|yes)$/i.test(url.searchParams.get('dry_run') ?? String((body as Record<string, unknown>)?.dry_run ?? ''))
+  const extra = Object.fromEntries([...url.searchParams].filter(([k]) => !['key', 'dry_run'].includes(k)))
+  const now = new Date()
+  const many = Array.isArray(body) ? body : Array.isArray(body.leads) ? body.leads as unknown[] : null
+  if (many) {
+    if (many.length > 100) return NextResponse.json({ ok: false, code: 'invalid_argument', message: 'עד 100 לידים בבקשה' }, { status: 400 })
+    const results = []
+    for (const one of many) results.push(one && typeof one === 'object' ? await ingestLead({ ...extra, ...(one as Record<string, unknown>) }, a.conn, now, dry) : { ok: false, status: 400, code: 'invalid_argument', message: 'ליד לא תקין' })
+    return NextResponse.json({ ok: results.every((r) => r.ok), results: results.map((r) => r.ok ? r : { ok: false, code: r.code, message: r.message }) })
   }
-  const [ex] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and doc_id = ${r.id}`
-  if (ex) return NextResponse.json({ ok: true, id: r.id, duplicate: true })
-  await writeDoc('leads/' + r.id, 'set', r.doc)
-  return NextResponse.json({ ok: true, id: r.id })
+  const r = await ingestLead({ ...extra, ...body }, a.conn, now, dry)
+  if (!r.ok) return NextResponse.json({ ok: false, code: r.code, message: r.message }, { status: r.status })
+  return NextResponse.json(r, { status: r.duplicate || r.dryRun ? 200 : 201 })
 }
