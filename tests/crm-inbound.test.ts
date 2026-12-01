@@ -38,3 +38,25 @@ describe('וויאסנטר — שיחה לליד', () => {
     expect('phones' in r && r.phones[0]).toBe('0521111111')
   })
 })
+
+describe('חיבור לידים לכל ספק (דן 1/12)', () => {
+  const now = new Date('2026-12-01T10:00:00Z'), conn = { id: 'la-1', name: 'אבינועם', division: 'finance' as const, campaign: 'רכב דצמבר', resp: 'hadas', ctype: 'רכב' }
+  it('המקור והחברה של החיבור גוברים על מה שנשלח; קמפיין וסוג — ברירת מחדל', async () => {
+    const { leadFromPayload } = await import('@/lib/crm/inbound')
+    const r = leadFromPayload({ name: 'דנה', phone: '052-1234567', source: 'מקור מזויף', division: 'השקעות' }, now, { conn }) as { doc: Record<string, unknown> }
+    expect(r.doc).toMatchObject({ platform: 'אבינועם', marketer: 'אבינועם', division: 'finance', campaign: 'רכב דצמבר', ctype: 'רכב', resp: 'hadas', apiConn: 'la-1', phone: '0521234567' })
+    const r2 = leadFromPayload({ name: 'דנה', phone: '0521234567', campaign: 'אחר', type: 'נכסים' }, now, { conn }) as { doc: Record<string, unknown> }
+    expect(r2.doc).toMatchObject({ campaign: 'אחר', ctype: 'נכסים' })
+  })
+  it('טופס פייסבוק (field_data) נפתח לשדות; טלפון לא תקין נדחה', async () => {
+    const { leadFromPayload, flattenFb } = await import('@/lib/crm/inbound')
+    expect(flattenFb({ field_data: [{ name: 'full_name', values: ['יוסי'] }, { name: 'phone_number', values: ['+972501112233'] }, { name: 'סכום', values: ['300K'] }] })).toEqual({ full_name: 'יוסי', phone_number: '+972501112233', 'סכום': '300K' })
+    const r = leadFromPayload({ field_data: [{ name: 'full_name', values: ['יוסי'] }, { name: 'phone_number', values: ['+972501112233'] }] }, now) as { doc: Record<string, unknown> }
+    expect(r.doc).toMatchObject({ name: 'יוסי', phone: '0501112233' })
+    expect(leadFromPayload({ name: 'x', phone: '123' }, now)).toEqual({ error: 'טלפון לא תקין: 123' })
+  })
+  it('גיבוב המפתח — קבוע, ולא המפתח עצמו', async () => {
+    const { apiKeyHash } = await import('@/lib/crm/inbound')
+    expect(apiKeyHash('hl_abc')).toBe(apiKeyHash(' hl_abc ')); expect(apiKeyHash('hl_abc')).not.toContain('hl_abc'); expect(apiKeyHash('hl_abc')).toHaveLength(64)
+  })
+})

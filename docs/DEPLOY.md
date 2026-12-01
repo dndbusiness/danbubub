@@ -111,7 +111,7 @@ psql "$PGURL" -f db/tests/000_guarantees.sql   # 26 ההבטחות המבניו�
 | `CRON_SECRET` | — | רק אם משתמשים ב-Vercel Cron (Vercel מגדיר אותו לבד) |
 | `CHROMIUM_PACK_URL` | — | הפקת PDF ב-Vercel נכשלת (ראו §3) |
 | `APP_PASSWORD` | — | **האתר פתוח לכל מי שיש לו הכתובת** (ראו §7) |
-| `LEADS_API_KEY` | — | אין קליטת לידים ממערכות חיצוניות. `POST <APP_BASE_URL>/api/crm/inbound/leads` עם כותרת `x-api-key` (או `?key=`) — JSON או טופס: name, phone, email, campaign, source, ad, city, division, type, notes; כל שדה אחר נשמר כתשובה. `openssl rand -hex 24` |
+| `LEADS_API_KEY` | — | (לא חובה — מפתח לכל ספק: הגדרות ← "חיבור לידים (API)", docs/LEADS_API.md) מפתח כללי ישן. `POST <APP_BASE_URL>/api/crm/inbound/leads` עם כותרת `x-api-key` (או `?key=`) — JSON או טופס: name, phone, email, campaign, source, ad, city, division, type, notes; כל שדה אחר נשמר כתשובה. `openssl rand -hex 24` |
 | `VOICENTER_SECRET` | — | שיחות מוויאסנטר לא נרשמות. בוויאסנטר ← CDR / Webhook: `<APP_BASE_URL>/api/crm/inbound/voicenter?key=<הערך>`. מתחת לדקה = הרמה, מעל = אפקטיבית. נציג → משתמש: `settings.voicenterReps` |
 | `SIGN_SECRET` | — | חתימה דיגיטלית: מפתח לעמוד ההדפסה הפנימי של ההסכם. ריק = נגזר מ-`APP_PASSWORD`. `openssl rand -hex 32` |
 

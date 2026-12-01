@@ -8960,6 +8960,42 @@ document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.da
   if (t.dataset.wbopt) return waBotPatch((B) => { B[t.dataset.wbopt] = t.checked; });
   if (t.dataset.wbh) { const [i, j] = t.dataset.wbh.split(':').map(Number); return waBotPatch((B) => { const r = [...(B.hours.days[i] || B.hours.days[String(i)] || ['', ''])]; r[j] = t.value || ''; B.hours.days[i] = r[0] || r[1] ? r : null; }); }
 });
+/* הגדרות ← "חיבור לידים (API)" (דן 1/12: "API להתממשקות לידים למערכת"). מפתח לכל ספק; השרת: lib/crm/lead-api.ts, תיעוד: docs/LEADS_API.md */
+function leadApiLoad() { S.leadApi = null; fetch('/api/crm/lead-api', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.leadApi = j; render(); }).catch(() => { S.leadApi = { ok: false, error: 'השרת לא ענה' }; render(); }); }
+const leadApiUrl = () => location.origin + '/api/crm/inbound/leads';
+const leadApiCurl = (key, conn) => 'curl -X POST "' + leadApiUrl() + '" \\\n  -H "x-api-key: ' + key + '" -H "content-type: application/json" \\\n  -d \'{"name":"ישראל ישראלי","phone":"0501234567","email":"a@b.co.il","campaign":"' + ((conn && conn.campaign) || 'שם הקמפיין') + '","notes":"הערה"}\'';
+function leadApiDoc(key, conn) { /* ההודעה למשווק — העתקה ושליחה */
+  return 'חיבור לידים להר-אל' + (conn ? ' — ' + conn.name : '') + '\n\nכתובת: ' + leadApiUrl() + '\nשיטה: POST, גוף JSON (או טופס)\nמפתח (בכותרת x-api-key): ' + key +
+    '\n\nשדות:\nname — שם מלא\nphone — טלפון נייד (חובה: שם או טלפון)\nemail — מייל\ncampaign — קמפיין\nad — מודעה\ncity — עיר\nnotes — הערות\nכל שדה אחר נשמר כתשובה בכרטיס הליד.\n\n' +
+    'תשובה: 201 {"ok":true,"id":"…"} = ליד חדש · 200 {"duplicate":true} = אותו טלפון ב-10 הדקות האחרונות · 400 = חסר שם / טלפון לא תקין · 401 = מפתח שגוי.\n' +
+    'בדיקה בלי לשמור: להוסיף ?dry_run=1 לכתובת. בדיקת חיבור: GET לאותה כתובת עם המפתח.\nכמה לידים יחד: {"leads":[{…},{…}]} עד 100.\n\nדוגמה:\n' + leadApiCurl(key, conn);
+}
+/* מה שהוקלד בטופס נשמר — רענון ברקע לא מוחק */
+['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => { const id = e.target && e.target.id; if (/^la(Name|Div|Camp|Resp|Type)$/.test(id || '')) (S.laForm = S.laForm || {})[id] = e.target.value; }, true));
+function leadApiCard() {
+  if (!S.isDan || !window.__harelServer) return ''; if (S.leadApi === undefined) setTimeout(leadApiLoad, 0);
+  const A = S.leadApi, N = S.leadApiNew, conns = (A && A.conns) || [], divs = DIVS.filter((d) => (S.allowedDivs || DIVS).includes(d)), F = S.laForm || {}, sel = (v, k) => (F[k] != null ? F[k] === v : false) ? ' selected' : '';
+  return '<section class="card" id="leadApiCard"><header><h2>חיבור לידים (API)</h2></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">לידים ישירות למערכת — מספק לידים, דף נחיתה, או פייסבוק דרך Zapier / Make. מפתח נפרד לכל ספק: הליד נכנס עם המקור, החברה והקמפיין של החיבור, ואפשר לבטל מפתח בכל רגע. אותו טלפון שכבר במערכת — מסומן "כפול" כרגיל.</p>' +
+    '<div class="row" style="align-items:center;gap:6px;margin:0 0 8px"><b>הכתובת:</b><code dir="ltr" style="font-size:13px;word-break:break-all">' + esc(leadApiUrl()) + '</code><button class="btn small ghost" data-lacopy="url">העתק</button></div>' +
+    (N ? '<div class="notice warn" style="display:block;margin:0 0 10px"><b>המפתח של "' + esc(N.conn.name) + '" — מוצג עכשיו בלבד. העתק ושלח לספק.</b>' +
+      '<div class="row" style="gap:6px;margin-top:6px;align-items:center"><code dir="ltr" id="laKey" style="font-size:13px;word-break:break-all">' + esc(N.key) + '</code></div>' +
+      '<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn small primary" data-lacopy="key">העתק מפתח</button><button class="btn small" data-lacopy="doc">📋 העתק הוראות לספק</button><button class="btn small ghost" data-lacopy="curl">העתק דוגמת curl</button><button class="btn small ghost" data-act="laDone">שמרתי — סגור</button></div></div>' : '') +
+    (!A ? '<p class="hint">טוען…</p>' : !A.ok ? '<p class="hint" style="color:var(--open)">' + esc(A.error || 'לא נטען') + '</p>' :
+      (conns.length ? '<div class="scroll"><table><thead><tr><th>ספק / מקור</th><th>חברה</th><th>קמפיין</th><th>אחראי</th><th>מפתח</th><th>לידים</th><th>אחרון</th><th></th></tr></thead><tbody>' +
+        conns.map((c) => '<tr><td><b>' + esc(c.name) + '</b></td><td>' + esc(c.division ? L.division[c.division] : 'לפי הליד') + '</td><td>' + esc(c.campaign || '—') + '</td><td>' + esc(c.resp ? (L.resp[c.resp] || c.resp) : 'ברירת מחדל') + '</td><td dir="ltr"><code>' + esc(c.prefix) + '…</code></td>' +
+          '<td class="num">' + (c.count || 0) + '</td><td>' + (c.lastAt ? dLabel(dayOf(c.lastAt)) + ' ' + hm(c.lastAt) + (c.lastLead && S.leads.has(c.lastLead) ? ' <button class="xlink" data-leadopen="' + esc(c.lastLead) + '">הליד</button>' : '') : '—') + '</td>' +
+          '<td><button class="btn small ghost" data-latest="' + esc(c.id) + '">בדיקה</button> <button class="btn small ghost" data-larevoke="' + esc(c.id) + '">בטל מפתח</button></td></tr>').join('') + '</tbody></table></div>'
+        : '<p class="empty" style="margin:4px 0">עוד אין חיבורים.' + (A.legacy ? ' (המפתח הכללי LEADS_API_KEY מהשרת פעיל.)' : '') + '</p>') +
+      (S.leadApiTest ? '<div class="notice info" style="display:block;margin:8px 0">' + S.leadApiTest + '</div>' : '') +
+      '<h3 class="sec">+ חיבור חדש</h3><div class="row" style="align-items:flex-end;gap:6px;flex-wrap:wrap">' +
+        '<label class="fl">שם הספק / המקור *<input class="f" id="laName" value="' + esc(F.laName || '') + '" placeholder="למשל: אבינועם / דף נחיתה רכב"></label>' +
+        '<label class="fl">חברה<select class="f" id="laDiv"><option value="">לפי הליד</option>' + divs.map((d) => '<option value="' + d + '"' + (F.laDiv != null ? sel(d, 'laDiv') : divs.length === 1 ? ' selected' : '') + '>' + esc(L.division[d]) + '</option>').join('') + '</select></label>' +
+        '<label class="fl">קמפיין (ברירת מחדל)<input class="f" id="laCamp" value="' + esc(F.laCamp || '') + '"></label>' +
+        '<label class="fl">אחראי<select class="f" id="laResp"><option value="">ברירת מחדל</option>' + respEntries('all').map(([k, t]) => '<option value="' + esc(k) + '"' + sel(k, 'laResp') + '>' + esc(t) + '</option>').join('') + '</select></label>' +
+        '<label class="fl">סוג<select class="f" id="laType"><option value="">—</option>' + LEAD_TYPES.map((t) => '<option' + sel(t, 'laType') + '>' + esc(t) + '</option>').join('') + '</select></label>' +
+        '<button class="btn small primary" data-act="laCreate">צור מפתח</button></div>') + '</section>';
+}
 /* הגדרות ← "ציר התיק — מי אחראי": בכל שלב, מי מקבל את המשימה כשהתיק מגיע אליו (דן, 18/10: "המשימות ירוצו בציר באופן אוטומטי למנהל האזור") */
 function procOwnersCard() {
   if (!S.isOwner) return ''; const O = S.settings.procOwners || {}, w = S.canWrite, resp = Object.entries(L.resp);
@@ -10896,7 +10932,7 @@ function vSettings() {
     '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span>' + (w ? '<button class="btn small" data-act="newLink">+ קישור</button>' : '') + '</header>' + linksBlock(false) + '</section>' +
     investSepCard() + '<div class="grid2">' + list('partnersRE', 'שותפי הר-אל השקעות', 'לחלוקת 33/33/33 ולרישום משיכות.') + list('partnersFin', 'שותפי הר-אל פתרונות', 'משיכות של דן; ניסים מקבל דרך מקדמות.') + '</div>' +
     '<div class="grid3">' + list('tags', 'תגיות לקוח', 'מופיעות כהצעה בכרטיס הלקוח.') + list('sources', 'מקורות הגעה', 'פייסבוק, המלצה, גוגל, שותף.') + list('platforms', 'פלטפורמות שיווק', 'נכנסות לבד מקובץ לידים שמועלה.') + '</div>' +
-    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + commRulesCard() + reCfgCard() +
+    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + leadApiCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + commRulesCard() + reCfgCard() +
     (!S.isDan ? '' : '<section class="card"><header><h2>סיסמה</h2>' + (s.lock && s.lock.hash ? '<span class="pill actual">מוגדרת</span>' : '<span class="pill open">לא מוגדרת</span>') + '</header><p class="hint" style="margin:-4px 0 10px">נועלת את המערכת במכשיר אחרי 30 דקות בלי פעילות, ופותחת את "פרייבט". נשמר רק גיבוב — אי אפשר לשחזר את הסיסמה, רק להחליף.</p>' +
       (w ? '<form class="row" id="pwForm" autocomplete="off">' + (s.lock && s.lock.hash ? '<input class="f" type="password" id="pwOld" placeholder="סיסמה נוכחית" aria-label="סיסמה נוכחית" autocomplete="current-password">' : '') + '<input class="f" type="password" id="pwNew" placeholder="סיסמה חדשה (8 תווים לפחות)" aria-label="סיסמה חדשה" autocomplete="new-password"><button class="btn" type="submit">שמור סיסמה</button></form>' : '') + '</section>') +
     vAutomations() +
@@ -15037,6 +15073,14 @@ document.addEventListener('click', async (e) => {
         Object.assign(x, { oblMortgage: sm('mortMon'), balMortgage: sm('mortBal'), oblLoans: sm('bankMon'), balLoans: sm('bankBal'), oblNonbank: sm('nbMon'), balNonbank: sm('nbBal'), balOverdraft: r2(sm('overdraft') + sm('cardsUsed')) });
         return save('ההתחייבויות עודכנו מכל הדוחות המאומתים'); }
     }
+    if (d.lacopy) { const N = S.leadApiNew; const t = d.lacopy === 'url' ? leadApiUrl() : !N ? '' : d.lacopy === 'key' ? N.key : d.lacopy === 'curl' ? leadApiCurl(N.key, N.conn) : leadApiDoc(N.key, N.conn); if (t) return copyText(t, 'הועתק'); return; }
+    if (d.larevoke) { if (!confirm('לבטל את המפתח? הספק יפסיק להעביר לידים עד שתיצור לו מפתח חדש.')) return;
+      await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'revoke', id: d.larevoke }) }).catch(() => {}); toast('המפתח בוטל'); return leadApiLoad(); }
+    if (d.latest) { const c = ((S.leadApi && S.leadApi.conns) || []).find((x) => x.id === d.latest);
+      const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'test', id: d.latest, lead: { name: 'ליד בדיקה', phone: '0501234567', notes: 'בדיקה', 'שאלה מהטופס': 'תשובה' } }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
+      const x = j.lead || {}; S.leadApiTest = j.ok ? '<b>בדיקה של "' + esc(c ? c.name : '') + '" — כך ייכנס ליד (לא נשמר):</b><br>שם: ' + esc(x.name) + ' · טלפון: ' + esc(x.phone) + ' · מקור: ' + esc(x.source) + ' · חברה: ' + esc(L.division[x.division] || x.division) +
+        ' · קמפיין: ' + esc(x.campaign || '—') + ' · אחראי: ' + esc(x.resp ? (L.resp[x.resp] || x.resp) : '—') + (x.ctype ? ' · סוג: ' + esc(x.ctype) : '') + (x.answers && Object.keys(x.answers).length ? '<br>תשובות: ' + Object.entries(x.answers).map(([k, v]) => esc(k) + ': ' + esc(v)).join(' · ') : '') : '<span style="color:var(--open)">' + esc(j.error || 'נכשל') + '</span>';
+      return render(); }
     if (d.waai || d.waaino) {
       const c = S.clients.get(S.view.clientId); if (!c || !S.canWrite) return; const sc = (c.scans || []).find((x) => x.id === (d.waai || d.waaino)); if (!sc || !sc.ai) return;
       const ok = !!d.waai, idx = sc.ai.item, it = (c.checklist || [])[idx], scans = c.scans.map((x) => x.id === sc.id ? { ...x, ai: { ...x.ai, [ok ? 'approved' : 'rejected']: stamp(), by2: S.me.id } } : x);
@@ -15304,6 +15348,10 @@ document.addEventListener('click', async (e) => {
           $('d_waqlabel').value = ''; return toast('הנוסח נשמר — יופיע לכל הלקוחות'); }
         case 'waCliOwn': { const ta = $('d_watxt'), to = document.querySelector('#layer [name=to]'), ph = normPhone(to ? to.value : ''); if (!ph) return;
           window.open('https://wa.me/972' + ph.replace(/^0/, '') + '?text=' + encodeURIComponent(ta ? ta.value : ''), '_blank', 'noopener'); return; }
+        case 'laCreate': { const name = ($('laName').value || '').trim(); if (!name) return toast('חסר שם הספק');
+          const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'create', name, division: $('laDiv').value, campaign: $('laCamp').value, resp: $('laResp').value, ctype: $('laType').value }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
+          if (!j.ok) return toast(j.error || 'לא נוצר'); S.leadApiNew = { conn: j.conn, key: j.key }; S.leadApiTest = null; S.laForm = {}; leadApiLoad(); return; }
+        case 'laDone': S.leadApiNew = null; return render();
         case 'ownerEmailSave': await write('settings/main', { ownerEmail: ($('ownerEmail').value || '').trim(), ...($('waOwnerOn') ? { waOwnerOff: !$('waOwnerOn').checked } : {}), ...($('ownerPhone') ? { ownerPhone: $('ownerPhone').value.trim() } : {}), ...($('loginEmail') ? { loginEmail: $('loginEmail').value.trim() } : {}), ...($('ownerExt') ? { ownerExt: $('ownerExt').value.trim() } : {}) }, 'update'); return toast('נשמר');
         case 'expPreset': return formExpense({ name: d.name, frequency: 'monthly', day: Number(d.day) || 15, category: d.cat, division: S.division === 'all' ? 'finance' : S.division, amount: '' });
         case 'leadDatesClear': S.f.leadFrom = ''; S.f.leadTo = ''; return render();

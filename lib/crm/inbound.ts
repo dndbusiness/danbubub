@@ -26,26 +26,43 @@ const pick = (o: Record<string, unknown>, ...keys: string[]): string => {
   return ''
 }
 const KNOWN = ['name', 'full_name', 'fullname', 'שם', 'שם מלא', 'phone', 'phone_number', 'mobile', 'tel', 'טלפון', 'email', 'מייל', 'campaign', 'campaign_name', 'קמפיין', 'source', 'platform', 'מקור',
-  'ad', 'ad_name', 'מודעה', 'city', 'עיר', 'division', 'company', 'type', 'ctype', 'סוג', 'notes', 'note', 'הערות', 'answers', 'key', 'cls', 'classification', 'סיווג', 'created_time', 'created_at']
+  'ad', 'ad_name', 'מודעה', 'city', 'עיר', 'division', 'company', 'type', 'ctype', 'סוג', 'notes', 'note', 'הערות', 'answers', 'key', 'cls', 'classification', 'סיווג', 'created_time', 'created_at', 'dry_run', 'api_key']
 
 export interface InboundLead { id: string; doc: Record<string, unknown> }
+/**
+ * חיבור (דן 1/12: "API להתממשקות לידים"): מפתח נפרד לכל ספק / מקור, עם ברירות מחדל.
+ * המקור והחברה של החיבור גוברים על מה שנשלח — ספק לא יכול להתחזות למקור אחר (חשוב לזיכויים מול המשווק).
+ */
+export interface LeadConn { id: string; name: string; division?: 'finance' | 'realestate' | null; campaign?: string | null; resp?: string | null; ctype?: string | null }
+export const apiKeyHash = (key: string) => createHash('sha256').update('harel-lead-api:' + String(key ?? '').trim()).digest('hex')
+/** טופס לידים של פייסבוק (field_data: [{name, values}]) → שדות שטוחים. Zapier / Make שולחים לפעמים כך */
+export function flattenFb(body: Record<string, unknown>): Record<string, unknown> {
+  const fd = body.field_data
+  if (!Array.isArray(fd)) return body
+  const out: Record<string, unknown> = { ...body }; delete out.field_data
+  for (const f of fd as { name?: unknown; values?: unknown }[]) if (f && f.name != null && out[String(f.name)] == null) out[String(f.name)] = Array.isArray(f.values) ? f.values.join(', ') : f.values
+  return out
+}
 /** גוף בקשה חופשי (JSON / טופס / Facebook / Zapier) → ליד במבנה של ה-CRM. שדות לא מוכרים נשמרים כתשובות. */
-export function leadFromPayload(body: Record<string, unknown>, now: Date, opts: { defaultResp?: Record<string, string | null> } = {}): InboundLead | { error: string } {
+export function leadFromPayload(body0: Record<string, unknown>, now: Date, opts: { defaultResp?: Record<string, string | null>; conn?: LeadConn | null } = {}): InboundLead | { error: string } {
+  const body = flattenFb(body0), conn = opts.conn ?? null
   const phone = normPhone(pick(body, 'phone', 'phone_number', 'mobile', 'tel', 'טלפון'))
   const name = pick(body, 'name', 'full_name', 'fullname', 'שם מלא', 'שם')
   if (!phone && !name) return { error: 'חסר שם או טלפון' }
-  const div = /real|נדל|השקעות/i.test(pick(body, 'division', 'company')) ? 'realestate' : 'finance'
-  const source = pick(body, 'source', 'platform', 'מקור') || 'API'
+  if (phone && !/^0\d{8,9}$/.test(phone)) return { error: 'טלפון לא תקין: ' + phone }
+  const div = conn?.division || (/real|נדל|השקעות/i.test(pick(body, 'division', 'company')) ? 'realestate' : 'finance')
+  const source = conn?.name || pick(body, 'source', 'platform', 'מקור') || 'API'
   const minute = now.toISOString().slice(0, 15) // חלון של 10 דקות — כפילויות משליחה חוזרת
   const id = 'api-' + createHash('sha1').update((phone || name) + '|' + source + '|' + minute).digest('hex').slice(0, 16)
   const answers: Record<string, string> = {}
   const extra = body.answers && typeof body.answers === 'object' ? body.answers as Record<string, unknown> : {}
   for (const [k, v] of [...Object.entries(body), ...Object.entries(extra)]) if (!KNOWN.includes(k.toLowerCase()) && v != null && typeof v !== 'object' && String(v).trim()) answers[k] = String(v).trim().slice(0, 500)
   const at = now.toISOString()
-  const resp = (opts.defaultResp ?? {})[div] ?? (div === 'finance' ? 'nissim' : null)
+  const resp = conn?.resp || ((opts.defaultResp ?? {})[div] ?? (div === 'finance' ? 'nissim' : null))
   return { id, doc: {
-    id, name: name || phone, phone, email: pick(body, 'email', 'מייל'), campaign: pick(body, 'campaign', 'campaign_name', 'קמפיין'), platform: source, channel: source, marketer: source,
-    ad: pick(body, 'ad', 'ad_name', 'מודעה'), city: pick(body, 'city', 'עיר'), division: div, ctype: pick(body, 'type', 'ctype', 'סוג') || null, cls: pick(body, 'cls', 'classification', 'סיווג') || null,
+    id, name: name || phone, phone, email: pick(body, 'email', 'מייל'), campaign: pick(body, 'campaign', 'campaign_name', 'קמפיין') || conn?.campaign || '', platform: source, channel: source, marketer: source,
+    ad: pick(body, 'ad', 'ad_name', 'מודעה'), city: pick(body, 'city', 'עיר'), division: div, ctype: pick(body, 'type', 'ctype', 'סוג') || conn?.ctype || null, cls: pick(body, 'cls', 'classification', 'סיווג') || null,
+    ...(conn ? { apiConn: conn.id } : {}),
     note: pick(body, 'notes', 'note', 'הערות'), answers, stage: 'new', source: 'api', resp, createdAt: at, updatedAt: at,
     log: [{ at, by: 'api', who: 'API', text: 'נכנס מ-' + source, auto: true }],
   } }
