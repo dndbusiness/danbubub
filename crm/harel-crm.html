@@ -11793,14 +11793,14 @@ function usersCard() {
       (can ? '<button class="btn small" data-edituser="' + esc(normUser(u.username)) + '">עריכה</button><button class="btn small ghost danger" data-rmuser="' + esc(u.username) + '">הסר</button>' : '') + '</div></div>'; };
   const r0 = ed ? userRole(ed) : grant.includes('center') ? 'center' : grant[0], d0 = ed ? userDivs(ed) : S.role === 'admin_re' ? ['realestate'] : ['finance'];
   const form = !w ? '' : '<form id="userForm" autocomplete="off" style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px"><h3 class="sec">' + (ed ? 'עריכת משתמש — ' + esc(ed.username) : 'משתמש חדש') + '</h3><div class="form">' +
-    '<label class="fl">שם משתמש (לועזית)<input class="f" id="uName" dir="ltr" autocapitalize="none" spellcheck="false" value="' + esc(ed ? ed.username : '') + '"' + (ed ? ' readonly' : '') + '></label>' +
-    '<label class="fl">שם תצוגה<input class="f" id="uLabel" value="' + esc(ed ? ed.label || '' : '') + '" placeholder="למשל: עדן"></label>' +
+    '<label class="fl">שם משתמש (לועזית)<input class="f" id="uName" dir="ltr" autocapitalize="none" spellcheck="false" value="' + esc(ed ? ed.username : (S.f.userPre && S.f.userPre.u) || '') + '"' + (ed ? ' readonly' : '') + '></label>' +
+    '<label class="fl">שם תצוגה<input class="f" id="uLabel" value="' + esc(ed ? ed.label || (S.f.userPre && S.f.userPre.l) || '' : (S.f.userPre && S.f.userPre.l) || '') + '" placeholder="למשל: עדן"></label>' +
     '<label class="fl">תפקיד<select class="f" id="uRole">' + grant.map((k) => '<option value="' + k + '"' + (k === r0 ? ' selected' : '') + '>' + esc(ROLES[k].label) + '</option>').join('') + '</select></label>' +
     '<div class="fl">חברות (למוקד)<div class="row" style="margin-top:4px">' + DIVS.map((dv) => '<label class="check" style="border:0;padding:0"><input type="checkbox" class="cb" name="uDiv" value="' + dv + '"' + (d0.includes(dv) ? ' checked' : '') + (S.role === 'admin_re' && dv !== 'realestate' ? ' disabled' : '') + '><span>' + L.division[dv] + '</span></label>').join('') + '</div></div>' +
     '<label class="check" style="border:0"><input type="checkbox" class="cb" id="uFree"' + (ed && ed.freelancer ? ' checked' : '') + '><span>פרילנסר (עמלות בלבד)</span></label>' +
     '<label class="check" style="border:0"><input type="checkbox" class="cb" id="uSales"' + ((ed ? (ed.sales != null ? ed.sales : userRole(ed) === 'center') : true) ? ' checked' : '') + '><span>מכירות / טלפנות</span></label>' +
-    '<label class="fl">מייל (להתראות ולקוד כניסה — ריק = ' + esc(S.settings.loginEmail || 'finance@harelinvest.co.il') + ')<input class="f" type="email" dir="ltr" id="uEmail" value="' + esc(ed && ed.email ? ed.email : '') + '"></label>' +
-    '<label class="fl">נייד (קוד כניסה ב-SMS / וואטסאפ)<input class="f" dir="ltr" inputmode="tel" id="uPhone" value="' + esc(ed && ed.phone ? ed.phone : '') + '" placeholder="050-0000000"></label>' +
+    '<label class="fl">מייל (להתראות ולקוד כניסה — ריק = ' + esc(S.settings.loginEmail || 'finance@harelinvest.co.il') + ')<input class="f" type="email" dir="ltr" id="uEmail" value="' + esc(ed && ed.email ? ed.email : (S.f.userPre && S.f.userPre.e) || '') + '"></label>' +
+    '<label class="fl">נייד (קוד כניסה ב-SMS / וואטסאפ)<input class="f" dir="ltr" inputmode="tel" id="uPhone" value="' + esc(ed && ed.phone ? ed.phone : (S.f.userPre && S.f.userPre.ph) || '') + '" placeholder="050-0000000"></label>' +
     '<label class="fl" style="max-width:180px">שלוחה במרכזייה (וויאסנטר)<input class="f" dir="ltr" id="uExt" list="dlVcExt" value="' + esc(ed && ed.ext ? ed.ext : '') + '" placeholder="למשל 101"></label>' +
     '<label class="fl" style="max-width:150px">תעריף לשעה (₪)<input class="f" type="number" min="0" step="1" id="uHourly" value="' + esc(ed && ed.hourly != null ? ed.hourly : '') + '"></label>' +
     '<label class="check" style="border:0"><input type="checkbox" class="cb" id="uConv"' + ((ed ? (ed.conv != null ? ed.conv : userRole(ed) === 'partner' || userRole(ed) === 'admin') : false) ? ' checked' : '') + '><span>רואה את טבלת יחס ההמרה</span></label>' +
@@ -16230,7 +16230,7 @@ document.addEventListener('submit', async (e) => {
     const resp = old && old.resp ? old.resp : role === 'partner' && !us.some((x) => x.resp === 'nissim' && x !== old) ? 'nissim' : name;
     const rec = { ...(old || {}), username: name, resp, role, label: label || (old && old.label) || L.resp[resp] || name, divs: role === 'center' ? divs : ROLES[role].divs, freelancer: !!($('uFree') && $('uFree').checked), conv: !!($('uConv') && $('uConv').checked), sales: !!($('uSales') && $('uSales').checked), hourly: $('uHourly') && $('uHourly').value !== '' ? r2($('uHourly').value) : null, email: $('uEmail') ? $('uEmail').value.trim() : (old && old.email) || '', phone: $('uPhone') ? $('uPhone').value.trim() : (old && old.phone) || '', ext: $('uExt') ? $('uExt').value.trim() : (old && old.ext) || '', setAt: stamp(), setBy: S.myKey || null };
     if (pw) { const salt = hex(crypto.getRandomValues(new Uint8Array(16))), iter = 210000; Object.assign(rec, { salt, iter, hash: await pwHash(pw, salt, iter) }); }
-    try { await write('settings/main', { users: [...us.filter((x) => normUser(x.username) !== name), rec] }, 'update'); S.f.userEdit = null;
+    try { await write('settings/main', { users: [...us.filter((x) => normUser(x.username) !== name), rec] }, 'update'); S.f.userEdit = null; S.f.userPre = null;
       toast(pw && pw === name ? 'נשמר — הסיסמה זהה לשם המשתמש, כדאי להחליף' : pw ? 'המשתמש נשמר' : old ? 'השינויים נשמרו' : 'המשתמש נוסף — ממתין לסיסמה'); render(); } catch (err) {}
     return;
   }
@@ -16284,7 +16284,7 @@ async function boot() {
   const h = String(location.hash || '').replace('#', '');
   if (['day', 'home', 'clients', 'leads', 'tasks', 'forms', 'money', 'books', 'private', 'marketing', 'lenders', 'service', 'reports', 'settings'].includes(h)) S.view.tab = h;
   /* קישור מהתוסף של וויאסנטר (Pop-Up): #lead:<id> — כרטיס הליד · #newlead:<טלפון> — ליד חדש עם הטלפון ממולא */
-  else if (/^(lead|newlead|call):/.test(h)) S._deep = h;
+  else if (/^(lead|newlead|call|newuser):/.test(h)) S._deep = h;
   render();
   const [db, user, mcp] = await Promise.all([claude.use('db'), claude.use('user'), claude.use('mcp')]);
   S.mcp = mcp; S.user = user;
@@ -16303,7 +16303,10 @@ async function boot() {
   /* כל מי ששותף בהרשאת עריכה טוען את כל הנתונים; מה שמוצג נקבע לפי מי שנכנס במסך הכניסה */
   const colls = ['owner', 'admin'].includes(S.level) ? COLL : COLL.filter((c) => !OWNER_READ.includes(c));
   let pending = colls.length + 1;
-  const arrived = () => { if (--pending === 0) { S.ready = true; if (S._deep) { const [k, v] = [S._deep.slice(0, S._deep.indexOf(':')), decodeURIComponent(S._deep.slice(S._deep.indexOf(':') + 1))]; S._deep = null; try { history.replaceState(null, '', '#leads'); } catch (e) {} setTimeout(() => { if (k === 'lead' && S.leads.has(v)) go('lead', v); else if (k === 'call') { const c = S.calls.get(v); if (c && c.leadId && S.leads.has(c.leadId)) go('lead', c.leadId); else if (c && c.clientId && S.clients.has(c.clientId)) go('client', c.clientId); else go('leads'); setTimeout(() => vcCallDrawer(v), 200); } else if (k === 'newlead') { go('leads'); formLead({ phone: v, name: '' }); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); } soon(); };
+  const arrived = () => { if (--pending === 0) { S.ready = true; if (S._deep) { const [k, v] = [S._deep.slice(0, S._deep.indexOf(':')), decodeURIComponent(S._deep.slice(S._deep.indexOf(':') + 1))]; S._deep = null; try { history.replaceState(null, '', '#leads'); } catch (e) {} setTimeout(() => { if (k === 'lead' && S.leads.has(v)) go('lead', v); else if (k === 'call') { const c = S.calls.get(v); if (c && c.leadId && S.leads.has(c.leadId)) go('lead', c.leadId); else if (c && c.clientId && S.clients.has(c.clientId)) go('client', c.clientId); else go('leads'); setTimeout(() => vcCallDrawer(v), 200); } else if (k === 'newlead') { go('leads'); formLead({ phone: v, name: '' }); }
+          /* #newuser:<שם משתמש>|<שם תצוגה>|<מייל>|<נייד> — טופס המשתמש ממולא (דן 2/12: "לסדר משתמש להדס"). קיים — עריכה עם מה שחסר */
+          else if (k === 'newuser' && S.canManageUsers) { const [u, l, e, ph] = v.split('|'), key = normUser(u || ''), ex = (S.settings.users || []).find((x) => normUser(x.username) === key);
+            S.f.userPre = { u: key, l: l || '', e: e || '', ph: ph || '' }; S.f.userEdit = ex ? key : null; go('settings'); setTimeout(() => { const f = document.getElementById('userForm'); if (f) f.scrollIntoView({ block: 'center' }); }, 300); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); } soon(); };
   const fail = (e) => { conn('err', e && e.code === 'revoked' ? 'הגישה בוטלה' : 'תקלה בחיבור'); if (e && e.code === 'revoked') S.canWrite = false; soon(); };
   for (const name of colls) {
     let first = true;
