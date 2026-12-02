@@ -11,6 +11,8 @@ export type JobName =
   | 'crm_mirror'
   /** שעון נוכחות כשהמערכת סגורה — לא בחלק ג' המקורי; סטייה שדן אישר (17/10/26). */
   | 'attendance_watch'
+  /** חימום לידים בוואטסאפ — לא בחלק ג' המקורי; דן ביקש במפורש (2/12/26). */
+  | 'wa_warm'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 

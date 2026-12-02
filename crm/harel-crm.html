@@ -8274,15 +8274,78 @@ function vLeads() {
   const fin = S.division !== 'realestate' && canSeeDiv('finance'), v0 = S.isCenter ? (['list', 'wa'].includes(S.f.leadView) ? S.f.leadView : 'board') : S.f.leadView || 'board', v = v0 === 'credit' && !fin ? 'list' : v0;
   const nc = fin ? live(S.leads).filter((l) => leadDiv(l) === 'finance' && creditable(l) && creditOf(l) === 'pending').length : 0;
   /* עיצוב v4 — מקטע כמו בקנבס: תור · לוח · זיכויים · סיכום יום (אותן ארבע תצוגות) */
-  const seg = '<div class="seg lseg" role="group" aria-label="תצוגה">' + [['list', 'תור'], ['board', 'לוח'], ...(fin ? [['credit', 'זיכויים' + (nc ? ' (' + nc + ')' : '')]] : []), ['day', 'סיכום יום'], ...(S.calls.size ? [['calls', 'שיחות']] : []), ...(window.__harelServer ? [['wa', '💬 וואטסאפ' + (waUnread() ? ' (' + waUnread() + ')' : '')]] : [])].map(([k, t]) => '<button data-leadview="' + k + '" aria-pressed="' + (v === k) + '">' + t + '</button>').join('') + '</div>';
+  const seg = '<div class="seg lseg" role="group" aria-label="תצוגה">' + [['list', 'תור'], ['board', 'לוח'], ...(fin ? [['credit', 'זיכויים' + (nc ? ' (' + nc + ')' : '')]] : []), ['day', 'סיכום יום'], ...(S.calls.size ? [['calls', 'שיחות']] : []), ...(window.__harelServer ? [['wa', '💬 וואטסאפ' + (waUnread() ? ' (' + waUnread() + ')' : '')], ['warm', '🔥 חימום' + (warmReplied().length ? ' (' + warmReplied().length + ')' : '')]] : [])].map(([k, t]) => '<button data-leadview="' + k + '" aria-pressed="' + (v === k) + '">' + t + '</button>').join('') + '</div>';
   const ph = (t) => '<div class="pghead lhead"><h1>' + t + '</h1><span class="grow"></span>' + (S.canTask && window.__harelServer ? '<button class="btn" data-act="cannon" title="חיוג רצוף לליד אחרי ליד דרך המרכזייה">🎯 תותח שיחות</button>' : '');
   if (v === 'board') return ph('לידים · לוח מעקב') + (S.isCenter ? '<div class="seg lseg" role="group"><button data-leadview="list" aria-pressed="false">הלידים שלי</button><button data-leadview="board" aria-pressed="true">לוח מעקב</button></div>' : seg) + '</div>' + vLeadBoard();
   if (v === 'credit') return ph('לידים · זיכויים') + seg + '</div>' + vLeadCredit();
   if (v === 'day') return ph('לידים · סיכום יום') + seg + '</div>' + vLeadDay();
   if (v === 'calls') return ph('לידים · שיחות') + seg + '</div>' + vCalls();
   if (v === 'wa') return ph('לידים · וואטסאפ') + seg + '</div>' + vWa();
+  if (v === 'warm') return ph('לידים · 🔥 חימום') + seg + '</div>' + vWarm();
   return vLeadsList(seg);
 }
+/* ══ 🔥 חימום לידים (דן 2/12: "אזור לרמי שבו יהיו לידים לחימום" + "הודעות חימום בוואטסאפ — רצף אוטומטי") ══
+   הרצף נשלח מהשרת (lib/jobs/wa-warm.ts, כל 15 דקות בשעות הפעילות, מהמספר של העסק). כאן: ההגדרות, מי בחימום, מי ענה, ומועמדים להכנסה.
+   הכללים זהים ל-lib/rules/wa-warm.ts (warmCandidate) */
+const WARM_DEF = [
+  { day: 0, text: 'היי {שם} 👋 כאן הר-אל פתרונות מימון. השארת אצלנו פרטים לגבי מימון — זה עדיין רלוונטי? אפשר לענות כאן ונחזור אליך.' },
+  { day: 3, text: '{שם}, רק מוודאים שראית 🙂 אנחנו מלווים במשכנתאות, הלוואות כנגד נכס או רכב ומימון לעסקים. לבדוק עבורך בלי התחייבות?' },
+  { day: 7, text: 'היי {שם}, נשמח לשריין לך שיחה קצרה עם יועץ — מתי נוח לך?' },
+  { day: 14, text: '{שם}, אם הנושא עדיין פתוח — אנחנו כאן. מספיק לענות "כן" ונציג יחזור אליך.' }];
+const WARM_CLOSED = ['won', 'lost', 'ineligible', 'duplicate', 'credit', 'invalid'];
+const warmCur = () => S.warmLocal && Date.now() - S.warmLocal.t < 8000 ? S.warmLocal.W : (S.settings.warm || {});
+const warmSteps = () => { const st = (warmCur().steps || []).filter((x) => x && String(x.text || '').trim()); return st.length ? st : WARM_DEF; };
+const warmCand = (l, t0, idle) => { if (!l || l.deletedAt || l.dupOf || l.waOptOut || (l.warm && l.warm.on) || WARM_CLOSED.includes(l.stage || 'new')) return false;
+  if (!/^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone || '').replace(/\D/g, ''))) return false;
+  const last = [l.updatedAt, l.lastCallAt, l.createdAt].filter(Boolean).sort().pop() || ''; return !!last && last.slice(0, 10) <= addDays(t0, -idle); };
+const warmReplied = () => live(S.leads).filter((l) => l.warm && l.warm.stopWhy === 'replied' && String(l.warm.stoppedAt || '') >= addDays(today(), -7) && isLeadOpen(l));
+function warmPatch(fn) { const W = { ...warmCur() }; W.steps = warmSteps().map((x) => ({ ...x })); fn(W); S.warmLocal = { W, t: Date.now() }; return write('settings/main', { warm: W }, 'update').then(() => toast('נשמר')); }
+function vWarm() {
+  const t0 = today(), W = warmCur(), steps = warmSteps(), w = S.isOwner && S.canWrite, idle = Number(S.f.warmIdle || 14), owner = W.owner || '';
+  const all = live(S.leads).filter((l) => leadDiv(l) === 'finance' || S.division === 'all'), inW = all.filter((l) => l.warm && l.warm.on), rep = warmReplied();
+  const cand = all.filter((l) => warmCand(l, t0, idle) && (!S.f.warmSt || (l.stage || 'new') === S.f.warmSt)).sort((a, b) => leadAt(a).localeCompare(leadAt(b)));
+  const opt = all.filter((l) => l.waOptOut).length, mine = !S.isOwner && S.myKey;
+  return '<p class="hint" style="margin:0 0 8px">לידים שלא התקדמו מקבלים רצף הודעות וואטסאפ מהמספר של העסק — בשעות הפעילות בלבד. ענה → הרצף נעצר ונפתחת משימה ל' + esc(owner ? L.resp[owner] || owner : 'האחראי על הליד') + '. "הסר" → לא שולחים לו יותר.</p>' +
+    '<div class="grid4" style="margin-bottom:10px">' + kpi('בחימום עכשיו', '<span class="num">' + inW.length + '</span>', W.on ? 'הרצף פעיל' : 'הרצף כבוי', null, W.on ? 'committed' : 'muted') + kpi('ענו — לחזור אליהם', '<span class="num">' + rep.length + '</span>', '7 ימים אחרונים', null, rep.length ? 'open' : '') +
+      kpi('מועמדים', '<span class="num">' + cand.length + '</span>', 'בלי תזוזה ' + idle + ' ימים', null) + kpi('ביקשו הסרה', '<span class="num">' + opt + '</span>', '', null, 'muted') + '</div>' +
+    (rep.length ? '<section class="card"><header><h2>🔥 ענו — לחזור אליהם</h2><span class="pill open">' + rep.length + '</span></header><div class="scroll"><table><tbody>' + rep.map((l) => '<tr class="clickable" data-lead="' + esc(l.id) + '"><td class="wide"><b>' + esc(l.name || '') + '</b><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td>' + (l.resp ? respChip(l.resp) : '—') + '</td><td class="num">' + dLabel(dayOf(l.warm.stoppedAt)) + '</td><td>' + leadPill(l) + '</td></tr>').join('') + '</tbody></table></div></section>' : '') +
+    (w ? '<details class="card"' + (S.f.warmCfgOpen ? ' open' : '') + ' id="warmCfg"><summary><b>הגדרות הרצף</b> <span class="pill ' + (W.on ? 'actual' : 'muted') + '">' + (W.on ? 'פעיל' : 'כבוי') + '</span> <span class="hint">· ' + steps.length + ' הודעות · ' + (owner ? 'אחראי: ' + esc(L.resp[owner] || owner) : 'בלי אחראי קבוע') + '</span></summary>' +
+      '<div class="row" style="align-items:flex-end;gap:8px;margin:8px 0;flex-wrap:wrap"><label class="check" style="border:0"><input type="checkbox" data-warmon' + (W.on ? ' checked' : '') + '> <b>הרצף פעיל</b> (שולח מהמספר של העסק)</label>' +
+        '<label class="fl">האחראי על החימום (למשל רמי)<select class="f" data-warmowner><option value="">האחראי על כל ליד</option>' + respEntries('finance').map(([k, t]) => '<option value="' + esc(k) + '"' + (k === owner ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select></label>' +
+        '<label class="fl" style="max-width:150px">עד כמה הודעות בריצה<input class="f" type="number" min="1" max="50" data-warmrun value="' + esc(W.perRun || 15) + '"></label></div>' +
+      steps.map((x, i) => '<div class="row" style="align-items:flex-start;gap:6px;margin-bottom:6px"><label class="fl" style="max-width:90px">יום<input class="f" type="number" min="0" max="120" data-warmday="' + i + '" value="' + esc(x.day) + '"></label><label class="fl grow">הודעה ' + (i + 1) + ' <span class="hint">({שם} = השם הפרטי; שורת "להסרה השב הסר" מתווספת לבד)</span><textarea class="f" rows="2" data-warmtext="' + i + '">' + esc(x.text) + '</textarea></label>' + (steps.length > 1 ? '<button class="btn small ghost" data-warmdel="' + i + '" aria-label="הסר הודעה" style="margin-top:22px">×</button>' : '') + '</div>').join('') +
+      '<button class="btn small" data-warmadd>+ הודעה</button></details>' : '') +
+    '<section class="card"><header><h2>בחימום</h2><span class="pill committed">' + inW.length + '</span></header>' + (inW.length ? '<div class="scroll"><table><thead><tr><th>ליד</th><th>הודעה</th><th>הבאה</th><th>אחראי</th><th></th></tr></thead><tbody>' +
+      inW.sort((a, b) => String(a.warm.nextAt || '9').localeCompare(String(b.warm.nextAt || '9'))).map((l) => '<tr><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td class="num">' + Math.min(steps.length, n(l.warm.step)) + '/' + steps.length + '</td>' +
+        '<td class="num">' + (l.warm.nextAt ? dLabel(l.warm.nextAt) : '—') + '</td><td>' + (l.resp ? respChip(l.resp) : '—') + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-warmstop="' + esc(l.id) + '">עצור</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אין לידים בחימום.</p>') + '</section>' +
+    (S.canTask ? '<section class="card"><header><h2>מועמדים לחימום</h2><span class="pill muted">' + cand.length + '</span><span class="grow"></span>' +
+      '<label class="fl" style="margin:0">בלי תזוזה<select class="f" data-warmidle>' + [7, 14, 30, 60, 90].map((d) => '<option value="' + d + '"' + (d === idle ? ' selected' : '') + '>' + d + ' ימים</option>').join('') + '</select></label>' +
+      '<label class="fl" style="margin:0">סטטוס<select class="f" data-warmst><option value="">כל הפתוחים</option>' + LEAD_OPEN.map((k) => '<option value="' + k + '"' + (S.f.warmSt === k ? ' selected' : '') + '>' + esc(L.leadStage[k] || k) + '</option>').join('') + '</select></label></header>' +
+      (cand.length ? '<div class="row" style="gap:6px;margin:0 0 6px"><button class="btn small" data-warmselall>סמן הכל (' + Math.min(200, cand.length) + ')</button><button class="btn small primary" data-warmgo' + ((S.warmSel || new Set()).size ? '' : ' disabled') + '>🔥 הכנס ' + (S.warmSel || new Set()).size + ' לחימום</button>' + (!W.on ? '<span class="hint">הרצף כבוי — הלידים ייכנסו, ההודעות יתחילו כשמפעילים</span>' : '') + '</div>' +
+        '<div class="scroll"><table><tbody>' + cand.slice(0, 200).map((l) => '<tr><td><input type="checkbox" class="cb" data-warmsel="' + esc(l.id) + '"' + ((S.warmSel || new Set()).has(l.id) ? ' checked' : '') + ' aria-label="לחימום"></td><td class="wide"><b>' + esc(l.name || '') + '</b><div class="hint num">' + esc(normPhone(l.phone)) + ' · ' + esc(leadChannel(l) || '') + '</div></td><td>' + leadPill(l) + '</td><td class="num">' + dLabel(dayOf(leadAt(l))) + '</td><td>' + (l.resp ? respChip(l.resp) : '—') + '</td></tr>').join('') + '</tbody></table></div>'
+        : '<p class="empty">אין מועמדים — כל הלידים הפתוחים זזו ב-' + idle + ' הימים האחרונים.</p>') + '</section>' : '');
+}
+document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.dataset) return;
+  if (t.dataset.warmsel) { const s0 = (S.warmSel = S.warmSel || new Set()); if (t.checked) s0.add(t.dataset.warmsel); else s0.delete(t.dataset.warmsel); return render(); }
+  if (t.matches('[data-warmidle]')) { S.f.warmIdle = Number(t.value); S.warmSel = new Set(); return render(); }
+  if (t.matches('[data-warmst]')) { S.f.warmSt = t.value; S.warmSel = new Set(); return render(); }
+  if (t.matches('[data-warmon]')) { S.f.warmCfgOpen = true; return warmPatch((W) => { W.on = t.checked; }); }
+  if (t.matches('[data-warmowner]')) { S.f.warmCfgOpen = true; return warmPatch((W) => { W.owner = t.value || null; }); }
+  if (t.matches('[data-warmrun]')) { S.f.warmCfgOpen = true; return warmPatch((W) => { W.perRun = Math.min(50, Math.max(1, Number(t.value) || 15)); }); }
+  if (t.dataset.warmday != null) { S.f.warmCfgOpen = true; return warmPatch((W) => { W.steps[Number(t.dataset.warmday)].day = Math.max(0, Number(t.value) || 0); }); }
+  if (t.dataset.warmtext != null) { S.f.warmCfgOpen = true; return warmPatch((W) => { W.steps[Number(t.dataset.warmtext)].text = t.value; }); }
+});
+document.addEventListener('click', async (e) => { const b = e.target.closest && e.target.closest('[data-warmadd],[data-warmdel],[data-warmselall],[data-warmgo],[data-warmstop]'); if (!b) return;
+  if (b.matches('[data-warmadd]')) { S.f.warmCfgOpen = true; return warmPatch((W) => { const last = W.steps[W.steps.length - 1]; W.steps.push({ day: (last ? last.day : 0) + 7, text: 'היי {שם}, ' }); }); }
+  if (b.dataset.warmdel != null) { S.f.warmCfgOpen = true; return warmPatch((W) => { W.steps.splice(Number(b.dataset.warmdel), 1); }); }
+  if (b.matches('[data-warmselall]')) { const t0 = today(), idle = Number(S.f.warmIdle || 14); S.warmSel = new Set(live(S.leads).filter((l) => (leadDiv(l) === 'finance' || S.division === 'all') && warmCand(l, t0, idle) && (!S.f.warmSt || (l.stage || 'new') === S.f.warmSt)).sort((a, c) => leadAt(a).localeCompare(leadAt(c))).slice(0, 200).map((l) => l.id)); return render(); }
+  if (b.matches('[data-warmgo]')) { const ids = [...(S.warmSel || [])], W = warmCur(), steps = warmSteps(), t0 = today(); if (!ids.length) return;
+    for (const id of ids) { const l = S.leads.get(id); if (!l) continue;
+      await leadPatch(id, { warm: { on: true, startedAt: t0, step: 0, nextAt: addDays(t0, steps[0].day || 0), sent: [], stopWhy: null, stoppedAt: null }, ...(W.owner && !l.resp ? { resp: W.owner } : {}) }, '🔥 נכנס לחימום בוואטסאפ (' + steps.length + ' הודעות)', true).catch(() => {}); }
+    S.warmSel = new Set(); toast(ids.length + ' לידים נכנסו לחימום' + (W.on ? '' : ' — הרצף כבוי, להפעיל בהגדרות הרצף')); return render(); }
+  if (b.dataset.warmstop) { const l = S.leads.get(b.dataset.warmstop); if (!l || !l.warm) return; await leadPatch(l.id, { warm: { ...l.warm, on: false, stopWhy: 'manual', stoppedAt: stamp() } }, '🔥 החימום נעצר ידנית', true); return toast('נעצר'); }
+});
+/* ══ סוף חימום ══ */
 /* הקצאה פשוטה מתוך הרשימה (דן, 11/10): מסמנים לידים → בוחרים נציג → הקצה */
 const SEL = new Set();
 function allocBar(rows) {

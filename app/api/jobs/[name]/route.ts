@@ -16,6 +16,7 @@ import { accountantPayrollSendJob, payrollReminderJob } from '@/lib/jobs/payroll
 import { coldBackupJob, reportsToDriveJob } from '@/lib/jobs/backup'
 import { crmMirrorJob } from '@/lib/jobs/crm-mirror'
 import { attendanceWatchJob } from '@/lib/jobs/attendance-watch'
+import { waWarmJob } from '@/lib/jobs/wa-warm'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +48,7 @@ const JOBS = {
   crm_mirror: (d: string) => crmMirrorJob(d),
   /** לא בחלק ג' — סטייה שדן אישר (17/10/26): נוכחות כשהמערכת סגורה */
   attendance_watch: (d: string) => attendanceWatchJob(d),
+  wa_warm: (d: string) => waWarmJob(d),
 } as const
 
 /**
