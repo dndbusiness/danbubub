@@ -22,16 +22,17 @@ describe('ליד מספק → סיווג + "הכר את הלקוח" (דן 2/12)'
     expect(r.paths.sort()).toEqual(['balLoans', 'borrowers.0.age', 'borrowers.0.emp', 'borrowers.0.income', 'credit.bdi', 'property.value', 'request.amount', 'request.purpose'])
     expect(r.freeText).toContain('• שעה נוחה: אחרי 17:00'); expect(r.freeText).toContain('פרטים מהליד של ספק א')
   })
-  it('רכב: הסכום והתקופה לרכב · "יש רכב: כן" לא נהיה שם של רכב', () => {
+  it('קמפיין רכב → התיק נכס + סיווג רכב; פרטי הרכב נשמרים · "יש רכב: כן" לא נהיה שם של רכב', () => {
     const r = intakeFromLead({ campaign: 'הלוואה כנגד רכב', answers: { 'יש רכב': 'כן', 'דגם': 'טויוטה קורולה', 'שנת ייצור': '2019', 'סכום': '60,000', 'תקופה': '60' } }, AT)
-    expect(r.kind).toBe('car')
-    expect(r.intake.car).toEqual({ maker: 'טויוטה קורולה', year: 2019, amount: 60000, months: 60 })
-    expect(r.intake.request).toEqual({})
+    expect(r.kind).toBe('property'); expect(r.intake.kind).toBe('property'); expect(r.assets).toEqual(['property', 'car'])
+    expect(r.intake.car).toEqual({ maker: 'טויוטה קורולה', year: 2019 })
+    expect(r.intake.request).toEqual({ amount: 60000, years: 60 })
   })
-  it('עסק: מחזור, ותק, סוג עוסק, מטרה, נכס לשעבוד', () => {
+  it('עסק → התיק נכס + סיווג עסקי; פרטי העסק נשמרים (מחזור, ותק העסק, סוג עוסק, הון חוזר, נכס לשעבוד)', () => {
     const r = intakeFromLead({ campaign: 'מימון לעסקים', answers: { 'מחזור שנתי': '3.5 מיליון', 'ותק העסק': '4', 'סוג העסק': 'חברה בע״מ', 'מטרה': 'הון חוזר', 'יש נכס': 'כן', 'סכום': '500K', 'ותק בעבודה': '' } }, AT)
-    expect(r.kind).toBe('business')
-    expect(r.intake.biz).toEqual({ on: true, turnover: 3500000, years: 4, entity: 'ltd', purpose: 'working', property: true, amount: 500000 })
+    expect(r.kind).toBe('property'); expect(r.assets).toEqual(['property', 'business'])
+    expect(r.intake.biz).toEqual({ on: true, turnover: 3500000, years: 4, entity: 'ltd', purpose: 'working', property: true })
+    expect((r.intake.request as Record<string, unknown>).amount).toBe(500000)
   })
   it('שם לא מוכר / ערך לא מתפרש — לא נכנס לטופס, רק למלל · בלי שום פרט = בלי מלל', () => {
     const r = intakeFromLead({ answers: { 'מה חשוב לך': 'ריבית נמוכה', 'הכנסה': 'משתנה' } }, AT)
@@ -51,6 +52,8 @@ describe('פורמט ספק: "שם מלא / בחר גיל / יש לך נכסים
   }
   const r = intakeFromLead({ name: 'לקוח בדיקה', answers: body }, AT)
   it('"האם יש רכב: קיים" + דירה — הטופס: נכס; הסיווג: נכס + רכב', () => { expect(r.kind).toBe('property'); expect(r.assets).toEqual(['property', 'car']); expect(assetsLabel(r.assets)).toBe('נכס + רכב') })
+  it('דן 2/12: גם בלי נכס — התיק נכס, והרכב סיווג נוסף', () => { const q = intakeFromLead({ answers: { 'יש לך נכסים?': 'לא', 'האם יש רכב': 'קיים' } }, AT); expect(q.kind).toBe('property'); expect(q.assets).toEqual(['property', 'car']) })
+  it('שלושתם → "הכל"', () => { expect(assetsLabel(intakeFromLead({ campaign: 'עסקים', answers: { 'האם יש רכב': 'כן' } }, AT).assets)).toBe('הכל') })
   it('השדות: גיל, הכנסות (שני לווים), סכום, מטרה, נכס, אשראי, חובות, מסלול, ותק, שווי מההערות', () => {
     expect((r.intake.borrowers as Record<string, unknown>[])).toEqual([{ name: 'לקוח בדיקה', age: 42, income: 15000, emp: 'salaried', seniority: 12 }, { income: 9000 }])
     expect(r.intake).toMatchObject({ request: { amount: 40000, purpose: 'any' }, property: { type: 'apartment', value: 1900000 }, credit: { restricted: false, execution: false, checks: true }, balLoans: 25000, track: 'nonbank' })

@@ -46,8 +46,8 @@ try {
   const r1 = await api(key, { name: 'יעל בדיקהAPI', phone: '+972 ' + P1.slice(1), source: 'מקור מזויף', 'יש רכב?': 'כן' })
   assert(r1.st === 201 && r1.j.ok && r1.j.id, 'ליד חדש — 201')
   await page.waitForFunction((id) => S.leads.has(id), r1.j.id, { timeout: 15000 })
-  const L = await page.evaluate((id) => { const l = S.leads.get(id); return { name: l.name, phone: l.phone, platform: l.platform, division: l.division, campaign: l.campaign, ctype: l.ctype, ans: l.answers, conn: l.apiConn } }, r1.j.id)
-  assert(L.name === 'יעל בדיקהAPI' && L.phone === P1 && L.platform === NAME && L.division === 'finance' && L.campaign === 'רכב דצמבר' && L.ctype === 'רכב' && L.ans['יש רכב?'] === 'כן' && L.conn === connId, 'בכרטיס: מקור החיבור (לא המזויף), חברה, קמפיין, סוג, תשובה ' + JSON.stringify(L))
+  const L = await page.evaluate((id) => { const l = S.leads.get(id); return { name: l.name, phone: l.phone, platform: l.platform, division: l.division, campaign: l.campaign, ctype: l.ctype, assets: l.assets, ans: l.answers, conn: l.apiConn } }, r1.j.id)
+  assert(L.name === 'יעל בדיקהAPI' && L.phone === P1 && L.platform === NAME && L.division === 'finance' && L.campaign === 'רכב דצמבר' && L.ctype === 'נכסים' && JSON.stringify(L.assets) === '["property","car"]' && L.ans['יש רכב?'] === 'כן' && L.conn === connId, 'בכרטיס: מקור החיבור (לא המזויף), חברה, קמפיין, סוג, תשובה ' + JSON.stringify(L))
   const again = await api(key, { name: 'יעל', phone: P1 }); assert(again.st === 200 && again.j.duplicate && again.j.id === r1.j.id, 'אותו טלפון שוב — כפול, אותו ליד')
   assert((await api(key, { name: 'בלי טלפון תקין', phone: '123' })).st === 400, 'טלפון לא תקין — 400')
 

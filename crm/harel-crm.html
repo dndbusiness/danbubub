@@ -8546,7 +8546,8 @@ function leadOffer(l) {
 function leadOfferHtml(l) {
   const O = leadOffer(l); if (!O) return '';
   const fs = O.fs, nF = fs && Array.isArray(fs.paths) ? fs.paths.length : 0;
-  return '<section class="card"><header><h2>מה אפשר להציע</h2><span class="hint">' + esc(INTAKE_KIND[O.kind] || '') + (O.verdict ? ' · ' + esc(O.verdict) : '') + '</span><span class="grow"></span><button class="btn small ghost" data-intake="' + esc(l.id) + '">הכר את הלקוח ↗</button></header>' +
+  const extra = leadAssetsOf(l).filter((k) => k !== O.kind).map((k) => ASSET_HE[k]);
+  return '<section class="card"><header><h2>מה אפשר להציע</h2><span class="hint">' + esc(INTAKE_KIND[O.kind] || '') + (extra.length ? ' · יש גם: ' + esc(extra.join(', ')) : '') + (O.verdict ? ' · ' + esc(O.verdict) : '') + '</span><span class="grow"></span><button class="btn small ghost" data-intake="' + esc(l.id) + '">הכר את הלקוח ↗</button></header>' +
     (O.items.length ? '<p style="margin:0"><b>' + O.items.map(esc).join(' · ') + '</b></p>' : '<p class="hint" style="margin:0">עוד אין מספיק פרטים להתאמה.</p>') + (O.note ? '<p class="hint" style="margin:4px 0 0">' + esc(O.note) + '</p>' : '') +
     (fs && Array.isArray(fs.interests) && fs.interests.length ? '<p style="margin:6px 0 0">הלקוח ביקש גם: <b>' + fs.interests.map(esc).join(' · ') + '</b></p>' : '') +
     (fs ? '<p class="hint" style="margin:6px 0 0">מולא אוטומטית מהליד של <bdi>' + esc(fs.source || 'הספק') + '</bdi>' + (nF ? ' — ' + nF + ' שדות' : '') + '. לאמת בשיחה.</p>' : '') + '</section>';
@@ -9127,12 +9128,15 @@ function leadApiCard() {
           '<td><button class="btn small ghost" data-latest="' + esc(c.id) + '">בדיקה</button> <button class="btn small ghost" data-larevoke="' + esc(c.id) + '">בטל מפתח</button></td></tr>').join('') + '</tbody></table></div>'
         : '<p class="empty" style="margin:4px 0">עוד אין חיבורים.' + (A.legacy ? ' (המפתח הכללי LEADS_API_KEY מהשרת פעיל.)' : '') + '</p>') +
       (S.leadApiTest ? '<div class="notice info" style="display:block;margin:8px 0">' + S.leadApiTest + '</div>' : '') +
+      /* דן 2/12: "הכל נכנס לי ברכב — שיכנס בנכס, כולם, עם תוספת סיווגים" */
+      '<div class="row" style="align-items:center;gap:6px;margin:8px 0"><span class="hint grow">כל ליד מה-API נכנס כ<b>נכס</b>; רכב / עסק — סיווג נוסף ("נכס + רכב", "הכל").</span><button class="btn small" data-act="laReclass">סווג מחדש את הלידים שכבר נכנסו (' + live(S.leads).filter((l) => l.source === 'api' && leadDiv(l) !== 'realestate').length + ')</button></div>' +
+      (S.laReclass ? '<div class="notice info" style="display:block;margin:0 0 8px">' + esc(S.laReclass) + '</div>' : '') +
       '<h3 class="sec">+ חיבור חדש</h3><div class="row" style="align-items:flex-end;gap:6px;flex-wrap:wrap">' +
         '<label class="fl">שם הספק / המקור *<input class="f" id="laName" value="' + esc(F.laName || '') + '" placeholder="למשל: אבינועם / דף נחיתה רכב"></label>' +
         '<label class="fl">חברה<select class="f" id="laDiv"><option value="">לפי הליד</option>' + divs.map((d) => '<option value="' + d + '"' + (F.laDiv != null ? sel(d, 'laDiv') : divs.length === 1 ? ' selected' : '') + '>' + esc(L.division[d]) + '</option>').join('') + '</select></label>' +
         '<label class="fl">קמפיין (ברירת מחדל)<input class="f" id="laCamp" value="' + esc(F.laCamp || '') + '"></label>' +
         '<label class="fl">אחראי<select class="f" id="laResp"><option value="">ברירת מחדל</option>' + respEntries('all').map(([k, t]) => '<option value="' + esc(k) + '"' + sel(k, 'laResp') + '>' + esc(t) + '</option>').join('') + '</select></label>' +
-        '<label class="fl">סוג<select class="f" id="laType"><option value="">—</option>' + LEAD_TYPES.map((t) => '<option' + sel(t, 'laType') + '>' + esc(t) + '</option>').join('') + '</select></label>' +
+        '<label class="fl">סיווג נוסף<select class="f" id="laType" title="התיק תמיד נכס; כאן — סיווג נוסף לכל הלידים של הספק"><option value="">—</option>' + LEAD_TYPES.map((t) => '<option' + sel(t, 'laType') + '>' + esc(t) + '</option>').join('') + '</select></label>' +
         '<button class="btn small primary" data-act="laCreate">צור מפתח</button></div>') + '</section>';
 }
 /* הגדרות ← "ציר התיק — מי אחראי": בכל שלב, מי מקבל את המשימה כשהתיק מגיע אליו (דן, 18/10: "המשימות ירוצו בציר באופן אוטומטי למנהל האזור") */
@@ -15656,6 +15660,10 @@ document.addEventListener('click', async (e) => {
           const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'create', name, division: $('laDiv').value, campaign: $('laCamp').value, resp: $('laResp').value, ctype: $('laType').value }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
           if (!j.ok) return toast(j.error || 'לא נוצר'); S.leadApiNew = { conn: j.conn, key: j.key }; S.leadApiTest = null; S.laForm = {}; leadApiLoad(); return; }
         case 'laDone': S.leadApiNew = null; return render();
+        case 'laReclass': { el.disabled = true; S.laReclass = 'מסווג…'; render();
+          const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reclassify' }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
+          S.laReclass = j.ok ? 'נבדקו ' + j.leads + ' לידים · ' + j.changed + ' סווגו מחדש לנכס עם הסיווגים · "הכר את הלקוח": ' + j.intakesRebuilt + ' נבנו מחדש מהשדות, ' + j.intakesNew + ' חדשים, ' + j.intakesKind + ' (שכבר עבדו עליהם) — רק סוג התיק' : (j.error || 'נכשל');
+          return render(); }
         case 'ownerEmailSave': await write('settings/main', { ownerEmail: ($('ownerEmail').value || '').trim(), ...($('waOwnerOn') ? { waOwnerOff: !$('waOwnerOn').checked } : {}), ...($('ownerPhone') ? { ownerPhone: $('ownerPhone').value.trim() } : {}), ...($('loginEmail') ? { loginEmail: $('loginEmail').value.trim() } : {}), ...($('ownerExt') ? { ownerExt: $('ownerExt').value.trim() } : {}) }, 'update'); return toast('נשמר');
         case 'expPreset': return formExpense({ name: d.name, frequency: 'monthly', day: Number(d.day) || 15, category: d.cat, division: S.division === 'all' ? 'finance' : S.division, amount: '' });
         case 'leadDatesClear': S.f.leadFrom = ''; S.f.leadTo = ''; return render();
