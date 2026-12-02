@@ -9,6 +9,8 @@ describe('וויאסנטר', () => {
   })
   it('השלוחה של מי שנכנס', () => {
     expect(extOf(s, 'dan')).toBe('101'); expect(extOf(s, 'eden')).toBe('103'); expect(extOf(s, 'nissim')).toBeNull()
+    expect(extOf({ users: [{ resp: 'nissim', ext: ' F36WOOgg ' }] }, 'nissim')).toBe('F36WOOgg') /* מזהה SIP — האותיות נשמרות */
+    expect(repMap({ users: [{ resp: 'nissim', ext: 'F36WOOgg' }] })).toEqual({ f36woogg: 'nissim' })
   })
   it('מספר לחיוג', () => {
     expect(dialable('+972-52-123-4567')).toBe('0521234567'); expect(dialable('052-1234567')).toBe('0521234567'); expect(dialable('123')).toBeNull()

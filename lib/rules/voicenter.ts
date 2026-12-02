@@ -20,11 +20,12 @@ export function repMap(s: VcSettings): Record<string, string> {
   return out
 }
 
-/** השלוחה של מי שנכנס */
+/** השלוחה של מי שנכנס — בדיוק כפי שנשמרה: מזהה SIP של וויאסנטר (למשל "F36WOOgg") רגיש לאותיות גדולות/קטנות */
 export function extOf(s: VcSettings, key: string): string | null {
-  if (key === 'dan') return norm(s.ownerExt) || null
+  const keep = (x: unknown) => String(x ?? '').trim() || null
+  if (key === 'dan') return keep(s.ownerExt)
   const u = (s.users ?? []).find((x) => userKey(x) === key)
-  return (u && norm(u.ext)) || null
+  return u ? keep(u.ext) : null
 }
 
 /** מספר ישראלי לחיוג: ספרות בלבד, 972 → 0 */
