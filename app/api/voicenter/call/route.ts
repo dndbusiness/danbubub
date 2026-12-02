@@ -33,7 +33,9 @@ export async function POST(req: Request) {
   const ext = extOf(await crmSettings() as never, s.k)
   if (!ext) return NextResponse.json({ code: 'failed_precondition', message: 'לא הוגדרה לך שלוחה (הגדרות ← משתמשים ← שלוחה במרכזייה)' }, { status: 412 })
   const post = async (payload: Record<string, string>) => {
-    const r = await fetch(CLICK2CALL_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) })
+    /* VOICENTER_C2C_URL — רק לבדיקות (שרת מדומה מקומי); בייצור תמיד הכתובת של וויאסנטר */
+    const url = /^http:\/\/127\.0\.0\.1:\d+\//.test(process.env.VOICENTER_C2C_URL ?? '') ? process.env.VOICENTER_C2C_URL! : CLICK2CALL_URL
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) })
     return click2callResult(r.status, await r.text())
   }
   try {
