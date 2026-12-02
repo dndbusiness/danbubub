@@ -48,6 +48,9 @@ describe('וויאסנטר — Pop-Up ו-Click2Call', () => {
   })
   it('Click2Call: גוף הבקשה ותשובות', () => {
     expect(click2callBody('C', 'SIP1', '0501234567', { leadId: 'L1', userId: 'hadas' })).toEqual({ code: 'C', action: 'call', phone: 'SIP1', target: '0501234567', record: 'true', format: 'json', checkphonedevicestate: 'true', var_leadId: 'L1', var_userId: 'hadas' })
+    /* קוד ארגוני של 4 ספרות → logincode · נייד → בלי בדיקת מצב שלוחה */
+    expect(click2callBody('C', '1014', '0501234567')).toEqual({ code: 'C', action: 'call', phone: 'logincode', phonelogincode: '1014', target: '0501234567', record: 'true', format: 'json' })
+    expect(click2callBody('C', '053-9358786', '0501234567')).toEqual({ code: 'C', action: 'call', phone: '0539358786', target: '0501234567', record: 'true', format: 'json' })
     expect(click2callResult(200, '{"ERRORCODE":0,"ERRORMESSAGE":"OK","CALLID":"77"}')).toMatchObject({ ok: true, callId: '77' })
     expect(click2callResult(200, '{"ERRORCODE":3,"ERRORMESSAGE":"Device"}')).toMatchObject({ ok: false, message: 'השלוחה שלך לא מחוברת — פתח את הטלפון או את האפליקציה' })
     expect(click2callResult(500, '').ok).toBe(false)

@@ -120,10 +120,23 @@ export function popupAnswer(o: { base: string; lead: { id: string; name?: string
 }
 
 /** Click2Call — הבקשה (POST-JSON) ותשובות השגיאה בעברית */
+/**
+ * מי מצלצל קודם (פרמטר phone בתיעוד של Click2Call), לפי מה שנשמר בשדה "שלוחה במרכזייה":
+ *   מזהה SIP (למשל F36WOOgg) → phone=<SIP>, עם checkphonedevicestate (רק לשלוחות וויאסנטר)
+ *   4 ספרות = הקוד הארגוני של המשתמש (OrganizationPin, "משתמשים" בוויאסנטר) → phone=logincode&phonelogincode=<קוד>
+ *   מספר טלפון רגיל (נייד) → phone=<מספר>, בלי בדיקת מצב שלוחה
+ */
+export function c2cPhone(ext: string): Record<string, string> {
+  const e = String(ext ?? '').trim(), d = e.replace(/[\s-]/g, '')
+  if (/^\d{4}$/.test(d)) return { phone: 'logincode', phonelogincode: d }
+  if (/^(0|972)\d{8,10}$/.test(d)) return { phone: d.startsWith('972') ? '0' + d.slice(3) : d }
+  return { phone: e, checkphonedevicestate: 'true' }
+}
 export function click2callBody(code: string, ext: string, target: string, vars: Record<string, string> = {}) {
   const v: Record<string, string> = {}
   for (const [k, x] of Object.entries(vars).slice(0, 10)) if (x) v[k.startsWith('var_') ? k : 'var_' + k] = String(x)
-  return { code, action: 'call', phone: ext, target, record: 'true', format: 'json', checkphonedevicestate: 'true', ...v }
+  const { checkphonedevicestate, ...ph } = c2cPhone(ext)
+  return { code, action: 'call', ...ph, target, record: 'true', format: 'json', ...(checkphonedevicestate ? { checkphonedevicestate } : {}), ...v }
 }
 export const C2C_ERRORS: Record<number, string> = {
   0: 'השלוחה שלך מצלצלת — ענה כדי להתחבר ללקוח', 1: 'שגיאה בפרטי החיוג', 2: 'שגיאה במרכזייה, נסה שוב',

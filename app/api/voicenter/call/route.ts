@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { sql } from '@/lib/db'
 import { crmSettings, effectiveSession } from '@/lib/crm/auth'
 import { CLICK2CALL_URL, dialable, extOf } from '@/lib/rules/voicenter'
-import { click2callBody, click2callResult } from '@/lib/rules/voicenter-cdr'
+import { c2cPhone, click2callBody, click2callResult } from '@/lib/rules/voicenter-cdr'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +40,8 @@ export async function POST(req: Request) {
   }
   try {
     if (body.action === 'terminate') {
-      const r = await post({ code, action: 'terminate', phone: ext, format: 'json' })
+      const { checkphonedevicestate: _c, ...ph } = c2cPhone(ext)
+      const r = await post({ code, action: 'terminate', ...ph, format: 'json' })
       return NextResponse.json({ ok: r.ok || r.code === null, message: r.ok ? 'השיחה נותקה' : r.message })
     }
     const target = dialable(body.phone ?? (body.leadId ? await phoneOf('leads', body.leadId) : body.clientId ? await phoneOf('clients', body.clientId) : null))
