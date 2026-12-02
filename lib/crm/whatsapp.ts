@@ -17,6 +17,7 @@ import { greenApiConfig } from '@/lib/outbox/green-api'
 import { clientDocIn, leadDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
 import { isDoc } from '@/lib/rules/wa-docs'
 import { ackClient, leadBot } from '@/lib/crm/wa-bot'
+import { warmInbound } from '@/lib/crm/wa-warm'
 
 type Doc = Record<string, unknown>
 const safe = (s: string) => String(s).replace(/[^\w.\-:]/g, '_').slice(0, 180)
@@ -80,6 +81,7 @@ export async function handleWaWebhook(body: unknown, now: Date) {
     const r = await inbound(m, now); res.push(r)
     /* הבוט ללידים חדשים מחוץ לשעות — גם בחיבור של Meta (החלון של 24 שעות פתוח: הליד כתב עכשיו) */
     if (!r.dup && r.lead && !r.client) await leadBot(r.lead, fromWa(m.from), r.id, m.text || '', r.createdLead, now, (to, text, dedup) => sendWa({ phone: to, text, by: 'whatsapp-bot', dedup }, now)).catch((e) => console.error('wa bot:', (e as Error).message))
+    if (!r.dup && r.lead && !r.createdLead) await warmInbound(r.lead, m.text || '', now).catch((e) => console.error('wa warm:', (e as Error).message))
   }
   let st = 0; for (const s of P.statuses) if (await status(s)) st++
   return { ok: true, messages: res.filter((r) => !r.dup).length, createdLeads: res.filter((r) => r.createdLead).length, statuses: st }
@@ -120,6 +122,8 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
           else if (isDoc(m) && r.lead) doc = await leadDocIn(r.lead, r.id, m, now)
           /* ליד חדש מחוץ לשעות הפעילות — הבוט שואל כמה שאלות (lib/crm/wa-bot.ts) */
           if (r.lead && !cid) bot = await leadBot(r.lead, phone, r.id, m.text || '', r.createdLead, now, send)
+          /* ליד בחימום שענה — הרצף נעצר ונפתחת משימה לחזור אליו ("הסר" — לא שולחים יותר) */
+          if (r.lead && !r.createdLead) await warmInbound(r.lead, m.text || '', now).catch((e) => console.error('wa warm:', (e as Error).message))
         }
       } catch (e) { console.error('wa doc:', (e as Error).message); doc = { error: (e as Error).message } }
     }
