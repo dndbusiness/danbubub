@@ -49,7 +49,8 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   if ('error' in r) return { ok: false, status: 400, code: 'invalid_argument', message: r.error }
   /* סיווג + "הכר את הלקוח" מהשדות של הספק (lib/rules/lead-classify.ts) — לא לנדל״ן */
   const ik = r.doc.division === 'realestate' ? null : intakeFromLead(r.doc as never, String(r.doc.createdAt))
-  if (ik?.kind && !r.doc.ctype) r.doc.ctype = KIND_CTYPE[ik.kind]
+  /* דן 2/12: כל ליד מה-API נכנס כנכס; רכב / עסק (גם מהסוג של החיבור או מהקמפיין) — סיווגים נוספים ב-assets */
+  if (ik) r.doc.ctype = KIND_CTYPE[ik.kind]
   /* דן 2/12: נכס + רכב / הכל — כל מה שיש ללקוח; ctype נשאר הסוג הראשי (חיובים, קמפיינים, הטופס) */
   if (ik && ik.assets.length) { r.doc.assets = ik.assets; r.doc.assetsLabel = assetsLabel(ik.assets) }
   if (ik && Array.isArray(r.doc.log) && r.doc.log[0]) {
@@ -75,4 +76,37 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   if (conn) await sql`update crm_docs set data = data || jsonb_build_object('count', coalesce((data->>'count')::int, 0) + 1, 'lastAt', ${now.toISOString()}::text, 'lastLead', ${r.id}::text),
     seq = nextval('crm_docs_seq') where coll = 'leadApis' and doc_id = ${conn.id}`
   return { ok: true, id: r.id }
+}
+
+/**
+ * סיווג מחדש של הלידים שכבר נכנסו מה-API (דן 2/12: "הכל נכנס לי ברכב — אני רוצה שיכנס בנכס, כולם, עם תוספת סיווגים").
+ * לכל ליד: הסוג = נכס, הסיווגים (נכס + רכב / הכל) מחדש מהשדות שנשלחו.
+ * "הכר את הלקוח": שאף אחד לא נגע בו (by = api) — נבנה מחדש מהשדות; שאדם כבר עבד עליו — רק סוג התיק = נכס, שום שדה לא נדרס.
+ * חוזר על עצמו בלי נזק (idempotent): ריצה שנייה לא משנה כלום ולא מוסיפה שורות ליומן.
+ */
+export async function reclassifyApiLeads(now = new Date()): Promise<{ leads: number; changed: number; intakesNew: number; intakesRebuilt: number; intakesKind: number }> {
+  const rows = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'leads' and deleted_at is null and data->>'source' = 'api'`
+  const out = { leads: 0, changed: 0, intakesNew: 0, intakesRebuilt: 0, intakesKind: 0 }, at = now.toISOString()
+  for (const { doc_id: id, data: l } of rows) {
+    if (l.division === 'realestate') continue
+    out.leads++
+    const ik = intakeFromLead(l as never, String(l.createdAt || at)), label = assetsLabel(ik.assets), ctype = KIND_CTYPE[ik.kind]
+    if (l.ctype !== ctype || JSON.stringify(l.assets ?? []) !== JSON.stringify(ik.assets)) {
+      out.changed++
+      await writeDoc('leads/' + id, 'update', { ctype, assets: ik.assets, assetsLabel: label, updatedAt: at,
+        log: [...(Array.isArray(l.log) ? l.log as Doc[] : []), { at, by: 'api', who: 'סיווג', text: 'סווג מחדש: ' + label + ' (התיק: נכס)', auto: true }] })
+    }
+    const [x0] = await sql<{ data: Doc; deleted_at: string | null }[]>`select data, deleted_at from crm_docs where coll = 'intakes' and doc_id = ${id}`
+    if (x0?.deleted_at) continue /* "הכר את הלקוח" שנמחק — לא מחזירים */
+    const x = x0
+    const fresh = { ...ik.intake, id, clientId: id, freeText: ik.freeText, fromSupplier: { at: l.createdAt, source: l.platform, paths: ik.paths, kindAuto: true, interests: ik.interests } }
+    if (!x) {
+      if (ik.paths.length || ik.freeText || ik.interests.length) { await writeDoc('intakes/' + id, 'set', { ...fresh, createdAt: l.createdAt || at, updatedAt: at, createdBy: 'api', by: 'api' }); out.intakesNew++ }
+    } else if (x.data.by === 'api') {
+      if (x.data.kind !== 'property' || JSON.stringify((x.data.fromSupplier as Doc | undefined)?.paths ?? []) !== JSON.stringify(ik.paths)) {
+        await writeDoc('intakes/' + id, 'set', { ...fresh, createdAt: x.data.createdAt || l.createdAt || at, updatedAt: at, createdBy: x.data.createdBy || 'api', by: 'api' }); out.intakesRebuilt++
+      }
+    } else if (x.data.kind !== 'property') { await writeDoc('intakes/' + id, 'update', { kind: 'property', updatedAt: at }); out.intakesKind++ }
+  }
+  return out
 }

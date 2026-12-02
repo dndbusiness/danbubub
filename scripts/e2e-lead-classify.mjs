@@ -56,14 +56,13 @@ try {
   assert(note.includes('סכום מבוקש: 400,000') && note.includes('דירוג BDI: תקין') && note.includes('לאמת בשיחה'), 'הודעה: השדות שמולאו + לאמת בשיחה')
   assert((await page.inputValue('#ikFree')).includes('שעה נוחה'), 'המלל מוכן ל"Claude — מלא את השדות"')
 
-  step('ליד רכב — בלי גוף, הכל בכתובת')
+  step('ליד מקמפיין רכב — בלי גוף, הכל בכתובת')
   const q = new URLSearchParams({ name: 'אבי רכב', phone: P2, campaign: 'הלוואה כנגד רכב', 'דגם': 'טויוטה קורולה', 'שנת ייצור': '2019', 'סכום': '60,000' }).toString()
   const r2 = await fetch(BASE + '/api/crm/inbound/leads?key=' + encodeURIComponent(key) + '&' + q, { method: 'POST' }).then(async (r) => ({ st: r.status, j: await r.json() }))
-  assert(r2.st === 201, 'ליד רכב נכנס: 201')
+  assert(r2.st === 201, 'ליד מקמפיין רכב נכנס: 201')
   await page.waitForFunction((id) => S.leads.get(id) && S.intakes.get(id), r2.j.id, { timeout: 30000 })
-  const car = await page.evaluate((id) => ({ ctype: S.leads.get(id).ctype, x: S.intakes.get(id), o: leadOffer(S.leads.get(id)) }), r2.j.id)
-  assert(car.ctype === 'רכב' && car.x.kind === 'car' && car.x.car.maker === 'טויוטה קורולה' && car.x.car.year === 2019 && car.x.car.amount === 60000, 'רכב: יצרן, שנה, סכום')
-  assert(car.o.kind === 'car' && car.o.items.includes('מימון ישיר') && !!car.o.verdict, 'מה להציע לרכב: ' + car.o.verdict + ' · ' + car.o.items.join(' · '))
+  const car = await page.evaluate((id) => ({ ctype: S.leads.get(id).ctype, l: S.leads.get(id), x: S.intakes.get(id), o: leadOffer(S.leads.get(id)) }), r2.j.id)
+  assert(car.ctype === 'נכסים' && JSON.stringify(car.l.assets) === '["property","car"]' && car.x.kind === 'property' && car.x.car.maker === 'טויוטה קורולה' && car.x.car.year === 2019 && car.x.request.amount === 60000, 'קמפיין רכב → התיק נכס + סיווג "נכס + רכב"; פרטי הרכב נשמרו')
 
   step('פורמט הספק (דן 2/12) — המפתח בתוך ה-POST, בלי כותרת ובלי ?key=')
   const P3 = '0523' + T
@@ -86,13 +85,32 @@ try {
   assert(!(await page.locator('[data-lead="' + L1 + '"]').count()), 'סינון "כמה סוגים" — רק לידים עם יותר מסוג אחד')
   await page.evaluate(() => { S.f.leadType = ''; render() })
 
+  step('לידים ישנים שנכנסו כ"רכב" → "סווג מחדש" (דן 2/12: "שיכנס בנכס, כולם, עם תוספת סיווגים")')
+  const O1 = 'api-old1-' + RUN, O2 = 'api-old2-' + RUN, P5 = '0521' + T, P6 = '0522' + T
+  await page.evaluate(async ([O1, O2, P5, P6, NAME]) => {
+    const at = stamp(), ans = { 'יש לך נכסים?': 'דירה', 'האם יש רכב': 'קיים', 'סכום מבוקש': '50000' }
+    await write('leads/' + O1, { id: O1, name: 'ישן אחד', phone: P5, division: 'finance', source: 'api', platform: NAME, ctype: 'רכב', answers: ans, stage: 'new', createdAt: at, log: [] })
+    await write('intakes/' + O1, { id: O1, clientId: O1, kind: 'car', car: { amount: 50000 }, borrowers: [{}, {}], by: 'api', createdBy: 'api', createdAt: at })
+    await write('leads/' + O2, { id: O2, name: 'ישן שניים', phone: P6, division: 'finance', source: 'api', platform: NAME, ctype: 'רכב', answers: ans, stage: 'contacted', createdAt: at, log: [] })
+    await write('intakes/' + O2, { id: O2, clientId: O2, kind: 'car', borrowers: [{ name: 'ישן שניים', income: 7777 }, {}], freeText: 'נציג כתב', by: S.me.id, createdAt: at })
+  }, [O1, O2, P5, P6, NAME])
+  await page.evaluate(() => go('settings')); await page.waitForSelector('[data-act="laReclass"]')
+  await page.click('[data-act="laReclass"]'); await page.waitForFunction(() => /נבדקו \d+ לידים/.test(S.laReclass || ''), null, { timeout: 30000 })
+  await page.waitForFunction(([a, b]) => S.leads.get(a).ctype === 'נכסים' && S.intakes.get(a).kind === 'property' && S.intakes.get(b).kind === 'property', [O1, O2], { timeout: 30000 })
+  const o = await page.evaluate(([a, b]) => ({ l1: S.leads.get(a), x1: S.intakes.get(a), l2: S.leads.get(b), x2: S.intakes.get(b) }), [O1, O2])
+  assert(o.l1.ctype === 'נכסים' && o.l1.assetsLabel === 'נכס + רכב' && /סווג מחדש: נכס \+ רכב/.test(o.l1.log.slice(-1)[0].text), 'ליד ישן: נכס, סיווג "נכס + רכב", ביומן')
+  assert(o.x1.kind === 'property' && o.x1.request.amount === 50000 && o.x1.property.type === 'apartment' && o.x1.by === 'api', '"הכר את הלקוח" שאף אחד לא נגע בו — נבנה מחדש מהשדות')
+  assert(o.l2.ctype === 'נכסים' && o.x2.kind === 'property' && o.x2.borrowers[0].income === 7777 && o.x2.freeText === 'נציג כתב', 'שנציג כבר עבד עליו — רק סוג התיק, שום שדה לא נדרס')
+  const n2 = await page.evaluate(async () => (await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reclassify' }) }).then((r) => r.json())))
+  assert(n2.ok && n2.changed === 0 && n2.intakesRebuilt === 0 && n2.intakesKind === 0 && n2.intakesNew === 0, 'ריצה שנייה = 0 שינויים')
+
   step('אותו ליד שוב תוך 10 דקות — כפול, הטופס לא נדרס')
   const r3 = await form(key, { ...M, 'סכום מבוקש': '999,000' })
   assert(r3.j.duplicate && (await page.evaluate((id) => S.intakes.get(id).request.amount, L1)) === 400000, 'כפול: "הכר את הלקוח" נשאר')
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nליד מספק → סיווג + הכר את הלקוח — הכל עבר ✓')
 } finally {
-  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, '0523' + T]).catch((e) => console.error('ניקוי:', e.message))
+  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, '0523' + T, '0521' + T, '0522' + T]).catch((e) => console.error('ניקוי:', e.message))
   if (connId) await page.request.post(BASE + '/api/crm/lead-api', { data: { action: 'revoke', id: connId } }).catch(() => {})
   await b.close()
 }
