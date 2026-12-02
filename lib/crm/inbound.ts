@@ -26,7 +26,7 @@ const pick = (o: Record<string, unknown>, ...keys: string[]): string => {
   return ''
 }
 const KNOWN = ['name', 'full_name', 'fullname', 'שם', 'שם מלא', 'phone', 'phone_number', 'mobile', 'tel', 'טלפון', 'email', 'מייל', 'campaign', 'campaign_name', 'קמפיין', 'source', 'platform', 'מקור',
-  'ad', 'ad_name', 'מודעה', 'city', 'עיר', 'division', 'company', 'type', 'ctype', 'סוג', 'notes', 'note', 'הערות', 'answers', 'key', 'cls', 'classification', 'סיווג', 'created_time', 'created_at', 'dry_run', 'api_key']
+  'ad', 'ad_name', 'מודעה', 'city', 'עיר', 'איזור בארץ', 'אזור בארץ', 'איזור', 'אזור', 'אזור מגורים', 'איזור מגורים', 'עיר מגורים', 'region', 'apikey', 'מפתח', 'division', 'company', 'type', 'ctype', 'סוג', 'notes', 'note', 'הערות', 'answers', 'key', 'cls', 'classification', 'סיווג', 'created_time', 'created_at', 'dry_run', 'api_key']
 
 export interface InboundLead { id: string; doc: Record<string, unknown> }
 /**
@@ -61,7 +61,7 @@ export function leadFromPayload(body0: Record<string, unknown>, now: Date, opts:
   const resp = conn?.resp || ((opts.defaultResp ?? {})[div] ?? (div === 'finance' ? 'nissim' : null))
   return { id, doc: {
     id, name: name || phone, phone, email: pick(body, 'email', 'מייל'), campaign: pick(body, 'campaign', 'campaign_name', 'קמפיין') || conn?.campaign || '', platform: source, channel: source, marketer: source,
-    ad: pick(body, 'ad', 'ad_name', 'מודעה'), city: pick(body, 'city', 'עיר'), division: div, ctype: pick(body, 'type', 'ctype', 'סוג') || conn?.ctype || null, cls: pick(body, 'cls', 'classification', 'סיווג') || null,
+    ad: pick(body, 'ad', 'ad_name', 'מודעה'), city: pick(body, 'city', 'עיר', 'איזור בארץ', 'אזור בארץ', 'איזור', 'אזור', 'אזור מגורים', 'איזור מגורים', 'עיר מגורים', 'region'), division: div, ctype: pick(body, 'type', 'ctype', 'סוג') || conn?.ctype || null, cls: pick(body, 'cls', 'classification', 'סיווג') || null,
     ...(conn ? { apiConn: conn.id } : {}),
     note: pick(body, 'notes', 'note', 'הערות'), answers, stage: 'new', source: 'api', resp, createdAt: at, updatedAt: at,
     log: [{ at, by: 'api', who: 'API', text: 'נכנס מ-' + source, auto: true }],

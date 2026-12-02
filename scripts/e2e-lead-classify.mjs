@@ -2,7 +2,7 @@
  * ליד מספק → סיווג + "הכר את הלקוח" + מה אפשר להציע (דן 2/12). נתונים סינתטיים; נמחק בסוף. CHROMIUM=<נתיב>
  *   חיבור חדש (בלי סוג) → dry_run מחזיר את השדות שזוהו, בלי לשמור → POST בטופס רגיל (בלי JSON) של ליד משכנתא →
  *   הליד מסווג "נכסים" + "הכר את הלקוח" מלא (סכום, שווי, מטרה, הכנסה, BDI) + מלל לכל השאר → כרטיס הליד: "מה אפשר להציע" (גופים) →
- *   הטופס: "מולא מהליד של…" → ליד רכב בלי גוף (רק כתובת) → "רכב" + גופים לרכב → ליד שני לאותו טלפון לא דורס את הטופס
+ *   הטופס: "מולא מהליד של…" → ליד רכב בלי גוף (רק כתובת) → "רכב" + גופים לרכב → פורמט הספק עם המפתח בתוך ה-POST → ליד שני לאותו טלפון לא דורס את הטופס
  */
 import { chromium } from 'playwright'
 import { readFileSync, existsSync } from 'node:fs'
@@ -65,13 +65,27 @@ try {
   assert(car.ctype === 'רכב' && car.x.kind === 'car' && car.x.car.maker === 'טויוטה קורולה' && car.x.car.year === 2019 && car.x.car.amount === 60000, 'רכב: יצרן, שנה, סכום')
   assert(car.o.kind === 'car' && car.o.items.includes('מימון ישיר') && !!car.o.verdict, 'מה להציע לרכב: ' + car.o.verdict + ' · ' + car.o.items.join(' · '))
 
+  step('פורמט הספק (דן 2/12) — המפתח בתוך ה-POST, בלי כותרת ובלי ?key=')
+  const P3 = '0523' + T
+  const r4 = await fetch(BASE + '/api/crm/inbound/leads', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ key, 'שם מלא': 'לקוחה פורמט', phone: P3, 'איזור בארץ': 'עיר בדיקה', 'בחר גיל': '42', 'הכנסה חודשית': '15000', 'סכום מבוקש': '40000', 'מטרת ההלוואה': 'אירוע',
+    'יש לך נכסים?': 'דירה', 'מוגבל בבנק?': 'לא מוגבל', 'תיקים בהוצל"פ': 'אין תיקים', 'האם קבלת סירוב מהבנק': 'כן', 'הכנסה של בן/בת הזוג': '9000', 'סכום ההלוואות נספות': '25000', 'האם יש רכב': 'קיים',
+    'הערות נכסים': 'דירה בשווי מוערך של כ1,900,000 עם משכנתא', 'מעוניין בהחזר מס?': 'כן', 'מעוניין בתיקון BDI?': 'כן' }).toString() }).then(async (r) => ({ st: r.status, j: await r.json() }))
+  assert(r4.st === 201, 'מפתח בגוף ה-POST: 201')
+  assert((await fetch(BASE + '/api/crm/inbound/leads', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'key=hl_wrong&name=x&phone=0520000000' })).status === 401, 'מפתח שגוי בגוף: 401')
+  await page.waitForFunction((id) => S.leads.get(id) && S.intakes.get(id), r4.j.id, { timeout: 30000 })
+  const f4 = await page.evaluate((id) => ({ l: S.leads.get(id), x: S.intakes.get(id) }), r4.j.id)
+  assert(f4.l.name === 'לקוחה פורמט' && f4.l.city === 'עיר בדיקה' && f4.l.ctype === 'נכסים' && !JSON.stringify(f4.l).includes(key) && !JSON.stringify(f4.x).includes(key), 'שם, עיר, נכסים — והמפתח לא נשמר')
+  assert(f4.x.borrowers[0].age === 42 && f4.x.borrowers[1].income === 9000 && f4.x.property.type === 'apartment' && f4.x.property.value === 1900000 && f4.x.track === 'nonbank' && f4.x.balLoans === 25000 && f4.x.credit.restricted === false, 'גיל, בן/בת זוג, דירה + שווי מההערות, סירוב בנק → חוץ-בנקאי, חובות')
+  await page.evaluate((id) => go('lead', id), r4.j.id); await page.waitForSelector('text=הלקוח ביקש גם')
+  assert((await page.locator('section.card', { hasText: 'מה אפשר להציע' }).textContent()).includes('החזר מס · תיקון BDI'), 'בכרטיס: "הלקוח ביקש גם: החזר מס · תיקון BDI"')
+
   step('אותו ליד שוב תוך 10 דקות — כפול, הטופס לא נדרס')
   const r3 = await form(key, { ...M, 'סכום מבוקש': '999,000' })
   assert(r3.j.duplicate && (await page.evaluate((id) => S.intakes.get(id).request.amount, L1)) === 400000, 'כפול: "הכר את הלקוח" נשאר')
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nליד מספק → סיווג + הכר את הלקוח — הכל עבר ✓')
 } finally {
-  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2]).catch((e) => console.error('ניקוי:', e.message))
+  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, '0523' + T]).catch((e) => console.error('ניקוי:', e.message))
   if (connId) await page.request.post(BASE + '/api/crm/lead-api', { data: { action: 'revoke', id: connId } }).catch(() => {})
   await b.close()
 }

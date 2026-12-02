@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 /**
  * לידים ממערכות חיצוניות (ספקי לידים, דפי נחיתה, פייסבוק דרך Zapier / Make). התיעוד למשווקים: docs/LEADS_API.md.
- * מפתח: כותרת x-api-key, או Authorization: Bearer <מפתח>, או ?key=. מפתח לכל ספק — הגדרות ← "חיבור לידים (API)";
+ * מפתח: כותרת x-api-key, או Authorization: Bearer <מפתח>, או ?key=, או שדה key בתוך ה-POST עצמו (דן 2/12). מפתח לכל ספק — הגדרות ← "חיבור לידים (API)";
  * המפתח הישן LEADS_API_KEY (סביבה) ממשיך לעבוד.
  *   POST  ליד אחד (JSON / טופס רגיל / רק פרמטרים בכתובת, בלי גוף), או { leads: [...] } עד 100 בבת אחת.  ?dry_run=1 — בודק ומחזיר איך יישמר, בלי לשמור.
  *   GET   בדיקת חיבור: מחזיר את שם החיבור והשדות — בלי לשמור כלום.
@@ -14,12 +14,16 @@ export const dynamic = 'force-dynamic'
  */
 const FIELDS = { name: 'שם מלא (חובה: שם או טלפון)', phone: 'טלפון נייד (05XXXXXXXX / 972…)', email: 'מייל', campaign: 'קמפיין', ad: 'מודעה', city: 'עיר', type: 'סוג: נכסים / רכב / עסקים', notes: 'הערות', '*': 'כל שדה אחר נשמר כתשובה בכרטיס הליד' }
 const ipOf = (req: Request) => (req.headers.get('x-forwarded-for') ?? '').split(',')[0]?.trim() || 'local'
-const keyOf = (req: Request, url: URL) => req.headers.get('x-api-key') ?? req.headers.get('authorization') ?? url.searchParams.get('key')
+const BODY_KEYS = ['key', 'api_key', 'apikey', 'apiKey', 'מפתח']
+const keyOf = (req: Request, url: URL, body?: Record<string, unknown>) => {
+  const fromBody = body && !Array.isArray(body) ? BODY_KEYS.map((k) => body[k]).find((v) => typeof v === 'string' && v.trim()) as string | undefined : undefined
+  return req.headers.get('x-api-key') ?? req.headers.get('authorization') ?? url.searchParams.get('key') ?? fromBody ?? null
+}
 
-async function auth(req: Request, url: URL) {
+async function auth(req: Request, url: URL, body?: Record<string, unknown>) {
   const ip = ipOf(req), wait = throttle('leadapi:' + ip)
   if (wait) return { res: NextResponse.json({ ok: false, code: 'rate_limited', message: `יותר מדי ניסיונות עם מפתח שגוי — נסו בעוד ${wait} שניות` }, { status: 429 }) }
-  const conn = await connByKey(keyOf(req, url))
+  const conn = await connByKey(keyOf(req, url, body))
   throttle('leadapi:' + ip, conn !== undefined)
   if (conn === undefined) return { res: NextResponse.json({ ok: false, code: 'unauthenticated', message: 'מפתח חסר או שגוי (x-api-key)' }, { status: 401 }) }
   return { conn }
@@ -31,7 +35,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const url = new URL(req.url), a = await auth(req, url); if ('res' in a) return a.res
+  const url = new URL(req.url)
   let body: Record<string, unknown> = {}
   try {
     const ct = (req.headers.get('content-type') ?? '').toLowerCase()
@@ -42,7 +46,13 @@ export async function POST(req: Request) {
       const t = (await req.text()).trim()
       body = !t ? {} : /^[[{]/.test(t) ? JSON.parse(t) : Object.fromEntries(new URLSearchParams(t).entries())
     }
-  } catch { return NextResponse.json({ ok: false, code: 'invalid_argument', message: 'גוף הבקשה לא נקרא (JSON, טופס או פרמטרים בכתובת)' }, { status: 400 }) }
+  } catch {
+    const a0 = await auth(req, url); if ('res' in a0) return a0.res
+    return NextResponse.json({ ok: false, code: 'invalid_argument', message: 'גוף הבקשה לא נקרא (JSON, טופס או פרמטרים בכתובת)' }, { status: 400 })
+  }
+  const a = await auth(req, url, body); if ('res' in a) return a.res
+  /* המפתח לא נשמר בליד */
+  if (body && !Array.isArray(body)) for (const k of BODY_KEYS) delete body[k]
   const dry = /^(1|true|yes)$/i.test(url.searchParams.get('dry_run') ?? String((body as Record<string, unknown>)?.dry_run ?? ''))
   const extra = Object.fromEntries([...url.searchParams].filter(([k]) => !['key', 'dry_run'].includes(k)))
   const now = new Date()

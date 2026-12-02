@@ -8542,6 +8542,7 @@ function leadOfferHtml(l) {
   const fs = O.fs, nF = fs && Array.isArray(fs.paths) ? fs.paths.length : 0;
   return '<section class="card"><header><h2>מה אפשר להציע</h2><span class="hint">' + esc(INTAKE_KIND[O.kind] || '') + (O.verdict ? ' · ' + esc(O.verdict) : '') + '</span><span class="grow"></span><button class="btn small ghost" data-intake="' + esc(l.id) + '">הכר את הלקוח ↗</button></header>' +
     (O.items.length ? '<p style="margin:0"><b>' + O.items.map(esc).join(' · ') + '</b></p>' : '<p class="hint" style="margin:0">עוד אין מספיק פרטים להתאמה.</p>') + (O.note ? '<p class="hint" style="margin:4px 0 0">' + esc(O.note) + '</p>' : '') +
+    (fs && Array.isArray(fs.interests) && fs.interests.length ? '<p style="margin:6px 0 0">הלקוח ביקש גם: <b>' + fs.interests.map(esc).join(' · ') + '</b></p>' : '') +
     (fs ? '<p class="hint" style="margin:6px 0 0">מולא אוטומטית מהליד של <bdi>' + esc(fs.source || 'הספק') + '</bdi>' + (nF ? ' — ' + nF + ' שדות' : '') + '. לאמת בשיחה.</p>' : '') + '</section>';
 }
 /* הכר את הלקוח — נשמר בכל עדכון: בשינוי שדה, וגם תוך כדי הקלדה (אחרי שנייה בלי הקלדה) */
@@ -9097,8 +9098,8 @@ function leadApiLoad() { S.leadApi = null; fetch('/api/crm/lead-api', { cache: '
 const leadApiUrl = () => location.origin + '/api/crm/inbound/leads';
 const leadApiCurl = (key, conn) => 'curl -X POST "' + leadApiUrl() + '" \\\n  -H "x-api-key: ' + key + '" -H "content-type: application/json" \\\n  -d \'{"name":"ישראל ישראלי","phone":"0501234567","email":"a@b.co.il","campaign":"' + ((conn && conn.campaign) || 'שם הקמפיין') + '","notes":"הערה"}\'';
 function leadApiDoc(key, conn) { /* ההודעה למשווק — העתקה ושליחה */
-  return 'חיבור לידים להר-אל' + (conn ? ' — ' + conn.name : '') + '\n\nכתובת: ' + leadApiUrl() + '\nשיטה: POST, גוף JSON (או טופס)\nמפתח (בכותרת x-api-key): ' + key +
-    '\n\nשדות:\nname — שם מלא\nphone — טלפון נייד (חובה: שם או טלפון)\nemail — מייל\ncampaign — קמפיין\nad — מודעה\ncity — עיר\nnotes — הערות\nכל שדה אחר נשמר כתשובה בכרטיס הליד.\n\n' +
+  return 'חיבור לידים להר-אל' + (conn ? ' — ' + conn.name : '') + '\n\nכתובת: ' + leadApiUrl() + '\nשיטה: POST — טופס רגיל או JSON\nמפתח: ' + key + '\n  כשדה key בתוך ה-POST (key=' + key + '&name=…&phone=…), או בכותרת x-api-key, או ?key= בכתובת' +
+    '\n\nשדות (אפשר גם בשמות בעברית, למשל "שם מלא", "סכום מבוקש", "הכנסה חודשית"):\nname — שם מלא\nphone — טלפון נייד (חובה: שם או טלפון)\nemail — מייל\ncampaign — קמפיין\nad — מודעה\ncity — עיר\nnotes — הערות\nכל שדה אחר נשמר כתשובה בכרטיס הליד.\n\n' +
     'תשובה: 201 {"ok":true,"id":"…"} = ליד חדש · 200 {"duplicate":true} = אותו טלפון ב-10 הדקות האחרונות · 400 = חסר שם / טלפון לא תקין · 401 = מפתח שגוי.\n' +
     'בדיקה בלי לשמור: להוסיף ?dry_run=1 לכתובת. בדיקת חיבור: GET לאותה כתובת עם המפתח.\nכמה לידים יחד: {"leads":[{…},{…}]} עד 100.\n\nדוגמה:\n' + leadApiCurl(key, conn);
 }
