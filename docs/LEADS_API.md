@@ -46,7 +46,18 @@ content-type: application/json
 - `Authorization: Bearer <מפתח>`
 - `?key=<מפתח>`
 
-**הגוף:** JSON או טופס (`application/x-www-form-urlencoded` / `multipart`).
+**הגוף** — כל אחד מאלה:
+- JSON (`content-type: application/json`), כמו בדוגמה.
+- טופס רגיל, בלי JSON (`application/x-www-form-urlencoded` או `multipart`):
+  ```
+  POST https://danbubub.vercel.app/api/crm/inbound/leads?key=<המפתח>
+  content-type: application/x-www-form-urlencoded
+
+  name=ישראל ישראלי&phone=0501234567&campaign=רכב דצמבר
+  ```
+- בלי גוף בכלל — הכל בכתובת:
+  `POST https://danbubub.vercel.app/api/crm/inbound/leads?key=<המפתח>&name=ישראל%20ישראלי&phone=0501234567`
+  (פרמטר בכתובת ושדה בגוף ביחד — השדה בגוף גובר).
 
 | שדה | |
 |---|---|
