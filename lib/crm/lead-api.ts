@@ -51,10 +51,10 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   const ik = r.doc.division === 'realestate' ? null : intakeFromLead(r.doc as never, String(r.doc.createdAt))
   if (ik?.kind && !r.doc.ctype) r.doc.ctype = KIND_CTYPE[ik.kind]
   if (ik && Array.isArray(r.doc.log) && r.doc.log[0]) {
-    const L0 = r.doc.log[0] as Doc; L0.text = String(L0.text) + (ik.kind ? ' · סווג: ' + KIND_CTYPE[ik.kind] : '') + (ik.paths.length ? ' · ' + ik.paths.length + ' שדות ב"הכר את הלקוח"' : '')
+    const L0 = r.doc.log[0] as Doc; L0.text = String(L0.text) + (ik.kind ? ' · סווג: ' + KIND_CTYPE[ik.kind] : '') + (ik.paths.length ? ' · ' + ik.paths.length + ' שדות ב"הכר את הלקוח"' : '') + (ik.interests.length ? ' · מבקש גם: ' + ik.interests.join(', ') : '')
   }
   if (dry) return { ok: true, id: r.id, dryRun: true, lead: { name: r.doc.name, phone: r.doc.phone, email: r.doc.email, campaign: r.doc.campaign, source: r.doc.platform, division: r.doc.division, resp: r.doc.resp, ctype: r.doc.ctype, answers: r.doc.answers },
-    ...(ik ? { intake: { kind: ik.kind, filled: Object.fromEntries(ik.paths.map((p) => [p, p.split('.').reduce<unknown>((o, k) => (o as Doc | null)?.[k], ik.intake)])) } } : {}) }
+    ...(ik ? { intake: { kind: ik.kind, interests: ik.interests, filled: Object.fromEntries(ik.paths.map((p) => [p, p.split('.').reduce<unknown>((o, k) => (o as Doc | null)?.[k], ik.intake)])) } } : {}) }
   const phone = String(r.doc.phone || '')
   if (phone) {
     const [dup] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and deleted_at is null
@@ -64,10 +64,10 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   const [ex] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and doc_id = ${r.id}`
   if (ex) return { ok: true, id: r.id, duplicate: true }
   await writeDoc('leads/' + r.id, 'set', r.doc)
-  if (ik && (ik.paths.length || ik.freeText)) {
+  if (ik && (ik.paths.length || ik.freeText || ik.interests.length)) {
     const [has] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'intakes' and doc_id = ${r.id}`
     if (!has) await writeDoc('intakes/' + r.id, 'set', { ...ik.intake, id: r.id, clientId: r.id, freeText: ik.freeText,
-      fromSupplier: { at: r.doc.createdAt, source: r.doc.platform, paths: ik.paths, kindAuto: !!ik.kind }, createdAt: r.doc.createdAt, updatedAt: r.doc.createdAt, createdBy: 'api', by: 'api' })
+      fromSupplier: { at: r.doc.createdAt, source: r.doc.platform, paths: ik.paths, kindAuto: !!ik.kind, interests: ik.interests }, createdAt: r.doc.createdAt, updatedAt: r.doc.createdAt, createdBy: 'api', by: 'api' })
   }
   /* מונה בעדכון אחד במסד — כמה לידים במקביל לא דורסים זה את זה */
   if (conn) await sql`update crm_docs set data = data || jsonb_build_object('count', coalesce((data->>'count')::int, 0) + 1, 'lastAt', ${now.toISOString()}::text, 'lastLead', ${r.id}::text),
