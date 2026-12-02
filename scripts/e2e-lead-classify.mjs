@@ -40,7 +40,7 @@ try {
   const L1 = r1.j.id
   await page.waitForFunction((id) => S.leads.get(id) && S.intakes.get(id), L1, { timeout: 30000 })
   const st = await page.evaluate((id) => { const l = S.leads.get(id), x = S.intakes.get(id); return { ctype: l.ctype, log: l.log[0].text, x } }, L1)
-  assert(st.ctype === 'נכסים' && /סווג: נכסים/.test(st.log) && /8 שדות/.test(st.log), 'הליד מסווג "נכסים" + ביומן כמה שדות מולאו')
+  assert(st.ctype === 'נכסים' && /סווג: נכס( |$)/.test(st.log) && /8 שדות/.test(st.log), 'הליד מסווג "נכסים" + ביומן כמה שדות מולאו')
   assert(st.x.request.amount === 400000 && st.x.request.purpose === 'consolidation' && st.x.property.value === 2400000 && st.x.borrowers[0].income === 18000 && st.x.borrowers[0].emp === 'salaried' && st.x.borrowers[0].name === 'רונית סיווג' && st.x.credit.bdi === 'good' && st.x.balLoans === 150000, '"הכר את הלקוח" מלא: סכום, מטרה, שווי, הכנסה, תעסוקה, BDI, חובות')
   assert(/• שעה נוחה: אחרי 17:00/.test(st.x.freeText) && st.x.fromSupplier.source === NAME, 'מה שלא זוהה — במלל של השיחה, עם המקור')
 
@@ -74,10 +74,17 @@ try {
   assert((await fetch(BASE + '/api/crm/inbound/leads', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'key=hl_wrong&name=x&phone=0520000000' })).status === 401, 'מפתח שגוי בגוף: 401')
   await page.waitForFunction((id) => S.leads.get(id) && S.intakes.get(id), r4.j.id, { timeout: 30000 })
   const f4 = await page.evaluate((id) => ({ l: S.leads.get(id), x: S.intakes.get(id) }), r4.j.id)
+  assert(f4.l.ctype === 'נכסים' && JSON.stringify(f4.l.assets) === '["property","car"]' && f4.l.assetsLabel === 'נכס + רכב' && /סווג: נכס \+ רכב/.test(f4.l.log[0].text), 'דירה + "האם יש רכב: קיים" → סיווג "נכס + רכב" (הטופס: נכס)')
   assert(f4.l.name === 'לקוחה פורמט' && f4.l.city === 'עיר בדיקה' && f4.l.ctype === 'נכסים' && !JSON.stringify(f4.l).includes(key) && !JSON.stringify(f4.x).includes(key), 'שם, עיר, נכסים — והמפתח לא נשמר')
   assert(f4.x.borrowers[0].age === 42 && f4.x.borrowers[1].income === 9000 && f4.x.property.type === 'apartment' && f4.x.property.value === 1900000 && f4.x.track === 'nonbank' && f4.x.balLoans === 25000 && f4.x.credit.restricted === false, 'גיל, בן/בת זוג, דירה + שווי מההערות, סירוב בנק → חוץ-בנקאי, חובות')
   await page.evaluate((id) => go('lead', id), r4.j.id); await page.waitForSelector('text=הלקוח ביקש גם')
   assert((await page.locator('section.card', { hasText: 'מה אפשר להציע' }).textContent()).includes('החזר מס · תיקון BDI'), 'בכרטיס: "הלקוח ביקש גם: החזר מס · תיקון BDI"')
+  assert((await page.locator('table.kv').textContent()).includes('נכס + רכב'), 'בכרטיס הליד: סוג "נכס + רכב"')
+  await page.evaluate(() => { S.f.leadView = 'list'; S.f.leadSt = 'all'; S.f.leadWhen = ''; S.f.leadType = 'רכב'; go('leads') }); await page.waitForSelector('[data-lead="' + r4.j.id + '"]', { timeout: 10000 })
+  assert((await page.locator('[data-lead="' + r4.j.id + '"]').textContent()).includes('נכס + רכב'), 'בסינון "רכב" — גם הליד עם נכס + רכב, עם התווית')
+  await page.evaluate(() => { S.f.leadType = '+'; render() }); await page.waitForSelector('[data-lead="' + r4.j.id + '"]', { timeout: 10000 })
+  assert(!(await page.locator('[data-lead="' + L1 + '"]').count()), 'סינון "כמה סוגים" — רק לידים עם יותר מסוג אחד')
+  await page.evaluate(() => { S.f.leadType = ''; render() })
 
   step('אותו ליד שוב תוך 10 דקות — כפול, הטופס לא נדרס')
   const r3 = await form(key, { ...M, 'סכום מבוקש': '999,000' })
