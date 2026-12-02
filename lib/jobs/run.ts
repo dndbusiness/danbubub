@@ -13,6 +13,8 @@ export type JobName =
   | 'attendance_watch'
   /** חימום לידים בוואטסאפ — לא בחלק ג' המקורי; דן ביקש במפורש (2/12/26). */
   | 'wa_warm'
+  /** סנכרון וואטסאפ — webhook + השלמה מהיומן של Green; דן ביקש במפורש (2/12/26). */
+  | 'wa_sync'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 
