@@ -9,7 +9,7 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { crmSettings } from '@/lib/crm/auth'
 import { apiKeyHash, keyOk, leadFromPayload, phoneVariants, type LeadConn } from '@/lib/crm/inbound'
-import { intakeFromLead, KIND_CTYPE } from '@/lib/rules/lead-classify'
+import { assetsLabel, intakeFromLead, KIND_CTYPE } from '@/lib/rules/lead-classify'
 
 type Doc = Record<string, unknown>
 export interface ConnRec extends LeadConn { hash: string; prefix: string; active: boolean; createdAt: string; createdBy: string; count: number; lastAt: string | null; lastLead: string | null; deletedAt?: string | null }
@@ -50,11 +50,13 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   /* סיווג + "הכר את הלקוח" מהשדות של הספק (lib/rules/lead-classify.ts) — לא לנדל״ן */
   const ik = r.doc.division === 'realestate' ? null : intakeFromLead(r.doc as never, String(r.doc.createdAt))
   if (ik?.kind && !r.doc.ctype) r.doc.ctype = KIND_CTYPE[ik.kind]
+  /* דן 2/12: נכס + רכב / הכל — כל מה שיש ללקוח; ctype נשאר הסוג הראשי (חיובים, קמפיינים, הטופס) */
+  if (ik && ik.assets.length) { r.doc.assets = ik.assets; r.doc.assetsLabel = assetsLabel(ik.assets) }
   if (ik && Array.isArray(r.doc.log) && r.doc.log[0]) {
-    const L0 = r.doc.log[0] as Doc; L0.text = String(L0.text) + (ik.kind ? ' · סווג: ' + KIND_CTYPE[ik.kind] : '') + (ik.paths.length ? ' · ' + ik.paths.length + ' שדות ב"הכר את הלקוח"' : '') + (ik.interests.length ? ' · מבקש גם: ' + ik.interests.join(', ') : '')
+    const L0 = r.doc.log[0] as Doc; L0.text = String(L0.text) + (ik.assets.length ? ' · סווג: ' + assetsLabel(ik.assets) : ik.kind ? ' · סווג: ' + KIND_CTYPE[ik.kind] : '') + (ik.paths.length ? ' · ' + ik.paths.length + ' שדות ב"הכר את הלקוח"' : '') + (ik.interests.length ? ' · מבקש גם: ' + ik.interests.join(', ') : '')
   }
   if (dry) return { ok: true, id: r.id, dryRun: true, lead: { name: r.doc.name, phone: r.doc.phone, email: r.doc.email, campaign: r.doc.campaign, source: r.doc.platform, division: r.doc.division, resp: r.doc.resp, ctype: r.doc.ctype, answers: r.doc.answers },
-    ...(ik ? { intake: { kind: ik.kind, interests: ik.interests, filled: Object.fromEntries(ik.paths.map((p) => [p, p.split('.').reduce<unknown>((o, k) => (o as Doc | null)?.[k], ik.intake)])) } } : {}) }
+    ...(ik ? { intake: { kind: ik.kind, assets: ik.assets, assetsLabel: assetsLabel(ik.assets), interests: ik.interests, filled: Object.fromEntries(ik.paths.map((p) => [p, p.split('.').reduce<unknown>((o, k) => (o as Doc | null)?.[k], ik.intake)])) } } : {}) }
   const phone = String(r.doc.phone || '')
   if (phone) {
     const [dup] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and deleted_at is null

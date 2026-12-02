@@ -17,6 +17,35 @@ export interface LeadBase { name?: string; email?: string; city?: string; note?:
 
 const nk = (k: string) => String(k).toLowerCase().replace(/[\s_\-.'"״׳:/()]/g, '')
 
+/**
+ * מה יש ללקוח (דן 2/12: "אם יש גם רכב וגם נכס — רכב/נכס; אם יש הכל — הכל; רק נכס — נכס"):
+ * כל סוג שיש עליו סימן מפורש — בקמפיין / בסוג שנשלח, בשמות שדות מובהקים, או בתשובה חיובית ל"יש לך נכס / רכב / עסק?".
+ * הסדר קבוע: נכס, רכב, עסקי.
+ */
+export function leadAssets(l: LeadBase): LeadKind[] {
+  const has = new Set<LeadKind>(), words = (t: string) => {
+    if (/רכב|car\b|vehicle|auto\b|משאית|אופנוע/i.test(t)) has.add('car')
+    if (/עסק|business|ערבות מדינה|הון חוזר|עוסק|חברה בע|smb|bdsk/i.test(t)) has.add('business')
+    if (/נכס|משכנתא|משכנתה|דירה|mortgage|property|real ?estate/i.test(t)) has.add('property')
+  }
+  words([l.ctype, l.campaign, l.ad].filter(Boolean).join(' '))
+  for (const [key, val] of Object.entries(l.answers ?? {})) {
+    const kk = nk(key), v = String(val ?? '').trim(); if (!v) continue
+    const no = yes(v) === false || /^(אין|לא)/.test(v)
+    if (/^(הערות|notes?)/.test(kk)) continue
+    if (/(שוויהנכס|שווינכס|propertyvalue|יתרתמשכנתא|כתובתהנכס|סוגהנכס|propertytype)/.test(kk) && !no) has.add('property')
+    if (/(hasproperty|ownproperty|ownsproperty|ישנכס|ישלךנכס|נכסיםבבעלות|נכסבבעלות|בעלנכס|ישדירה|ישלךדירה)/.test(kk) && !no && (yes(v) || pickEnum(v, PROP))) has.add('property')
+    if (/(דגם|יצרן|שנתייצור|שנתרכב|שווירכב|שוויהרכב|carmodel|carmake|vehicle)/.test(kk) && !no) has.add('car')
+    if (/(hascar|ownscar|ישרכב|ישלךרכב|רכבבבעלות|בעלותעלרכב)/.test(kk) && yes(v)) has.add('car')
+    if (/(מחזורשנתי|מחזורעסקי|turnover|revenue|שםהעסק|ותקהעסק|סוגהעסק|businessname)/.test(kk) && !no) has.add('business')
+    if (/(hasbusiness|ישעסק|ישלךעסק|בעלעסק)/.test(kk) && yes(v)) has.add('business')
+  }
+  return (['property', 'car', 'business'] as LeadKind[]).filter((k) => has.has(k))
+}
+const ASSET_HE: Record<LeadKind, string> = { property: 'נכס', car: 'רכב', business: 'עסקי' }
+/** התווית: אחד — הסוג; שניים — "נכס + רכב"; שלושה — "הכל" */
+export const assetsLabel = (a: LeadKind[]): string => a.length >= 3 ? 'הכל' : a.map((k) => ASSET_HE[k]).join(' + ')
+
 /** סוג התיק. שדה סוג מפורש גובר; אחרת מילים. אין סימן — null (הדף מניח נכס, כמו היום). */
 export function leadKind(l: LeadBase): LeadKind | null {
   const typed = String(l.ctype ?? '')
@@ -26,6 +55,8 @@ export function leadKind(l: LeadBase): LeadKind | null {
         : /נכס|משכנתא|משכנתה|דירה|בית|mortgage|property|home|real ?estate|איחוד/i.test(t) ? 'property' : null
   if (typed) { const k = fromWords(typed); if (k) return k }
   const head = fromWords([l.campaign, l.ad, l.note].filter(Boolean).join(' ')); if (head) return head
+  /* כמה סוגים בלי קמפיין שמכריע — הבטוחה החזקה קובעת את הטופס: נכס, אחר כך עסק, אחר כך רכב */
+  const as = leadAssets(l); if (as.length) return as.includes('property') ? 'property' : as.includes('business') ? 'business' : 'car'
   /* בשדות: שם של שאלה ("האם יש רכב?") הוא לא המוצר — לפי שמות שדות מובהקים, ואחר כך לפי התשובות בלבד */
   const A = Object.entries(l.answers ?? {}), keys = A.map(([k]) => nk(k))
   if (keys.some((k) => /(מחזורשנתי|מחזורעסקי|turnover|revenue|שםהעסק|ותקהעסק|סוגהעסק|businessname)/.test(k))) return 'business'
@@ -108,7 +139,7 @@ const setPath = (o: Record<string, unknown>, path: string, v: unknown) => {
   cur[ks[ks.length - 1]!] = v
 }
 
-export interface LeadIntake { kind: LeadKind | null; intake: Record<string, unknown>; paths: string[]; interests: string[]; freeText: string }
+export interface LeadIntake { kind: LeadKind | null; assets: LeadKind[]; intake: Record<string, unknown>; paths: string[]; interests: string[]; freeText: string }
 /** ליד (אחרי leadFromPayload) → סוג + "הכר את הלקוח" מלא במה שהספק שלח במפורש + מלל לכל השאר */
 export function intakeFromLead(l: LeadBase, at: string): LeadIntake {
   const kind = leadKind(l), k: LeadKind = kind ?? 'property', A = l.answers ?? {}
@@ -147,5 +178,6 @@ export function intakeFromLead(l: LeadBase, at: string): LeadIntake {
   const lines = Object.entries(A).map(([key, v]) => '• ' + key + ': ' + String(v).trim()).filter((s) => s.length > 4)
   const head = 'פרטים מהליד' + (l.platform ? ' של ' + l.platform : '') + ' (' + at.slice(0, 10) + ')'
   const freeText = [head + ':', ...(l.campaign ? ['• קמפיין: ' + l.campaign] : []), ...(l.ad ? ['• מודעה: ' + l.ad] : []), ...(l.city ? ['• עיר: ' + l.city] : []), ...lines, ...(l.note ? ['• הערות: ' + l.note] : [])].join('\n')
-  return { kind, intake: x, paths, interests, freeText: lines.length || l.note || l.campaign || l.city ? freeText : '' }
+  const assets = leadAssets(l); if (kind && !assets.includes(kind)) assets.unshift(kind)
+  return { kind, assets: (['property', 'car', 'business'] as LeadKind[]).filter((q) => assets.includes(q)), intake: x, paths, interests, freeText: lines.length || l.note || l.campaign || l.city ? freeText : '' }
 }

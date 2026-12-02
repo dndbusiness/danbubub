@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { intakeFromLead, leadKind, numOf } from '@/lib/rules/lead-classify'
+import { assetsLabel, intakeFromLead, leadAssets, leadKind, numOf } from '@/lib/rules/lead-classify'
 
 const AT = '2026-12-02T10:00:00Z'
 describe('ליד מספק → סיווג + "הכר את הלקוח" (דן 2/12)', () => {
@@ -50,7 +50,7 @@ describe('פורמט ספק: "שם מלא / בחר גיל / יש לך נכסים
     'הערות נכסים': 'יש בבעלותנו דירה בשווי מוערך של כ1,900,000 עם משכנתא', 'מעוניין בתיקון BDI?': 'כן', 'פידיון של הפנסיה בשנה האחרונה': 'לא',
   }
   const r = intakeFromLead({ name: 'לקוח בדיקה', answers: body }, AT)
-  it('"האם יש רכב: קיים" לא הופך ליד רכב — נכס (יש דירה)', () => { expect(r.kind).toBe('property') })
+  it('"האם יש רכב: קיים" + דירה — הטופס: נכס; הסיווג: נכס + רכב', () => { expect(r.kind).toBe('property'); expect(r.assets).toEqual(['property', 'car']); expect(assetsLabel(r.assets)).toBe('נכס + רכב') })
   it('השדות: גיל, הכנסות (שני לווים), סכום, מטרה, נכס, אשראי, חובות, מסלול, ותק, שווי מההערות', () => {
     expect((r.intake.borrowers as Record<string, unknown>[])).toEqual([{ name: 'לקוח בדיקה', age: 42, income: 15000, emp: 'salaried', seniority: 12 }, { income: 9000 }])
     expect(r.intake).toMatchObject({ request: { amount: 40000, purpose: 'any' }, property: { type: 'apartment', value: 1900000 }, credit: { restricted: false, execution: false, checks: true }, balLoans: 25000, track: 'nonbank' })
@@ -60,4 +60,19 @@ describe('פורמט ספק: "שם מלא / בחר גיל / יש לך נכסים
     expect(r.interests).toEqual(['החזר מס', 'תיקון BDI'])
     expect(r.freeText).toContain('• קרן השתלמות: כן'); expect(r.freeText).toContain('• הערות מצב תעסוקתי: עובד כמנהל בחברה פרטית')
   })
+})
+
+describe('סיווג לפי מה שיש ללקוח (דן 2/12: רכב / נכס / עסקי · שניים · הכל)', () => {
+  it('רק נכס → נכס', () => { const a = leadAssets({ answers: { 'יש לך נכסים?': 'דירה', 'האם יש רכב': 'אין' } }); expect(a).toEqual(['property']); expect(assetsLabel(a)).toBe('נכס') })
+  it('רק רכב → רכב (הטופס: רכב)', () => { const l = { answers: { 'יש לך נכסים?': 'לא', 'האם יש רכב': 'קיים' } }; expect(leadAssets(l)).toEqual(['car']); expect(leadKind(l)).toBe('car') })
+  it('נכס + עסק → "נכס + עסקי"', () => { expect(assetsLabel(leadAssets({ answers: { 'שווי הנכס': '2M', 'מחזור שנתי': '1.5M' } }))).toBe('נכס + עסקי') })
+  it('שלושתם → "הכל"', () => {
+    const l = { answers: { 'יש לך נכסים?': 'דירה', 'האם יש רכב': 'כן', 'יש לך עסק?': 'כן' } }
+    expect(leadAssets(l)).toEqual(['property', 'car', 'business']); expect(assetsLabel(leadAssets(l))).toBe('הכל'); expect(leadKind(l)).toBe('property')
+  })
+  it('קמפיין רכב + דירה בשדות → נכס + רכב, הטופס לפי הקמפיין (רכב)', () => {
+    const l = { campaign: 'הלוואה כנגד רכב', answers: { 'יש לך נכסים?': 'דירה' } }
+    expect(leadAssets(l)).toEqual(['property', 'car']); expect(leadKind(l)).toBe('car')
+  })
+  it('אין שום סימן → ריק', () => { expect(leadAssets({ answers: { 'הכנסה': '10000' } })).toEqual([]) })
 })
