@@ -3316,9 +3316,9 @@ function vClient(id) {
         detailsCard(c) + (lead ? '<p class="hint">הגיע מליד: ' + esc(lead.name) + ' · ' + esc([lead.campaign, lead.platform, lead.marketer].filter(Boolean).join(' · ')) + '</p>' : '') + privCard(c) +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:16px">' + clientNotesCard(c) +
-        (!S.isOwner ? '' : '<section class="card"><header><h2>תנועות</h2>' + (w ? '<button class="btn small" data-act="payIn">+ תקבול</button><button class="btn small" data-act="payOut">+ הוצאה ישירה</button>' : '') + '</header>' +
+        (!S.isOwner ? '' : '<section class="card"><header><h2>תנועות</h2>' + (w ? '<button class="btn small" data-act="payIn">+ תקבול</button><button class="btn small" data-act="payOut">+ הוצאה ישירה</button>' : '') + (S.canTask ? '<button class="btn small ghost" data-txtask="" data-txclient="' + esc(c.id) + '">📌 משימה לדן</button>' : '') + '</header>' +
           (m.txs.length ? '<div class="scroll"><table><tbody>' + m.txs.sort((a, b) => String(b.date).localeCompare(a.date)).map((t) =>
-            '<tr><td class="num">' + dLabel(t.date) + '</td><td><span class="pill ' + (t.nature === 'income' ? 'actual' : 'muted') + '">' + L.nature[t.nature] + '</span></td><td class="wide">' + esc(t.description || t.category || '') + '</td><td>' + money(t.net, { cents: true, tone: t.nature === 'income' ? 'actual' : '' }) + '</td></tr>').join('') + '</tbody></table></div>'
+            '<tr><td class="num">' + dLabel(t.date) + '</td><td><span class="pill ' + (t.nature === 'income' ? 'actual' : 'muted') + '">' + L.nature[t.nature] + '</span></td><td class="wide">' + esc(t.description || t.category || '') + '</td><td>' + money(t.net, { cents: true, tone: t.nature === 'income' ? 'actual' : '' }) + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-txtask="' + esc(t.id) + '" title="משימה לדן על התנועה הזו" aria-label="משימה לדן על התנועה">📌</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
             : '<p class="empty">אין תנועות</p>') + '</section>') +
         (tix.length ? '<section class="card"><header><h2>פניות שירות</h2></header>' + tix.map((x) => '<div class="check"><span class="grow">' + esc(x.subject) + '</span><span class="pill ' + (x.status === 'closed' ? 'actual' : 'expected') + '">' + L.ticket[x.status] + '</span></div>').join('') + '</section>' : '') +
         '<section class="card"><header><h2>יומן</h2></header>' +
@@ -3812,6 +3812,7 @@ function taskCard(t, t0) {
       (w ? '<select class="f small" data-taskprio="' + esc(t.id) + '" aria-label="דחיפות">' + Object.entries(L.priority).map(([k, v]) => '<option value="' + k + '"' + ((t.priority || 'normal') === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' : '<span class="pill ' + tone + '">' + (L.priority[t.priority] || 'רגילה') + '</span>') + '</div>' +
     '<div class="row" style="margin-top:8px">' + respChip(taskResp(t)) + (c ? '<button class="chip client" data-client="' + esc(c.id) + '">' + esc(c.name) + ' ↗</button>' : t.clientName ? '<span class="chip">' + esc(t.clientName) + '</span>' : '') +
       (!c && t.leadId && S.leads.has(t.leadId) ? '<a class="chip" href="#" data-leadopen="' + esc(t.leadId) + '">ליד: ' + esc(S.leads.get(t.leadId).name || '') + ' ↗</a>' : '') +
+      (t.txId && S.transactions.has(t.txId) ? '<button class="chip" data-edittx="' + esc(t.txId) + '">💰 התנועה ↗</button>' : '') + (t.alarm && t.time ? '<span class="chip" title="שעון מעורר' + (n(t.alarmBefore) ? ' · ' + n(t.alarmBefore) + ' דק׳ מראש' : '') + '">⏰</span>' : '') +
       (t.due ? '<span class="pill ' + (late ? 'open' : t.due === t0 ? 'committed' : 'muted') + '">' + (late ? 'באיחור · ' : '') + dLabel(t.due) + (t.time ? ' ' + esc(t.time) : '') + '</span>' : '<span class="hint">בלי תאריך</span>') +
       (late && carried(t) > 0 ? '<span class="chip age">נגרר ' + carried(t) + ' ימים</span>' : '') + tmrBtn(t) + '<span class="grow"></span>' +
       (w && t.status !== 'done' && t.etaAsk && c ? '<button class="btn small primary" data-etaask="' + esc(c.id) + '">📅 ענה: מתי נסגר</button>' : '') +
@@ -3929,7 +3930,7 @@ function vTx() {
   return '<section class="card"><div class="row" style="margin-bottom:10px">' +
       '<input class="f search" id="fTxQ" type="search" placeholder="חיפוש לפי ספק, תיאור, לקוח, קטגוריה…" value="' + esc(f.txQ) + '" aria-label="חיפוש תנועות">' +
       sel('fTxNature', 'סוג', [['', 'כל הסוגים'], ...Object.entries(L.nature).filter(([k]) => k !== 'advance' || canSeeDiv('finance'))], f.txNature) + sel('fTxMonth', 'חודש', [['', 'כל החודשים'], ...months.map((m) => [m, mLabel(m)])], f.txMonth) +
-      (S.canWrite ? '<button class="btn primary" data-act="newTx">+ תנועה</button>' : S.canExpense ? '<button class="btn primary" data-act="partnerExpense">+ הוצאה</button>' : '') + '<button class="btn" data-act="exportTx">ייצוא</button>' +
+      (S.canWrite ? '<button class="btn primary" data-act="newTx">+ תנועה</button>' : S.canExpense ? '<button class="btn primary" data-act="partnerExpense">+ הוצאה</button>' : '') + (S.canTask ? '<button class="btn" data-txtask="">📌 משימה לדן</button>' : '') + '<button class="btn" data-act="exportTx">ייצוא</button>' +
     '</div>' +
     (rows.length ? '<div class="scroll"><table><thead><tr><th>תאריך</th><th>סוג</th><th>ספק / תיאור</th><th>לקוח</th><th>קטגוריה</th><th>נטו</th><th>ברוטו</th><th></th></tr></thead><tbody>' +
       rows.map((t) => { const c = t.clientId && S.clients.get(t.clientId);
@@ -3937,7 +3938,7 @@ function vTx() {
           '<td class="wide">' + esc(t.counterparty || t.description || '—') + (t.review && t.review !== 'ok' ? ' <span class="pill expected">' + (L.review[t.review] || t.review) + '</span>' : '') + (t.deductible === false && t.nature === 'expense' ? ' <span class="pill muted">לא מוכרת</span>' : '') + (t.nature === 'income' && !isConfirmed(t) ? ' <span class="pill expected">ממתין לאישור</span>' : '') + '</td>' +
           '<td class="wide">' + (c ? '<button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button>' : '—') + '</td><td>' + esc(t.category || '—') + '</td>' +
           '<td>' + money(t.net, { cents: true, tone: t.nature === 'income' ? 'actual' : '' }) + '</td><td>' + money(t.gross, { cents: true, tone: 'muted' }) + '</td>' +
-          '<td>' + ((S.canWrite || (S.canExpense && t.nature === 'expense')) ? '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">עריכה</button>' : '') + '</td></tr>'; }).join('') +
+          '<td>' + ((S.canWrite || (S.canExpense && t.nature === 'expense')) ? '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">עריכה</button>' : '') + (S.canTask ? '<button class="btn small ghost" data-txtask="' + esc(t.id) + '" title="משימה לדן על התנועה הזו" aria-label="משימה לדן על התנועה">📌</button>' : '') + '</td></tr>'; }).join('') +
       '</tbody><tfoot><tr><td colspan="5">' + rows.length + ' תנועות</td><td>' + money(tot, { cents: true }) + '</td><td></td><td></td></tr></tfoot></table></div>'
       : '<p class="empty">אין תנועות שתואמות לסינון</p>') + '</section>';
 }
@@ -4937,6 +4938,27 @@ function refiOf(c, t0 = today()) {
       return { c, i, bank: s.bank, balloon: !!s.balloon, end, from, due: t0 >= from && !((c.refi || {})[i] && c.refi[i].done) }; });
 }
 const refiDue = () => live(S.clients).flatMap((c) => refiOf(c)).filter((x) => x.due);
+/* ══ בלונים — פונקציות טהורות (דן 2/12: "אזור של בלונים לפתרונות מימון — מעקב בלונים של תיקים שלנו") ══
+   כל הגשה שבוצעה ומסומנת "בלון": מתי הכסף הועבר, לכמה חודשים, מתי הבלון נגמר, ומתי מתחילים להציע מחזור (3 חודשים לפני).
+   state: missing = חסר תאריך העברה / חודשים · done = טופל · past = הבלון כבר הסתיים · due = הגיע הזמן (3 חודשים לפני) ·
+          soon = עד חצי שנה לפני התזכורת · later = רחוק */
+function balloonRows(clients, t0) {
+  const out = [];
+  for (const c of clients || []) {
+    if (!c || c.deletedAt || (c.division || 'finance') !== 'finance') continue;
+    (c.submissions || []).forEach((s, i) => {
+      if (!s || s.status !== 'executed' || !s.balloon) return;
+      const months = Number(s.months) || 0, start = s.transferredAt || null, done = !!((c.refi || {})[i] && c.refi[i].done);
+      if (!months || !start) return out.push({ c, i, bank: s.bank || '', amount: Number(s.amount) || 0, start, months, end: null, from: null, left: null, state: done ? 'done' : 'missing' });
+      const end = addMonths(start, months), from = addMonths(end, -REFI_MONTHS_BEFORE), left = Math.round((Date.parse(end) - Date.parse(t0)) / (30.44 * 864e5));
+      const state = done ? 'done' : end < t0 ? 'past' : t0 >= from ? 'due' : addMonths(from, -6) <= t0 ? 'soon' : 'later';
+      out.push({ c, i, bank: s.bank || '', amount: Number(s.amount) || 0, start, months, end, from, left, state });
+    });
+  }
+  const rank = { due: 0, past: 1, missing: 2, soon: 3, later: 4, done: 5 };
+  return out.sort((a, b) => rank[a.state] - rank[b.state] || String(a.end || '9').localeCompare(String(b.end || '9')));
+}
+/* ══ סוף בלונים ══ */
 /* ── תיק תקוע: 3 ימי עבודה (א׳–ה׳) בלי תזוזה — בלי שינוי, הערה או משימה שבוצעה ── */
 function bizDaysSince(iso, t0 = today()) { if (!iso) return 99; let d = String(iso).slice(0, 10), k = 0; while (d < t0 && k < 99) { d = addDays(d, 1); const wd = new Date(d + 'T12:00:00Z').getUTCDay(); if (wd !== 5 && wd !== 6) k++; } return k; }
 function lastMove(c) { const acts = [c.updatedAt, ...(c.log || []).slice(0, 1).map((e) => e.at), ...live(S.tasks).filter((t) => t.clientId === c.id && t.doneAt).map((t) => t.doneAt)].filter(Boolean).sort(); return acts[acts.length - 1] || c.createdAt; }
@@ -7738,6 +7760,13 @@ const CALL_ALERTS = [10, 5, 0], CALL_GRACE_MIN = 30;
 const callMin = (iso) => { const [d, t] = String(iso || '').split('T'), [y, mo, da] = String(d).split('-').map(Number), [h, mi] = String(t || '00:00').split(':').map(Number); return Date.UTC(y, (mo || 1) - 1, da || 1, h || 0, mi || 0) / 60000; };
 const callAtOf = (t) => t && t.due && t.time ? t.due + 'T' + String(t.time).slice(0, 5) : null;
 const isCallTask = (t) => !!t && t.kind === 'call' && !!t.leadId;
+/** שעון מעורר במשימה רגילה (דן 2/12): התראה מראש (before דק׳, אם נבחר) ובשעה עצמה — עד חצי שעה אחרי. null = לא עכשיו */
+function alarmStage(at, now, before = 0) {
+  if (!at || !now) return null; const diff = callMin(at) - callMin(now), b = Math.max(0, Number(before) || 0);
+  if (diff > b || diff < -CALL_GRACE_MIN) return null;
+  return diff > 0 ? b : 0;
+}
+const isAlarmTask = (t) => !!t && !!t.alarm && !!t.due && !!t.time && !isCallTask(t);
 /** איזו התראה מגיעה עכשיו: 10 (עשר דקות לפני), 5 (חמש לפני), 0 (הגיעה השעה — עד חצי שעה אחרי), או null */
 function callAlertStage(at, now) {
   if (!at || !now) return null; const diff = callMin(at) - callMin(now);
@@ -7855,7 +7884,8 @@ function callPopClose(mark = true) { const el = document.getElementById('callpop
 function callTick() {
   if (!S.ready || isLocked() || !S.me || !S.me.id) return;
   const now = localNow(), seen = callSeen();
-  const due = live(S.tasks).filter((t) => isCallTask(t) && t.status !== 'done' && isMyTask(t)).map((t) => ({ t, at: callAtOf(t), st: callAlertStage(callAtOf(t), now) })).filter((x) => x.st != null).sort((a, b) => a.at.localeCompare(b.at));
+  const due = live(S.tasks).filter((t) => (isCallTask(t) || isAlarmTask(t)) && t.status !== 'done' && isMyTask(t))
+    .map((t) => ({ t, at: callAtOf(t), st: isCallTask(t) ? callAlertStage(callAtOf(t), now) : alarmStage(callAtOf(t), now, t.alarmBefore) })).filter((x) => x.st != null).sort((a, b) => a.at.localeCompare(b.at));
   const el = document.getElementById('callpop');
   if (el && !due.some((x) => x.t.id === el.dataset.tid)) callPopClose(false); // בוטלה / בוצעה / עברה חצי שעה
   const x = due.find((y) => !seen.has(y.t.id + '|' + y.at + '|' + y.st)); if (!x) return;
@@ -7863,6 +7893,20 @@ function callTick() {
   if (el && el.dataset.k) callSeenAdd(el.dataset.k);
   CALL_POP = k; const l = S.leads.get(x.t.leadId) || {}, wa = l.phone && waLink(l.phone), now0 = x.st === 0;
   const box = el || document.createElement('div'); box.id = 'callpop'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-modal', 'true'); box.dataset.k = k; box.dataset.tid = x.t.id; box.className = now0 ? 'now' : '';
+  if (isAlarmTask(x.t)) { /* שעון מעורר — המשימה עצמה, בלי ליד */
+    const c = x.t.clientId && S.clients.get(x.t.clientId);
+    box.innerHTML = '<div class="cpin"><div class="cpwhen">' + (now0 ? '⏰ הגיעה השעה — ' + esc(x.t.time) : '⏰ בעוד ' + x.st + ' דקות — ' + esc(x.t.time)) + '</div>' +
+      '<h1>' + esc(x.t.title) + '</h1>' + (c ? '<div class="cpphone">' + esc(c.name) + '</div>' : '') + (x.t.notes ? '<p class="cpnote">' + esc(x.t.notes) + '</p>' : '') +
+      '<div class="cpbtns">' + (c ? '<button class="btn" data-client="' + esc(c.id) + '" data-cpclose>ללקוח</button>' : '') + (x.t.txId && S.transactions.has(x.t.txId) ? '<button class="btn" data-edittx="' + esc(x.t.txId) + '" data-cpclose>לתנועה</button>' : '') +
+      '<button class="btn primary" data-alarmdone="' + esc(x.t.id) + '">✓ בוצעה</button><button class="btn" data-alarmsnooze="' + esc(x.t.id) + '">💤 עוד 10 דק׳</button>' +
+      '<button class="btn small ghost cpok" data-cpclose>' + (now0 ? 'סגור' : 'הבנתי — תזכיר בשעה') + '</button></div>';
+    if (!el) document.body.appendChild(box);
+    try { box.querySelector('.btn.primary').focus(); } catch (e) {}
+    try { if ('Notification' in window && Notification.permission === 'granted') new Notification('⏰ ' + x.t.title, { body: (now0 ? 'עכשיו' : 'בעוד ' + x.st + ' דק׳') + (c ? ' · ' + c.name : ''), tag: 'alarm-' + x.t.id, requireInteraction: true }); } catch (e) {}
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); [0, 0.45, 0.9].forEach((d0) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.value = 0.12; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + d0); o.stop(ac.currentTime + d0 + 0.3); }); } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {}
+    return;
+  }
   box.innerHTML = '<div class="cpin"><div class="cpwhen">' + (now0 ? '⏰ הגיעה השעה — ' + esc(x.t.time) : '⏰ בעוד ' + x.st + ' דקות — ' + esc(x.t.time)) + '</div>' +
     '<h1>לחזור ל' + esc(l.name || x.t.title) + '</h1><div class="cpphone num">' + esc(normPhone(l.phone) || '') + '</div>' + (x.t.callNote ? '<p class="cpnote">' + esc(x.t.callNote) + '</p>' : '') +
     '<div class="cpbtns">' + (l.phone ? '<a class="btn primary" href="tel:' + esc(normPhone(l.phone)) + '">📞 חיוג</a>' + (wa ? '<a class="btn" href="' + esc(wa) + '" target="_blank" rel="noopener">וואטסאפ</a>' : '') : '') +
@@ -10579,13 +10623,61 @@ function vSubsStatus() {
     (L2.length ? SUB_GROUPS.map(group).join('') + byLender : '<p class="empty">' + (q ? 'אין הגשות שמתאימות לחיפוש.' : 'אין עדיין הגשות לגופים.') + '</p>') +
     '<p class="hint">תיקים מבוטלים, אבודים ו"לא אושר" לא מוצגים. הסטטוס של כל הגשה מתעדכן בכרטיס הלקוח ← "גופי מימון".</p>';
 }
-function vLendersTab() { const d = screenDiv('lendDiv'), v = S.f.lendView === 'contacts' ? 'contacts' : S.f.lendView === 'subs' ? 'subs' : S.f.lendView === 'dash' ? 'dash' : S.f.lendView === 'signs' ? 'signs' : 'bodies';
-  const seg = '<div class="seg" role="group" aria-label="תצוגה" style="margin:0 0 12px">' + (d === 'realestate' ? '' : '<button data-lendview="dash" aria-pressed="' + (v === 'dash') + '">📊 ציר הגשות</button><button data-lendview="subs" aria-pressed="' + (v === 'subs') + '">סטטוס בקשות</button>') + '<button data-lendview="signs" aria-pressed="' + (v === 'signs') + '">מסמכים לחתימה</button>' + '<button data-lendview="bodies" aria-pressed="' + (v === 'bodies') + '">' + (d === 'realestate' ? 'יזמים' : 'גופי מימון') + '</button><button data-lendview="contacts" aria-pressed="' + (v === 'contacts') + '">אנשי קשר <span class="hint">' + live(S.contacts || new Map()).length + '</span></button></div>';
+function vLendersTab() { const d = screenDiv('lendDiv'), v = ['contacts', 'subs', 'dash', 'signs', 'balloons', 'remort'].includes(S.f.lendView) ? S.f.lendView : 'bodies';
+  const seg = '<div class="seg" role="group" aria-label="תצוגה" style="margin:0 0 12px">' + (d === 'realestate' ? '' : '<button data-lendview="dash" aria-pressed="' + (v === 'dash') + '">📊 ציר הגשות</button><button data-lendview="subs" aria-pressed="' + (v === 'subs') + '">סטטוס בקשות</button><button data-lendview="balloons" aria-pressed="' + (v === 'balloons') + '">🎈 בלונים</button><button data-lendview="remort" aria-pressed="' + (v === 'remort') + '">🏠 נדל״ן ← משכנתא</button>') + '<button data-lendview="signs" aria-pressed="' + (v === 'signs') + '">מסמכים לחתימה</button>' + '<button data-lendview="bodies" aria-pressed="' + (v === 'bodies') + '">' + (d === 'realestate' ? 'יזמים' : 'גופי מימון') + '</button><button data-lendview="contacts" aria-pressed="' + (v === 'contacts') + '">אנשי קשר <span class="hint">' + live(S.contacts || new Map()).length + '</span></button></div>';
   if (v === 'contacts') return seg + vContacts();
   if (v === 'signs') return seg + vSignDocs();
+  if (v === 'balloons' && d !== 'realestate') return seg + vBalloons();
+  if (v === 'remort' && d !== 'realestate') return seg + vReMortgage();
   if (v === 'dash' && d !== 'realestate') { S._divOnly = d; try { return seg + divSeg('lendDiv', d) + vSubsDash(); } finally { S._divOnly = null; } }
   if (v === 'subs' && d !== 'realestate') { S._divOnly = d; try { return seg + divSeg('lendDiv', d) + vSubsStatus(); } finally { S._divOnly = null; } }
   S._divOnly = d; try { return seg + divSeg('lendDiv', d) + (d === 'realestate' ? vDevelopers() : vLenders()); } finally { S._divOnly = null; } }
+/* 🎈 בלונים — כל הבלונים של התיקים שבוצעו, עם תזכורת מחזור 3 חודשים לפני הסוף */
+const BAL_STATE = { due: ['open', 'הגיע הזמן — להציע מחזור'], past: ['open', 'הבלון הסתיים'], missing: ['expected', 'חסר תאריך / חודשים'], soon: ['committed', 'בקרוב'], later: ['muted', 'בתוקף'], done: ['actual', 'טופל'] };
+function vBalloons() {
+  const t0 = today(), all = balloonRows(live(S.clients), t0), f = S.f.balState || '', rows = f ? all.filter((r) => r.state === f) : all.filter((r) => r.state !== 'done');
+  const cnt = (k) => all.filter((r) => r.state === k).length, sum = (k) => all.filter((r) => r.state === k).reduce((a, r) => a + r.amount, 0);
+  const tile = (k, label) => '<button class="card kpi' + (f === k ? ' on' : '') + '" data-balstate="' + (f === k ? '' : k) + '" style="text-align:start;cursor:pointer"><div class="hint">' + label + '</div><div class="num" style="font-size:22px"><span class="pill ' + BAL_STATE[k][0] + '">' + cnt(k) + '</span></div><div class="hint">' + (sum(k) ? plain(sum(k)) : '') + '</div></button>';
+  return '<p class="hint" style="margin:0 0 8px">כל ההגשות שבוצעו ומסומנות <b>בלון</b> (כרטיס הלקוח ← עריכת הגשות ← "בלון" + חודשים + תאריך העברה). 3 חודשים לפני סוף הבלון — "הגיע הזמן" ומשימה להציע מחזור.</p>' +
+    '<div class="grid4" style="margin-bottom:10px">' + tile('due', 'הגיע הזמן') + tile('past', 'הסתיים') + tile('soon', 'בחצי השנה הקרובה') + tile('missing', 'חסרים נתונים') + '</div>' +
+    (rows.length ? '<div class="card"><div class="scroll"><table><thead><tr><th>לקוח</th><th>גוף</th><th>סכום</th><th>הועבר</th><th>חודשים</th><th>סוף הבלון</th><th>נשאר</th><th>מצב</th><th></th></tr></thead><tbody>' +
+      rows.map((r) => '<tr><td class="wide"><button class="xlink" data-client="' + esc(r.c.id) + '"><b>' + esc(r.c.name) + '</b></button><div class="hint">' + esc(L.product[r.c.product] || '') + (r.c.resp ? ' · ' + esc(L.resp[r.c.resp] || '') : '') + '</div></td><td>' + esc(r.bank) + '</td>' +
+        '<td>' + (r.amount ? money(r.amount, { tone: 'muted' }) : '—') + '</td><td class="num">' + (r.start ? dLabel(r.start) : '—') + '</td><td class="num">' + (r.months || '—') + '</td><td class="num">' + (r.end ? dLabel(r.end) : '—') + '</td>' +
+        '<td class="num">' + (r.left == null ? '—' : r.left < 0 ? 'עבר' : r.left + ' חוד׳') + '</td><td><span class="pill ' + BAL_STATE[r.state][0] + '">' + BAL_STATE[r.state][1] + '</span></td>' +
+        '<td>' + (S.canTask && ['due', 'past', 'soon'].includes(r.state) ? '<button class="btn small" data-refitask="' + esc(r.c.id) + '|' + r.i + '">משימה</button><button class="btn small ghost" data-refidone="' + esc(r.c.id) + '|' + r.i + '">טופל</button>' : r.state === 'missing' ? '<button class="btn small ghost" data-client="' + esc(r.c.id) + '">להשלים</button>' : '') + '</td></tr>').join('') +
+      '</tbody><tfoot><tr><td colspan="2">' + rows.length + ' בלונים</td><td>' + money(rows.reduce((a, r) => a + r.amount, 0), { tone: 'muted' }) + '</td><td colspan="6"></td></tr></tfoot></table></div></div>'
+      : '<p class="empty">' + (f ? 'אין בלונים במצב הזה.' : 'אין עדיין הגשות שבוצעו עם בלון. מסמנים בכרטיס הלקוח ← עריכת הגשות ← "בלון".') + '</p>') +
+    (f !== 'done' && cnt('done') ? '<button class="btn small ghost" data-balstate="done">טופלו (' + cnt('done') + ')</button>' : '');
+}
+/* 🏠 לקוחות הר-אל נדל״ן שצריכים משכנתא (דן 2/12): ליד בפתרונות עם מקור "הר-אל נדל״ן" ותאריך לפנייה. התזכורת = מעקב הליד (משימה לאחראי ביום) */
+const reMortLeads = () => live(S.leads).filter((l) => l.reMortgage && !l.dupOf).sort((a, b) => String(a.followUp || '9').localeCompare(String(b.followUp || '9')));
+function vReMortgage() {
+  const t0 = today(), L2 = reMortLeads(), open = L2.filter((l) => isLeadOpen(l)), due = open.filter((l) => leadDue(l, t0));
+  return '<div class="row" style="align-items:center;margin:0 0 8px"><p class="hint grow" style="margin:0">לקוחות של הר-אל נדל״ן שיצטרכו משכנתא — מתי לפנות אליהם. ביום הזה נפתחת משימה לאחראי, והליד ממשיך בפתרונות כמו כל ליד.</p>' + (S.canTask ? '<button class="btn primary" data-act="reMortNew">+ לקוח נדל״ן למשכנתא</button>' : '') + '</div>' +
+    '<div class="grid4" style="margin-bottom:10px">' + kpi('לפנות היום / באיחור', '<span class="num">' + due.length + '</span>', '', null, due.length ? 'open' : '') + kpi('פתוחים', '<span class="num">' + open.length + '</span>', 'מתוך ' + L2.length, null) +
+      kpi('נסגרו', '<span class="num">' + L2.filter((l) => l.stage === 'won').length + '</span>', 'עברו ללקוח', null, 'actual') + '</div>' +
+    (L2.length ? '<div class="card"><div class="scroll"><table><thead><tr><th>שם</th><th>פרויקט / נכס</th><th>משכנתא</th><th>לפנות ב-</th><th>אחראי</th><th>סטטוס</th></tr></thead><tbody>' +
+      L2.map((l) => { const m = l.reMortgage || {}, d0 = leadDue(l, t0);
+        return '<tr class="clickable" data-lead="' + esc(l.id) + '"><td class="wide"><b>' + esc(l.name || '') + '</b><div class="hint num">' + esc(normPhone(l.phone) || '') + '</div></td><td>' + esc(m.project || '—') + (m.note ? '<div class="hint">' + esc(m.note) + '</div>' : '') + '</td>' +
+          '<td>' + (m.amount ? money(m.amount, { tone: 'muted' }) : '—') + '</td><td>' + (l.followUp ? '<span class="pill ' + (d0 ? 'open' : 'muted') + '">' + dLabel(l.followUp) + '</span>' : '—') + '</td><td>' + (l.resp ? respChip(l.resp) : '—') + '</td><td>' + leadPill(l) + '</td></tr>'; }).join('') + '</tbody></table></div></div>'
+      : '<p class="empty">עוד אין. "+ לקוח נדל״ן למשכנתא" — שם, טלפון, פרויקט, סכום משוער ומתי לפנות.</p>');
+}
+function reMortForm() {
+  const people = respEntries('finance');
+  drawer('לקוח הר-אל נדל״ן שצריך משכנתא', fi('name', 'שם *', '', 'text', 'required', true) + fi('phone', 'טלפון *', '', 'tel', 'dir="ltr" required') + fi('project', 'פרויקט / נכס', '') + fi('amount', 'משכנתא משוערת (₪)', '', 'number', 'min="0" step="10000"') +
+    fi('when', 'מתי לפנות *', addDays(today(), 30), 'date', 'required') + fs('resp', 'אחראי', people, (people.find(([k]) => k === 'nissim') || people[0] || ['dan'])[0]) + ft('note', 'הערה', ''),
+    async (d) => {
+      const ph = normPhone(d.phone); if (!String(d.name || '').trim() || !/^0\d{8,9}$/.test(ph)) return 'חסר שם או טלפון תקין'; if (!d.when) return 'חסר תאריך לפנייה';
+      const ex = live(S.leads).find((l) => normPhone(l.phone) === ph && !l.dupOf);
+      const rm = { project: String(d.project || '').trim(), amount: d.amount ? r2(d.amount) : null, note: String(d.note || '').trim(), at: stamp(), by: S.me.id };
+      if (ex) { await leadPatch(ex.id, { reMortgage: rm, followUp: d.when, fuManual: true, resp: ex.resp || d.resp, ...(LEAD_CLOSED.includes(ex.stage || 'new') ? {} : { stage: ex.stage === 'new' ? 'followup' : ex.stage }) }, '🏠 לקוח הר-אל נדל״ן — לפנות למשכנתא ב-' + dLabel(d.when) + (rm.project ? ' · ' + rm.project : ''), true); toast('נוסף לליד הקיים — ' + (ex.name || ph)); return; }
+      const id = uid();
+      await write('leads/' + id, { id, name: d.name.trim(), phone: ph, division: 'finance', source: 'reMortgage', channel: 'הר-אל נדל״ן', platform: 'הר-אל נדל״ן', marketer: 'הר-אל נדל״ן', ctype: 'נכסים', value: rm.amount, note: rm.note, resp: d.resp || null, stage: 'followup', followUp: d.when, fuManual: true, reMortgage: rm,
+        createdAt: stamp(), by: S.me.id, log: [{ at: stamp(), by: S.me.id, who: whoAmI(), text: '🏠 לקוח הר-אל נדל״ן שצריך משכנתא' + (rm.project ? ' · ' + rm.project : '') + ' — לפנות ב-' + dLabel(d.when), auto: true }] });
+      await leadFuTaskSync(S.leads.get(id) || { id, resp: d.resp, followUp: d.when, fuManual: true, stage: 'followup', name: d.name.trim() }).catch(() => {});
+      toast('נוסף — תזכורת ב-' + dLabel(d.when));
+    });
+}
 /* ═════════════ אנשי קשר — לשליחת מיילים לפי סיווג (ייבוא מאנשי הקשר של גוגל) ═════════════ */
 const CONTACT_CATS = [['bank', 'בנקים'], ['fund', 'גופי מימון וקרנות'], ['lawyer', 'עורכי דין'], ['appraiser', 'שמאים'], ['cpa', 'רו״ח והנהלת חשבונות'], ['developer', 'יזמים, קבלנים ומתווכים'], ['credit', 'נתוני אשראי'],
   ['insurance', 'ביטוח ופנסיה'], ['leads', 'ספקי לידים ושיווק'], ['gov', 'רשויות'], ['client', 'לקוחות'], ['team', 'צוות'], ['other', 'לא מסווג']];
@@ -11085,11 +11177,14 @@ function formTask(t, preset = {}) {
   drawer(isNew ? 'משימה חדשה' : 'עריכת משימה',
     fi('title', 'מה צריך לעשות? *', t.title || '', 'text', 'required', true) + fs('resp', 'אחראי', (() => { const es = respEntries(S.division === 'all' ? null : S.division).filter(([k]) => { const pd = PERSON_DIVS(k); return !pd || pd.some(canSeeDiv); }); const cur = taskResp(t) || 'dan'; return es.some(([k]) => k === cur) ? es : [...es, [cur, L.resp[cur] || cur]]; })(), taskResp(t) || 'dan') + fi('due', 'יום', t.due || '', 'date') +
     ((S.allowedDivs || DIVS).length > 1 ? fs('division', 'חברה (כשאין לקוח)', DIVS.map((d) => [d, L.division[d]]), t.division || (S.division !== 'all' ? S.division : taskDiv(t))) : '') +
-    fi('time', 'שעה', t.time || '', 'time') + fs('priority', 'עדיפות', Object.entries(L.priority), t.priority || 'normal') + fs('repeatDays', 'חוזרת', [['', 'לא חוזרת'], ['1', 'כל יום'], ['7', 'כל שבוע'], ['14', 'כל שבועיים'], ['30', 'כל חודש']], String(t.repeatDays || '')) + fs('clientId', 'קשור ללקוח', clientOpts(), t.clientId || '') + ft('notes', 'פירוט / הערות', t.notes || ''),
+    fi('time', 'שעה', t.time || '', 'time') +
+    '<label class="check" style="align-self:end"><input type="checkbox" name="alarm"' + (t.alarm ? ' checked' : '') + '> ⏰ שעון מעורר — מסך מלא וצליל בשעה</label>' + fs('alarmBefore', 'התראה מראש', [['0', 'רק בשעה'], ['5', '5 דק׳ לפני'], ['10', '10 דק׳ לפני'], ['30', 'חצי שעה לפני'], ['60', 'שעה לפני']], String(t.alarmBefore || 0)) +
+    fs('priority', 'עדיפות', Object.entries(L.priority), t.priority || 'normal') + fs('repeatDays', 'חוזרת', [['', 'לא חוזרת'], ['1', 'כל יום'], ['7', 'כל שבוע'], ['14', 'כל שבועיים'], ['30', 'כל חודש']], String(t.repeatDays || '')) + fs('clientId', 'קשור ללקוח', clientOpts(), t.clientId || '') + ft('notes', 'פירוט / הערות', t.notes || ''),
     async (d) => {
       if (!String(d.title || '').trim()) return 'חסרה כותרת';
+      if (d.alarm && (!d.due || !d.time)) return 'לשעון מעורר צריך תאריך ושעה';
       const id = isNew ? uid() : t.id, au = userOfResp(d.resp);
-      const body = { ...t, id, title: d.title.trim(), resp: d.resp, assigneeId: au || null, due: d.due || null, time: d.time || null, priority: d.priority, repeatDays: d.repeatDays ? Number(d.repeatDays) : null, clientId: d.clientId || null, notes: d.notes, division: (d.clientId && cDiv(d.clientId)) || d.division || (S.division !== 'all' ? S.division : (S.allowedDivs || DIVS)[0]), updatedAt: stamp(), ...(isNew ? { createdAt: stamp(), createdBy: S.me.id, status: 'open' } : {}) };
+      const body = { ...t, id, title: d.title.trim(), resp: d.resp, assigneeId: au || null, due: d.due || null, time: d.time || null, alarm: !!d.alarm, alarmBefore: d.alarm ? Number(d.alarmBefore || 0) : 0, priority: d.priority, repeatDays: d.repeatDays ? Number(d.repeatDays) : null, clientId: d.clientId || null, notes: d.notes, division: (d.clientId && cDiv(d.clientId)) || d.division || (S.division !== 'all' ? S.division : (S.allowedDivs || DIVS)[0]), updatedAt: stamp(), ...(isNew ? { createdAt: stamp(), createdBy: S.me.id, status: 'open' } : {}) };
       await write('tasks/' + id, body);
       if (body.clientId) { const ch = isNew ? 'משימה חדשה' : [t.title !== body.title && 'כותרת', taskResp(t) !== d.resp && 'אחראי', (t.due || null) !== body.due && 'תאריך'].filter(Boolean).join(', ');
         if (isNew || ch) await logClient(body.clientId, (isNew ? 'משימה חדשה: ' : 'משימה עודכנה (' + ch + '): ') + body.title + ' → ' + (L.resp[d.resp] || '') + (body.due ? ' · ' + dLabel(body.due) : '') + ' · ' + (nameOf(S.me.id) || '')).catch(() => {}); }
@@ -11796,7 +11891,8 @@ function vLanes() {
           '<input class="cb" type="checkbox" data-taskdone="' + esc(t.id) + '"' + (t.status === 'done' ? ' checked' : '') + (w ? '' : ' disabled') + ' aria-label="בוצע: ' + esc(t.title) + '">' +
           '<span class="txt">' + linkify(t.title) + '</span>' + tmrBtn(t) + (w ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</div>' +
           (t.notes ? '<p class="sub">' + linkify(t.notes, 180) + '</p>' : '') +
-          ((c || t.clientName || k > 0 || t.priority === 'high' || t.priority === 'urgent') ? '<div class="meta">' + (c ? '<button class="chip client" data-client="' + esc(c.id) + '">' + esc(c.name) + ' ↗</button>' : t.clientName ? '<span class="chip">' + esc(t.clientName) + '</span>' : '') +
+          ((c || t.clientName || k > 0 || t.priority === 'high' || t.priority === 'urgent' || t.txId || t.alarm) ? '<div class="meta">' + (c ? '<button class="chip client" data-client="' + esc(c.id) + '">' + esc(c.name) + ' ↗</button>' : t.clientName ? '<span class="chip">' + esc(t.clientName) + '</span>' : '') +
+            (t.txId && S.transactions.has(t.txId) ? '<button class="chip" data-edittx="' + esc(t.txId) + '">💰 התנועה ↗</button>' : '') + (t.alarm && t.time ? '<span class="chip" title="שעון מעורר">⏰</span>' : '') +
             (k > 0 ? '<span class="chip age">נגרר ' + k + ' ימים</span>' : '') + (t.priority === 'high' || t.priority === 'urgent' ? '<span class="chip age">' + L.priority[t.priority] + '</span>' : '') + '</div>' : '') + '</li>'; }).join('') + '</ul>'
         : '<p class="empty">אין משימות פתוחות</p>') +
       (S.f.laneAhead ? laneAhead(all, t0, w) : later ? '<p style="padding:0 14px 8px"><button class="xlink hint" data-act="laneAhead">ועוד ' + later + ' לימים הבאים — הצג</button></p>' : '') +
@@ -14905,7 +15001,11 @@ document.addEventListener('click', async (e) => {
     if (d.calldone) return callDone(d.calldone);
     if (d.callsall != null) { S.f.callsAll = !S.f.callsAll; return render(); }
     if (d.callpdf != null) return callPdf();
-    if (d.cpclose != null) { callPopClose(); if (d.intake) return go('intake', d.intake); return; }
+    if (d.alarmdone) { const t = S.tasks.get(d.alarmdone); callPopClose(false); if (!t) return; await write('tasks/' + t.id, { status: 'done', doneAt: stamp(), doneBy: S.me.id }, 'update'); return toastUndo('המשימה בוצעה', () => taskReopen(S.tasks.get(t.id) || t)); }
+    if (d.alarmsnooze) { const t = S.tasks.get(d.alarmsnooze); callPopClose(false); if (!t) return; /* נודניק: השעה זזה 10 דקות מעכשיו */
+      const nx = new Date(Date.now() + 10 * 60e3), loc = new Date(nx.getTime() - nx.getTimezoneOffset() * 60000).toISOString();
+      await write('tasks/' + t.id, { due: loc.slice(0, 10), time: loc.slice(11, 16), alarmBefore: 0, updatedAt: stamp() }, 'update'); return toast('⏰ אזכיר שוב ב-' + loc.slice(11, 16)); }
+    if (d.cpclose != null) { callPopClose(); if (d.intake) return go('intake', d.intake); if (d.client) return go('client', d.client); if (d.edittx) return formTx(S.transactions.get(d.edittx)); return; }
     if (d.cbsnooze) return cbSet(d.cbsnooze, { at: addMinIso(10), on: true }, 'תזכורת — עוד 10 דקות');
     if (d.cboff) return cbSet(d.cboff, { on: false, offAt: stamp() }, 'התזכורת בוטלה (הסטטוס נשאר)');
     if (d.callend) return callEnd(d.callend);
@@ -15027,6 +15127,7 @@ document.addEventListener('click', async (e) => {
     if (d.viewdel) { if (!S.canWrite) return; const v = (S.settings.savedViews || []).find((x) => x.id === d.viewdel); if (!v || !confirm('למחוק את התצוגה "' + v.name + '"?')) return;
       await write('settings/main', { savedViews: (S.settings.savedViews || []).filter((x) => x.id !== d.viewdel) }, 'update'); return toast('התצוגה נמחקה'); }
     if (d.lendview) { S.f.lendView = d.lendview; return render(); }
+    if (d.balstate != null && el.matches('[data-balstate]')) { S.f.balState = d.balstate; return render(); }
     if (d.subgo) { const el = $('subg-' + d.subgo); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (d.ctcat) { S.f.ctCat = d.ctcat; return render(); }
     if (d.ctedit) { const c = S.contacts.get(d.ctedit); if (c && S.canWrite) return formContact(c); return; }
@@ -15284,6 +15385,10 @@ document.addEventListener('click', async (e) => {
       S.f.closeStep = Number(d.closeStep); return render();
     }
     if (d.edittx) return formTx(S.transactions.get(d.edittx));
+    /* דן 2/12: "אופציה להוסיף משימה באזור התנועות / התקבולים לעריכה של דן" */
+    if (d.txtask != null && el.matches('[data-txtask]')) { const t = d.txtask && S.transactions.get(d.txtask), cl = t && t.clientId ? S.clients.get(t.clientId) : d.txclient ? S.clients.get(d.txclient) : null;
+      return formTask(null, { resp: 'dan', priority: 'normal', title: t ? 'לבדוק / לתקן ' + (t.nature === 'income' ? 'תקבול' : L.nature[t.nature] || 'תנועה') + ': ' + (t.counterparty || t.description || '') + ' · ' + dLabel(t.date) + ' · ' + plain(Math.abs(n(t.net))) : '',
+        ...(t ? { txId: t.id } : {}), ...(cl ? { clientId: cl.id } : {}) }); }
     if (d.ikind && S.view.tab === 'intake') { const cid = S.view.clientId, x = JSON.parse(JSON.stringify(intakeDoc(cid))); x.kind = d.ikind; if (d.ikind === 'business') x.biz = { ...(x.biz || {}), on: true }; return write('intakes/' + cid, { ...x, id: cid, clientId: cid, updatedAt: stamp(), by: S.me.id }); }
     if (d.bizpick) { const cid = S.view.clientId, x = JSON.parse(JSON.stringify(intakeDoc(cid))), [fund, track] = d.bizpick.split(':'); if (!BIZ_FUNDS[fund]) return;
       x.biz = { ...(x.biz || {}), on: true, pick: { fund, track } }; await write('intakes/' + cid, { ...x, id: cid, clientId: cid, updatedAt: stamp(), by: S.me.id }); return toast('נבחר: ' + BIZ_FUNDS[fund].label + ' · ' + BIZ_FUNDS[fund].tracks[track].label); }
@@ -15348,6 +15453,7 @@ document.addEventListener('click', async (e) => {
           $('d_waqlabel').value = ''; return toast('הנוסח נשמר — יופיע לכל הלקוחות'); }
         case 'waCliOwn': { const ta = $('d_watxt'), to = document.querySelector('#layer [name=to]'), ph = normPhone(to ? to.value : ''); if (!ph) return;
           window.open('https://wa.me/972' + ph.replace(/^0/, '') + '?text=' + encodeURIComponent(ta ? ta.value : ''), '_blank', 'noopener'); return; }
+        case 'reMortNew': return reMortForm();
         case 'laCreate': { const name = ($('laName').value || '').trim(); if (!name) return toast('חסר שם הספק');
           const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'create', name, division: $('laDiv').value, campaign: $('laCamp').value, resp: $('laResp').value, ctype: $('laType').value }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
           if (!j.ok) return toast(j.error || 'לא נוצר'); S.leadApiNew = { conn: j.conn, key: j.key }; S.leadApiTest = null; S.laForm = {}; leadApiLoad(); return; }
