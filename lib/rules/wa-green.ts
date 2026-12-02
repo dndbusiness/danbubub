@@ -58,3 +58,21 @@ export function parseGreen(b: unknown): GreenParsed {
 
 /** הטלפון בפורמט של ה-CRM (05…) */
 export const greenPhone = (m: { from: string }) => fromWa(m.from)
+
+/**
+ * השלמה (דן 2/12: "שיסתנכרן כמו שצריך"): Green-API שומר יומן של ההודעות האחרונות (lastIncomingMessages / lastOutgoingMessages).
+ * שורה ביומן → אותו מבנה כמו webhook, כדי שתעבור באותו מסלול בדיוק (ומזהה ההודעה מונע כפילות).
+ */
+export function greenJournalToWebhook(item: unknown, instance: string): O | null {
+  const it = obj(item), id = str(it.idMessage), chatId = str(it.chatId)
+  if (!id || !chatId) return null
+  const out = str(it.type) === 'outgoing', tm = str(it.typeMessage) || 'textMessage'
+  const ext = obj(it.extendedTextMessage), text = str(it.textMessage) || str(ext.text)
+  return {
+    typeWebhook: out ? (it.sendByApi ? 'outgoingAPIMessageReceived' : 'outgoingMessageReceived') : 'incomingMessageReceived', instanceData: { idInstance: Number(instance) || instance }, timestamp: Number(it.timestamp) || 0, idMessage: id,
+    senderData: { chatId, sender: str(it.senderId) || chatId, senderName: str(it.senderName) || str(it.senderContactName), chatName: str(it.senderName) || str(it.senderContactName) },
+    messageData: { typeMessage: tm, textMessageData: { textMessage: text }, extendedTextMessageData: { text },
+      ...(it.downloadUrl ? { fileMessageData: { downloadUrl: str(it.downloadUrl), caption: str(it.caption), fileName: str(it.fileName), mimeType: str(it.mimeType) } } : {}),
+      ...(it.location ? { locationMessageData: obj(it.location) } : {}), ...(it.quotedMessage ? { quotedMessage: obj(it.quotedMessage) } : {}) },
+  }
+}
