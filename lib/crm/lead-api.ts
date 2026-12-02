@@ -9,6 +9,7 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { crmSettings } from '@/lib/crm/auth'
 import { apiKeyHash, keyOk, leadFromPayload, phoneVariants, type LeadConn } from '@/lib/crm/inbound'
+import { intakeFromLead, KIND_CTYPE } from '@/lib/rules/lead-classify'
 
 type Doc = Record<string, unknown>
 export interface ConnRec extends LeadConn { hash: string; prefix: string; active: boolean; createdAt: string; createdBy: string; count: number; lastAt: string | null; lastLead: string | null; deletedAt?: string | null }
@@ -40,13 +41,20 @@ export async function connByKey(key: string | null | undefined): Promise<ConnRec
   return r?.data ?? undefined
 }
 
-export type Ingest = { ok: true; id: string; duplicate?: boolean; dryRun?: boolean; lead?: Doc } | { ok: false; status: number; code: string; message: string }
+export type Ingest = { ok: true; id: string; duplicate?: boolean; dryRun?: boolean; lead?: Doc; intake?: Doc } | { ok: false; status: number; code: string; message: string }
 /** ליד אחד: בדיקה → כפילות (אותו טלפון ב-10 דקות = אותו ליד; כפילות מאוחרת מסומנת בדף כ"כפול") → שמירה */
 export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date(), dry = false): Promise<Ingest> {
   const s = await crmSettings() as Doc
   const r = leadFromPayload(body, now, { defaultResp: (s.defaultResp as Record<string, string | null>) ?? undefined, conn })
   if ('error' in r) return { ok: false, status: 400, code: 'invalid_argument', message: r.error }
-  if (dry) return { ok: true, id: r.id, dryRun: true, lead: { name: r.doc.name, phone: r.doc.phone, email: r.doc.email, campaign: r.doc.campaign, source: r.doc.platform, division: r.doc.division, resp: r.doc.resp, ctype: r.doc.ctype, answers: r.doc.answers } }
+  /* סיווג + "הכר את הלקוח" מהשדות של הספק (lib/rules/lead-classify.ts) — לא לנדל״ן */
+  const ik = r.doc.division === 'realestate' ? null : intakeFromLead(r.doc as never, String(r.doc.createdAt))
+  if (ik?.kind && !r.doc.ctype) r.doc.ctype = KIND_CTYPE[ik.kind]
+  if (ik && Array.isArray(r.doc.log) && r.doc.log[0]) {
+    const L0 = r.doc.log[0] as Doc; L0.text = String(L0.text) + (ik.kind ? ' · סווג: ' + KIND_CTYPE[ik.kind] : '') + (ik.paths.length ? ' · ' + ik.paths.length + ' שדות ב"הכר את הלקוח"' : '')
+  }
+  if (dry) return { ok: true, id: r.id, dryRun: true, lead: { name: r.doc.name, phone: r.doc.phone, email: r.doc.email, campaign: r.doc.campaign, source: r.doc.platform, division: r.doc.division, resp: r.doc.resp, ctype: r.doc.ctype, answers: r.doc.answers },
+    ...(ik ? { intake: { kind: ik.kind, filled: Object.fromEntries(ik.paths.map((p) => [p, p.split('.').reduce<unknown>((o, k) => (o as Doc | null)?.[k], ik.intake)])) } } : {}) }
   const phone = String(r.doc.phone || '')
   if (phone) {
     const [dup] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and deleted_at is null
@@ -56,6 +64,11 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   const [ex] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and doc_id = ${r.id}`
   if (ex) return { ok: true, id: r.id, duplicate: true }
   await writeDoc('leads/' + r.id, 'set', r.doc)
+  if (ik && (ik.paths.length || ik.freeText)) {
+    const [has] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'intakes' and doc_id = ${r.id}`
+    if (!has) await writeDoc('intakes/' + r.id, 'set', { ...ik.intake, id: r.id, clientId: r.id, freeText: ik.freeText,
+      fromSupplier: { at: r.doc.createdAt, source: r.doc.platform, paths: ik.paths, kindAuto: !!ik.kind }, createdAt: r.doc.createdAt, updatedAt: r.doc.createdAt, createdBy: 'api', by: 'api' })
+  }
   /* מונה בעדכון אחד במסד — כמה לידים במקביל לא דורסים זה את זה */
   if (conn) await sql`update crm_docs set data = data || jsonb_build_object('count', coalesce((data->>'count')::int, 0) + 1, 'lastAt', ${now.toISOString()}::text, 'lastLead', ${r.id}::text),
     seq = nextval('crm_docs_seq') where coll = 'leadApis' and doc_id = ${conn.id}`
