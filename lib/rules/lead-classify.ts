@@ -1,0 +1,127 @@
+/**
+ * ליד מספק → סיווג + "הכר את הלקוח" (דן 2/12: "יסווג בתוך המערכת, יתאים את כרטיס הלקוח ואת המוצרים והפתרונות שלנו,
+ * וגם בהכר את הלקוח יכניס את הפרטים לפי מה שהם שולחים").
+ *
+ * פונקציה טהורה. מה נעשה כאן:
+ *   1. סוג התיק — נכס / רכב / עסקי: לפי שדה סוג מפורש, ואם אין — לפי מילים בקמפיין, במודעה, בהערות ובתשובות.
+ *   2. שדות "הכר את הלקוח" — רק משדות שהספק שלח עם שם מוכר (סכום, שווי נכס, גיל, הכנסה, תעסוקה, BDI, רכב, עסק…).
+ *      בלי ניחוש: שדה עם שם לא מוכר או ערך שלא מתפרש — לא נכנס לטופס.
+ *   3. כל מה שהספק שלח (כולל מה שלא זוהה) נכתב במלל של השיחה — שם "Claude — מלא את השדות" מציע את השאר, ואדם מאשר (הנחיה 17).
+ * ההתאמה למוצרים (הגופים, קרנות לעסקים, גופים לרכב) נעשית בדף מהטופס — אותה פונקציה כמו בשיחה רגילה (fundMatch / bizFit).
+ */
+export type LeadKind = 'property' | 'car' | 'business'
+export const KIND_CTYPE: Record<LeadKind, string> = { property: 'נכסים', car: 'רכב', business: 'עסקים' }
+
+type Answers = Record<string, string>
+export interface LeadBase { name?: string; email?: string; city?: string; note?: string; campaign?: string; ad?: string; ctype?: string | null; platform?: string; answers?: Answers }
+
+const nk = (k: string) => String(k).toLowerCase().replace(/[\s_\-.'"״׳:/()]/g, '')
+
+/** סוג התיק. שדה סוג מפורש גובר; אחרת מילים. אין סימן — null (הדף מניח נכס, כמו היום). */
+export function leadKind(l: LeadBase): LeadKind | null {
+  const typed = String(l.ctype ?? '')
+  const fromWords = (t: string): LeadKind | null =>
+    /רכב|car\b|vehicle|auto\b|משאית|אופנוע/i.test(t) ? 'car'
+      : /עסק|business|ערבות מדינה|הון חוזר|עוסק|חברה בע|smb|bdsk|turnover|revenue|מחזור שנתי|מחזור עסקי/i.test(t) ? 'business'
+        : /נכס|משכנתא|משכנתה|דירה|בית|mortgage|property|home|real ?estate|איחוד/i.test(t) ? 'property' : null
+  if (typed) { const k = fromWords(typed); if (k) return k }
+  const ans = Object.entries(l.answers ?? {}).map(([k, v]) => k + ' ' + v).join(' ')
+  return fromWords([l.campaign, l.ad, l.note].filter(Boolean).join(' ')) ?? fromWords(ans)
+}
+
+/** מספר מתוך טקסט חופשי: "400K", "400 אלף", "2.4 מיליון", "1,200,000 ₪" */
+export function numOf(v: unknown): number | null {
+  const raw = String(v ?? '').replace(/,/g, '').trim()
+  const m = raw.match(/-?\d+(\.\d+)?/); if (!m) return null
+  let x = Number(m[0])
+  if (/מיליון|מליון|\d\s*m(?![a-z])/i.test(raw)) x *= 1e6
+  else if (/אלף|\d\s*k(?![a-z])/i.test(raw)) x *= 1e3
+  return Number.isFinite(x) ? Math.round(x * 100) / 100 : null
+}
+const yes = (v: unknown): boolean | null => {
+  const t = String(v ?? '').trim().toLowerCase()
+  if (/^(כן|yes|y|true|1|יש|v|✓|נכון)$/.test(t) || /^(כן|יש)\b/.test(t)) return true
+  if (/^(לא|no|n|false|0|אין)$/.test(t) || /^(לא|אין)\b/.test(t)) return false
+  return null
+}
+const pickEnum = (v: unknown, table: [RegExp, string][]): string | null => { const t = String(v ?? ''); for (const [re, k] of table) if (re.test(t)) return k; return null }
+
+const EMP: [RegExp, string][] = [[/פנסי|pension|retire/i, 'pension'], [/בע["״]?מ|בעל חברה|company owner/i, 'company'], [/עצמאי|self|freelanc|עוסק/i, 'self'], [/שכיר|salar|employ/i, 'salaried'], [/קצב|allowance|ביטוח לאומי/i, 'allowance'], [/לא עובד|מובטל|unemploy/i, 'unemployed']]
+const PURPOSE: [RegExp, string][] = [[/איחוד|consolidat/i, 'consolidation'], [/מחזור|refinanc/i, 'refinance'], [/שיפוץ|renovat/i, 'renovation'], [/גישור|bridge/i, 'bridge'], [/יזמ|developer|קומבינציה/i, 'developer'], [/רכיש|קניי|לקנות|purchase|buy/i, 'purchase'], [/עסק|business/i, 'business'], [/כל מטרה|any/i, 'any']]
+const PROP: [RegExp, string][] = [[/קבלן|למשתכן/i, 'contractor'], [/בית פרטי|קוטג|וילה|house|דו משפחתי/i, 'house'], [/קרקע|מגרש|land/i, 'land'], [/מסחרי|משרד|חנות|commercial|office/i, 'commercial'], [/יו["״]?ש|יהודה ושומרון/i, 'yosh'], [/דירה|apartment|flat/i, 'apartment']]
+const BDI: [RegExp, string][] = [[/שלילי|רע|bad|negative|נמוך/i, 'bad'], [/בינוני|medium|mid/i, 'medium'], [/תקין|טוב|good|positive|גבוה|נקי/i, 'good']]
+const ENTITY: [RegExp, string][] = [[/פטור|exempt/i, 'exempt'], [/מורשה|licensed/i, 'licensed'], [/בע["״]?מ|חברה|ltd|company/i, 'ltd'], [/שותפות|partner/i, 'partnership']]
+const BIZP: [RegExp, string][] = [[/הון חוזר|working/i, 'working'], [/הקמ|startup|פתיחת/i, 'startup'], [/מחזור|refinanc/i, 'refinance'], [/השקע|הרחב|ציוד|invest|expan/i, 'invest']]
+
+type Rule = { re: RegExp; path: (k: LeadKind) => string | null; t: 'num' | 'text' | 'bool' | 'enum'; e?: [RegExp, string][] }
+/* הסדר חשוב: הספציפי לפני הכללי (שווי רכב לפני שווי, כתובת הנכס לפני כתובת) */
+const RULES: Rule[] = [
+  { re: /^(caryear|vehicleyear|year|שנתייצור|שנתרכב|שנתון|שנה)$/, path: (k) => k === 'car' ? 'car.year' : null, t: 'num' },
+  { re: /(carvalue|vehiclevalue|שווירכב|שוויהרכב|מחירון)/, path: (k) => k === 'car' ? 'car.value' : null, t: 'num' },
+  { re: /(carmodel|carmake|carmaker|vehicle|makemodel|יצרן|דגם|סוגרכב|רכב)/, path: (k) => k === 'car' ? 'car.maker' : null, t: 'text' },
+  { re: /(carlien|שעבודרכב|יתרתשעבוד)/, path: (k) => k === 'car' ? 'car.lien' : null, t: 'num' },
+  { re: /(propertyaddress|כתובתהנכס|מיקוםהנכס|כתובתנכס)/, path: () => 'property.address', t: 'text' },
+  { re: /(propertyvalue|homevalue|assetvalue|שוויהנכס|שווינכס|שווידירה|שוויהדירה|שוויהבית|ערךהנכס)/, path: () => 'property.value', t: 'num' },
+  { re: /(propertytype|hometype|סוגהנכס|סוגנכס|סוגהדירה)/, path: () => 'property.type', t: 'enum', e: PROP },
+  { re: /(hasproperty|ownproperty|ownsproperty|ישנכס|ישדירה|נכסבבעלות|בעלנכס|בעלותעלנכס|ישלךנכס|ישלךדירה)/, path: (k) => k === 'business' ? 'biz.property' : null, t: 'bool' },
+  { re: /(mortgagebalance|יתרתמשכנתא|יתרתהמשכנתא)/, path: () => 'balMortgage', t: 'num' },
+  { re: /(mortgagepayment|החזרמשכנתא|החזרהמשכנתא)/, path: () => 'oblMortgage', t: 'num' },
+  { re: /(loansbalance|totaldebt|debts|יתרתהלוואות|סךחובות|חובות|גובההחובות)/, path: () => 'balLoans', t: 'num' },
+  { re: /(monthlypayments|loanpayments|החזרהלוואות|החזריםחודשיים|החזרחודשי)/, path: () => 'oblLoans', t: 'num' },
+  { re: /(turnover|revenue|annualsales|מחזורשנתי|מחזורעסקי|מחזורהעסק|מחזור)/, path: (k) => k === 'business' ? 'biz.turnover' : null, t: 'num' },
+  { re: /(businessname|companyname|שםהעסק|שםעסק|שםהחברה)/, path: (k) => k === 'business' ? 'biz.name' : null, t: 'text' },
+  { re: /(businesstype|entity|סוגהעסק|סוגעסק|סוגעוסק|סוגהעוסק)/, path: (k) => k === 'business' ? 'biz.entity' : null, t: 'enum', e: ENTITY },
+  { re: /(employees|מספרעובדים|עובדים)/, path: (k) => k === 'business' ? 'biz.employees' : null, t: 'num' },
+  { re: /(businessyears|yearsinbusiness|ותקהעסק|ותקעסק|שניםבעסק|ותק)/, path: (k) => k === 'business' ? 'biz.years' : 'borrowers.0.seniority', t: 'num' },
+  { re: /(equity|הוןעצמי)/, path: (k) => k === 'business' ? 'biz.equity' : null, t: 'num' },
+  { re: /(guarantors|ערבים|ערב)/, path: (k) => k === 'business' ? 'biz.guarantors' : null, t: 'bool' },
+  { re: /(loanamount|requestedamount|amount|sum|סכוםמבוקש|סכוםההלוואה|סכוםהלוואה|סכוםהמימון|גובהההלוואה|כמהכסף|סכום)/, path: (k) => k === 'car' ? 'car.amount' : k === 'business' ? 'biz.amount' : 'request.amount', t: 'num' },
+  { re: /(loanpurpose|purpose|מטרתההלוואה|מטרתהמימון|מטרה|לשמהההלוואה)/, path: (k) => k === 'business' ? 'biz.purpose' : k === 'car' ? null : 'request.purpose', t: 'enum' },
+  { re: /(period|term|months|years|תקופה|חודשים|שניםלהחזר)/, path: (k) => k === 'car' ? 'car.months' : k === 'business' ? null : 'request.years', t: 'num' },
+  { re: /^(age|גיל)$|(^|[^a-z])age$/, path: () => 'borrowers.0.age', t: 'num' },
+  { re: /(netincome|monthlyincome|income|salary|הכנסהנטו|הכנסהחודשית|הכנסה|משכורת|שכר)/, path: () => 'borrowers.0.income', t: 'num' },
+  { re: /(employment|occupation|jobtype|worktype|תעסוקה|סוגתעסוקה|מעמדתעסוקתי|עיסוק|מקצוע)/, path: () => 'borrowers.0.emp', t: 'enum', e: EMP },
+  { re: /(bdi|creditscore|creditrating|דירוגאשראי|דירוגbdi|ציוןאשראי|דירוג)/, path: () => 'credit.bdi', t: 'enum', e: BDI },
+  { re: /(restricted|חשבוןמוגבל|מוגבל)/, path: () => 'credit.restricted', t: 'bool' },
+  { re: /(execution|הוצלפ|הוצאהלפועל|הוצאהלפועל)/, path: () => 'credit.execution', t: 'bool' },
+  { re: /(bankruptcy|פשיטתרגל|פשרג|כינוס)/, path: () => 'credit.bankruptcy', t: 'bool' },
+  { re: /(spousename|partnername|שםבןהזוג|שםבתהזוג|בןזוג|בתזוג)/, path: () => 'borrowers.1.name', t: 'text' },
+  { re: /^(address|homeaddress|כתובת|כתובתמגורים)$/, path: () => 'contact.address', t: 'text' },
+]
+
+const setPath = (o: Record<string, unknown>, path: string, v: unknown) => {
+  const ks = path.split('.'); let cur: Record<string, unknown> = o
+  ks.slice(0, -1).forEach((k, i) => {
+    const nxt = ks[i + 1]!, isIdx = /^\d+$/.test(nxt)
+    if (cur[k] == null || typeof cur[k] !== 'object') cur[k] = isIdx ? [] : {}
+    cur = cur[k] as Record<string, unknown>
+  })
+  cur[ks[ks.length - 1]!] = v
+}
+
+export interface LeadIntake { kind: LeadKind | null; intake: Record<string, unknown>; paths: string[]; freeText: string }
+/** ליד (אחרי leadFromPayload) → סוג + "הכר את הלקוח" מלא במה שהספק שלח במפורש + מלל לכל השאר */
+export function intakeFromLead(l: LeadBase, at: string): LeadIntake {
+  const kind = leadKind(l), k: LeadKind = kind ?? 'property', A = l.answers ?? {}
+  const x: Record<string, unknown> = { kind: k, borrowers: [{}, {}], request: {}, property: {}, credit: {}, contact: {} }
+  if (k === 'car') x.car = {}
+  if (k === 'business') x.biz = { on: true }
+  const paths: string[] = []
+  const put = (p: string, v: unknown) => { if (v == null || v === '' || paths.includes(p)) return; setPath(x, p, v); paths.push(p) }
+  if (l.name) setPath(x, 'borrowers.0.name', String(l.name).slice(0, 120))
+  if (l.email) setPath(x, 'contact.email', String(l.email).slice(0, 200))
+  const src = [l.platform, l.campaign].filter(Boolean).join(' · '); if (src) setPath(x, 'contact.source', src.slice(0, 200))
+  for (const [key, val] of Object.entries(A)) {
+    const kk = nk(key); if (!kk || val == null || String(val).trim() === '') continue
+    const r = RULES.find((q) => q.re.test(kk)); if (!r) continue
+    const p = r.path(k); if (!p || paths.includes(p)) continue
+    if (r.t === 'num') { const v = numOf(val); if (v != null && v >= 0) put(p, v) }
+    else if (r.t === 'bool') { const v = yes(val); if (v != null) put(p, v) }
+    else if (r.t === 'enum') { const v = pickEnum(val, r.e ?? (p === 'biz.purpose' ? BIZP : PURPOSE)); if (v) put(p, v) }
+    else if (yes(val) == null) put(p, String(val).trim().slice(0, 300)) /* "יש רכב: כן" — לא שם של רכב */
+  }
+  const lines = Object.entries(A).map(([key, v]) => '• ' + key + ': ' + String(v).trim()).filter((s) => s.length > 4)
+  const head = 'פרטים מהליד' + (l.platform ? ' של ' + l.platform : '') + ' (' + at.slice(0, 10) + ')'
+  const freeText = [head + ':', ...(l.campaign ? ['• קמפיין: ' + l.campaign] : []), ...(l.ad ? ['• מודעה: ' + l.ad] : []), ...(l.city ? ['• עיר: ' + l.city] : []), ...lines, ...(l.note ? ['• הערות: ' + l.note] : [])].join('\n')
+  return { kind, intake: x, paths, freeText: lines.length || l.note || l.campaign || l.city ? freeText : '' }
+}
