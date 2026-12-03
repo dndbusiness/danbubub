@@ -11,8 +11,10 @@ export const dynamic = 'force-dynamic'
  *   POST  ליד אחד (JSON / טופס רגיל / רק פרמטרים בכתובת, בלי גוף), או { leads: [...] } עד 100 בבת אחת.  ?dry_run=1 — בודק ומחזיר איך יישמר, בלי לשמור.
  *   GET   בדיקת חיבור: מחזיר את שם החיבור והשדות — בלי לשמור כלום.
  * אותו טלפון שכבר נכנס ב-10 הדקות האחרונות = אותו ליד (duplicate: true). כפילות מאוחרת יותר — מסומנת בדף כ"כפול".
+ * עם המערכת של הספק (דן 3/12): lead_id = אותו ליד שוב → עדכון (updated); lead_status = הסיווג אצל הספק; history=1 + created_at = לידים מהעבר
+ * (ליד שכבר אצלנו לפי הטלפון → merged). התיעוד לספק: docs/LEADS_API.md.
  */
-const FIELDS = { name: 'שם מלא (חובה: שם או טלפון)', phone: 'טלפון נייד (05XXXXXXXX / 972…)', email: 'מייל', campaign: 'קמפיין', ad: 'מודעה', city: 'עיר', type: 'סוג: נכסים / רכב / עסקים', notes: 'הערות', '*': 'כל שדה אחר נשמר כתשובה בכרטיס הליד' }
+const FIELDS = { lead_id: 'המזהה של הליד אצלכם — אותו מזהה שוב = עדכון', lead_status: 'הסיווג של הליד אצלכם', created_at: 'תאריך הליד (בהעברה רטרואקטיבית, עם history=1)', name: 'שם מלא (חובה: שם או טלפון)', phone: 'טלפון נייד (05XXXXXXXX / 972…)', email: 'מייל', campaign: 'קמפיין', ad: 'מודעה', city: 'עיר', type: 'סוג: נכסים / רכב / עסקים', notes: 'הערות', '*': 'כל שדה אחר נשמר כתשובה בכרטיס הליד' }
 const ipOf = (req: Request) => (req.headers.get('x-forwarded-for') ?? '').split(',')[0]?.trim() || 'local'
 const BODY_KEYS = ['key', 'api_key', 'apikey', 'apiKey', 'מפתח']
 const keyOf = (req: Request, url: URL, body?: Record<string, unknown>) => {
@@ -60,10 +62,12 @@ export async function POST(req: Request) {
   if (many) {
     if (many.length > 100) return NextResponse.json({ ok: false, code: 'invalid_argument', message: 'עד 100 לידים בבקשה' }, { status: 400 })
     const results = []
-    for (const one of many) results.push(one && typeof one === 'object' ? await ingestLead({ ...extra, ...(one as Record<string, unknown>) }, a.conn, now, dry) : { ok: false, status: 400, code: 'invalid_argument', message: 'ליד לא תקין' })
+    /* שדות ברמה העליונה (history, קמפיין…) חלים על כל ליד בקבוצה; שדה בליד עצמו גובר */
+    const top = Array.isArray(body) ? {} : Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'leads'))
+    for (const one of many) results.push(one && typeof one === 'object' ? await ingestLead({ ...extra, ...top, ...(one as Record<string, unknown>) }, a.conn, now, dry) : { ok: false, status: 400, code: 'invalid_argument', message: 'ליד לא תקין' })
     return NextResponse.json({ ok: results.every((r) => r.ok), results: results.map((r) => r.ok ? r : { ok: false, code: r.code, message: r.message }) })
   }
   const r = await ingestLead({ ...extra, ...body }, a.conn, now, dry)
   if (!r.ok) return NextResponse.json({ ok: false, code: r.code, message: r.message }, { status: r.status })
-  return NextResponse.json(r, { status: r.duplicate || r.dryRun ? 200 : 201 })
+  return NextResponse.json(r, { status: r.created ? 201 : 200 })
 }

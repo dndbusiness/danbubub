@@ -4,6 +4,7 @@
  * כל קליטה idempotent (הנחיה 9): אותו ליד באותן 10 דקות / אותה שיחה (CallID) = 0 שורות חדשות.
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { SUPPLIER_KNOWN } from '@/lib/rules/lead-supplier'
 
 export const normPhone = (p: unknown): string => {
   let d = String(p ?? '').replace(/\D/g, '')
@@ -26,7 +27,7 @@ const pick = (o: Record<string, unknown>, ...keys: string[]): string => {
   return ''
 }
 const KNOWN = ['name', 'full_name', 'fullname', 'שם', 'שם מלא', 'phone', 'phone_number', 'mobile', 'tel', 'טלפון', 'email', 'מייל', 'campaign', 'campaign_name', 'קמפיין', 'source', 'platform', 'מקור',
-  'ad', 'ad_name', 'מודעה', 'city', 'עיר', 'איזור בארץ', 'אזור בארץ', 'איזור', 'אזור', 'אזור מגורים', 'איזור מגורים', 'עיר מגורים', 'region', 'apikey', 'מפתח', 'division', 'company', 'type', 'ctype', 'סוג', 'notes', 'note', 'הערות', 'answers', 'key', 'cls', 'classification', 'סיווג', 'created_time', 'created_at', 'dry_run', 'api_key']
+  'ad', 'ad_name', 'מודעה', 'city', 'עיר', 'איזור בארץ', 'אזור בארץ', 'איזור', 'אזור', 'אזור מגורים', 'איזור מגורים', 'עיר מגורים', 'region', 'apikey', 'מפתח', 'division', 'company', 'type', 'ctype', 'סוג', 'notes', 'note', 'הערות', 'answers', 'key', 'cls', 'classification', 'סיווג', 'created_time', 'created_at', 'dry_run', 'api_key', ...SUPPLIER_KNOWN]
 
 export interface InboundLead { id: string; doc: Record<string, unknown> }
 /**
