@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { throttle } from '@/lib/crm/auth'
 import { connByKey, ingestLead } from '@/lib/crm/lead-api'
+import { explodeDump } from '@/lib/rules/lead-supplier'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,7 +47,8 @@ export async function POST(req: Request) {
     else {
       /* טופס רגיל (name=…&phone=…), טקסט, או בלי גוף בכלל — רק פרמטרים בכתובת (?name=…&phone=…) */
       const t = (await req.text()).trim()
-      body = !t ? {} : /^[[{]/.test(t) ? JSON.parse(t) : Object.fromEntries(new URLSearchParams(t).entries())
+      /* טקסט של "שאלה: תשובה" בכל שורה (ליד שהועתק כמו שהוא) → שדות */
+      body = !t ? {} : /^[[{]/.test(t) ? JSON.parse(t) : (explodeDump(t) ?? Object.fromEntries(new URLSearchParams(t).entries()))
     }
   } catch {
     const a0 = await auth(req, url); if ('res' in a0) return a0.res

@@ -4,7 +4,7 @@
  * כל קליטה idempotent (הנחיה 9): אותו ליד באותן 10 דקות / אותה שיחה (CallID) = 0 שורות חדשות.
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { SUPPLIER_KNOWN } from '@/lib/rules/lead-supplier'
+import { SUPPLIER_KNOWN, undumpBody } from '@/lib/rules/lead-supplier'
 
 export const normPhone = (p: unknown): string => {
   let d = String(p ?? '').replace(/\D/g, '')
@@ -46,7 +46,8 @@ export function flattenFb(body: Record<string, unknown>): Record<string, unknown
 }
 /** גוף בקשה חופשי (JSON / טופס / Facebook / Zapier) → ליד במבנה של ה-CRM. שדות לא מוכרים נשמרים כתשובות. */
 export function leadFromPayload(body0: Record<string, unknown>, now: Date, opts: { defaultResp?: Record<string, string | null>; conn?: LeadConn | null } = {}): InboundLead | { error: string } {
-  const body = flattenFb(body0), conn = opts.conn ?? null
+  /* ספק ששולח את כל הליד כטקסט אחד בשדה אחד → שדות (lib/rules/lead-supplier.ts undumpBody) */
+  const body = undumpBody(flattenFb(body0)).body, conn = opts.conn ?? null
   const phone = normPhone(pick(body, 'phone', 'phone_number', 'mobile', 'tel', 'טלפון'))
   const name = pick(body, 'name', 'full_name', 'fullname', 'שם מלא', 'שם')
   if (!phone && !name) return { error: 'חסר שם או טלפון' }
