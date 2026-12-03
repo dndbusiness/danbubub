@@ -5368,7 +5368,7 @@ function vCost() {
 }
 /* ═════════════ מסמכי לקוח — שיקוף של תיקיית הדרייב לפי קטגוריות (דן, 11/10) · העלאה ישירה · שליחה לקרן ═════════════
    כל קטגוריה = תת-תיקייה בתיקיית הלקוח בדרייב. קובץ שיושב בתיקייה הראשית משויך לפי השם (או לפי מה שנבחר), והעברה לקטגוריה מזיזה אותו בדרייב. */
-const DOC_CATS = [['income', 'הכנסות'], ['appraisal', 'שמאות'], ['business', 'מסמכים עסקיים'], ['private', 'מסמכים פרטיים'], ['property', 'נכס'], ['agreements', 'הסכמי התקשרות'], ['other', 'מסמכים נוספים']];
+const DOC_CATS = [['income', 'הכנסות'], ['appraisal', 'שמאות'], ['business', 'מסמכים עסקיים'], ['private', 'מסמכים פרטיים'], ['property', 'נכס'], ['agreements', 'הסכמי התקשרות'], ['other', 'מסמכים נוספים'], ['dup', 'כפולים']];
 const DOC_GUESS = [['appraisal', /שמא(ות|י)|appraisal/i], ['agreements', /הסכ(ם|מ)|יי?פוי כו?ח|התקשרות|חתום|כתב הסכמה|כתב הסמכה|הרשאה|agreement/i], ['property', /נסח|טאבו|חוזה רכישה|היתר|תשריט|נכס|משכנתא|רישום/i],
   ['income', /תלוש|משכורת|שכר|106|עו["״]?ש|עובר ושב|דפי חשבון|תדפיס|הכנס|פנסיה|קצבה|ביטוח לאומי/i], ['business', /דו["״]?ח כספי|מאזן|רווח (ו|ו-)?הפסד|מע["״]?מ|עוסק|ח\.?פ|התאגדות|רואה חשבון|רו["״]?ח|שומה/i],
   ['private', /ת\.?ז|תעודת זהות|ספח|רישיון|דרכון|נישואין|גירושין|אשראי|BDI|\bid\b/i]];
@@ -6753,6 +6753,136 @@ function docViewer(c, files) {
           '<iframe src="' + esc(docPrevUrl(f)) + '" loading="lazy" title="' + esc(f.title) + '" style="width:100%;height:70vh;border:1px solid var(--line,#e4e7ec);border-radius:8px;background:#fff" allow="autoplay"></iframe></div>'; }).join('')
       : '<p class="empty">אין מסמכים כאן.</p>') + '</div>';
 }
+/* ══ כל המסמכים כיחידה אחת (דן 3/12: "להוריד את כל הקבצים כיחידה אחת ב-PDF · קובץ MD לקלוד · הדפסה ישירה · מסמך כפול — לכפולים · למזג לקובץ אחד") ══
+   PDF אחד: PDF-ים (כל העמודים), תמונות (עמוד A4 לכל תמונה), מסמכי גוגל (כ-PDF) — לפי סדר הקטגוריות. הורדה / הדפסה / שמירה בתיקיית הלקוח בדרייב.
+   כפול = אותו קובץ בדיוק (טביעת SHA-256 של התוכן): הראשון נשאר, השאר מסומנים "כפולים" (בכרטיס בלבד — בדרייב לא זז ולא נמחק) ולא נכנסים לאיחוד.
+   MD לקלוד: פרטי הלקוח + לכל מסמך — סוג, תאריך, קישור, מה שכבר ידוע מ"בדיקת המסמכים", והטקסט שבתוכו. */
+const PDFLIB_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', PDFJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const docOrder = (files) => DOC_CATS.flatMap(([k]) => files.filter((f) => f.cat === k).sort((a, b) => String(a.sub || '').localeCompare(String(b.sub || ''), 'he') || (copyMark(a) - copyMark(b)) || String(a.title).localeCompare(String(b.title), 'he')));
+function docPackFiles(c, withDups) {
+  const st = (S.docRes || {})[c.id] || {}, all = (st.files || []).filter((f) => !f.folderLink && (withDups || f.cat !== 'dup')), sel = S.docSel || new Set(), picked = all.filter((f) => sel.has(f.id));
+  return docOrder(picked.length ? picked : all);
+}
+const gNativeOf = (f) => /^application\/vnd\.google-apps\.(document|spreadsheet|presentation|drawing)/.test(f.mimeType || '');
+const isPackPdf = (f) => gNativeOf(f) || f.mimeType === 'application/pdf' || /\.pdf$/i.test(f.title || '');
+const isImgFile = (f) => /^image\//.test(f.mimeType || '') || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.title || '');
+/* בין שני קבצים זהים — נשאר המקורי: בלי "(1)" / "עותק" / copy בשם, ואם אין הבדל — הישן יותר */
+const copyMark = (f) => /\(\d+\)|עותק|copy/i.test(String(f.title || ''));
+function dupPick(seen, h, f, dups) { const a = seen.get(h); if (!a) { seen.set(h, f); return false; }
+  const keepNew = (copyMark(a) && !copyMark(f)) || (copyMark(a) === copyMark(f) && String(f.modifiedTime || f.createdTime || '9') < String(a.modifiedTime || a.createdTime || '9'));
+  if (keepNew) { seen.set(h, f); dups.push({ f: a, of: f }); } else dups.push({ f, of: a }); return true; }
+async function sha256Hex(bytes) { const h = await crypto.subtle.digest('SHA-256', bytes); return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join(''); }
+async function imgToJpeg(bytes, mime) {
+  const bmp = await createImageBitmap(new Blob([bytes], { type: mime || 'image/png' })), cv = document.createElement('canvas'); cv.width = bmp.width; cv.height = bmp.height;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0);
+  return new Uint8Array(await (await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.85))).arrayBuffer());
+}
+async function saveBlobFile(name, bytes, mime) {
+  if (window.__harelServer) { const url = URL.createObjectURL(new Blob([bytes], { type: mime })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return true; }
+  const dlc = await claude.use('downloads').catch(() => null); if (!dlc) { toast('הורדה לא זמינה בתצוגה הזו'); return false; }
+  try { await dlc.save({ filename: name, data: bytes }); return true; } catch (e) { toast('ההורדה בוטלה'); return false; }
+}
+function printPdfBytes(bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), fr = document.createElement('iframe');
+  fr.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:1px;height:1px;border:0;opacity:0'; fr.src = url; document.body.appendChild(fr);
+  fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { window.open(url, '_blank', 'noopener'); } setTimeout(() => { fr.remove(); URL.revokeObjectURL(url); }, 120000); };
+}
+const docPackSay = (c, t) => { S.docPack = S.docPack || {}; S.docPack[c.id] = t; const el = document.getElementById('docPackSt'); if (el) el.textContent = t; else render(); };
+/* מסמכים זהים (לפי התוכן) → "כפולים" בכרטיס; מחזיר כמה סומנו */
+async function markDocDups(c, dups) {
+  if (!dups.length || !S.canWrite) return 0; const cur = S.clients.get(c.id) || c, cats = { ...(cur.docCats || {}) }; let n = 0;
+  for (const d of dups) if (cats[d.f.id] !== 'dup') { cats[d.f.id] = 'dup'; n++; }
+  if (!n) return 0;
+  await write('clients/' + c.id, { docCats: cats, updatedAt: stamp() }, 'update', { journal: true });
+  await logClient(c.id, 'סומנו ' + n + ' מסמכים כפולים: ' + dups.map((d) => d.f.title + ' (= ' + d.of.title + ')').join(', ')).catch(() => {});
+  const st = (S.docRes || {})[c.id]; if (st && st.files) st.files.forEach((f) => { if (cats[f.id] === 'dup') f.cat = 'dup'; });
+  return n;
+}
+async function docPack(c, mode) {
+  if (S._packBusy) return toast('רגע — עוד מכין'); if (!S.mcp) return toast('דרייב לא זמין בתצוגה הזו');
+  if (mode === 'md') return docPackMd(c);
+  const files = docPackFiles(c, mode === 'dups'); if (!files.length) return toast('אין מסמכים');
+  S._packBusy = true;
+  try {
+    if (mode !== 'dups') await loadScript(PDFLIB_SRC);
+    const PL = window.PDFLib, out = mode === 'dups' ? null : await PL.PDFDocument.create(), seen = new Map(), dups = [], skipped = []; let docs = 0;
+    for (const [i, f] of files.entries()) {
+      docPackSay(c, (mode === 'dups' ? 'בודק ' : 'מוריד ומאחד ') + (i + 1) + '/' + files.length + ' — ' + f.title);
+      let bytes; try { bytes = await driveBytes(f.id, gNativeOf(f) ? 'application/pdf' : null); } catch (e) { skipped.push(f.title + ' (לא ירד)'); continue; }
+      if (dupPick(seen, await sha256Hex(bytes), f, dups)) continue;
+      if (!out) continue;
+      try {
+        if (isPackPdf(f)) { const src = await PL.PDFDocument.load(bytes, { ignoreEncryption: true }); (await out.copyPages(src, src.getPageIndices())).forEach((p) => out.addPage(p)); docs++; }
+        else if (isImgFile(f)) {
+          let img; const m = (f.mimeType || '').toLowerCase();
+          try { img = /jpe?g/.test(m) ? await out.embedJpg(bytes) : /png/.test(m) ? await out.embedPng(bytes) : await out.embedJpg(await imgToJpeg(bytes, m)); } catch (e) { img = await out.embedJpg(await imgToJpeg(bytes, m)); }
+          const land = img.width > img.height, W = land ? 841.89 : 595.28, H = land ? 595.28 : 841.89, mg = 24, k = Math.min((W - 2 * mg) / img.width, (H - 2 * mg) / img.height, 2);
+          out.addPage([W, H]).drawImage(img, { x: (W - img.width * k) / 2, y: (H - img.height * k) / 2, width: img.width * k, height: img.height * k }); docs++;
+        } else skipped.push(f.title + ' (סוג קובץ שלא נכנס ל-PDF)');
+      } catch (e) { skipped.push(f.title + (isPackPdf(f) ? ' (PDF פגום / נעול)' : ' (לא נקרא)')); }
+    }
+    const nd = await markDocDups(c, dups), dupTxt = dups.length ? ' · ' + dups.length + ' כפולים' + (nd ? ' — הועברו ל"כפולים"' : '') : '';
+    if (mode === 'dups') { docPackSay(c, dups.length ? 'נמצאו ' + dups.length + ' כפולים: ' + dups.map((d) => d.f.title).join(', ') + (nd ? ' — הועברו ל"כפולים"' : '') : 'אין מסמכים כפולים (' + files.length + ' נבדקו)'); return; }
+    if (!out.getPageCount()) { docPackSay(c, 'לא נמצא מסמך שאפשר לאחד' + (skipped.length ? ' · לא נכללו: ' + skipped.join(', ') : '')); return; }
+    out.setTitle('מסמכי לקוח — ' + c.name); out.setCreator('הר-אל');
+    docPackSay(c, 'שומר…'); const pdf = await out.save(), name = 'מסמכים — ' + c.name + ' — ' + today() + '.pdf', mb = pdf.length >= 1e5 ? (pdf.length / 1e6).toFixed(1) + 'MB' : Math.max(1, Math.round(pdf.length / 1e3)) + 'KB';
+    const sum = docs + ' מסמכים · ' + out.getPageCount() + ' עמודים · ' + mb + dupTxt + (skipped.length ? ' · לא נכללו: ' + skipped.join(', ') : '');
+    S.lastPack = { cid: c.id, docs, pages: out.getPageCount(), dups: dups.length, skipped: skipped.length, bytes: pdf.length, mode };
+    if (mode === 'print') { printPdfBytes(pdf); docPackSay(c, '🖨 נפתחה הדפסה — ' + sum); }
+    else if (mode === 'drive') {
+      const cur = S.clients.get(c.id) || c, parent = cur.driveFolder || (await clientFolder(cur).catch(() => null)); if (!parent) { docPackSay(c, 'אין ללקוח תיקייה בדרייב'); return; }
+      const r = await driveUploadFile(new File([pdf], name, { type: 'application/pdf' }), name, parent); const id = r && (r.id || r.fileId);
+      docPackSay(c, id ? '💾 נשמר בתיקיית הלקוח בדרייב: ' + name + ' — ' + sum : 'השמירה בדרייב נכשלה');
+      if (id) { await logClient(c.id, 'כל המסמכים אוחדו לקובץ אחד בדרייב: ' + name + ' (' + docs + ' מסמכים)').catch(() => {}); docsLoad(S.clients.get(c.id) || c, true); }
+    } else if (await saveBlobFile(name, pdf, 'application/pdf')) docPackSay(c, '⬇ ירד: ' + name + ' — ' + sum);
+  } catch (e) { docPackSay(c, 'האיחוד נכשל: ' + (driveWhy(e) || (e && e.message) || e)); }
+  finally { S._packBusy = false; render(); }
+}
+async function pdfTextOf(bytes, maxPages = 40) {
+  await loadScript(PDFJS_SRC); const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const pdf = await lib.getDocument({ data: bytes }).promise, N = Math.min(pdf.numPages, maxPages); let t = '';
+  for (let i = 1; i <= N; i++) { const tc = await (await pdf.getPage(i)).getTextContent(); t += (N > 1 ? '\n[עמוד ' + i + ']\n' : '') + tc.items.map((x) => x.str).join(' ').replace(/[ \t]+/g, ' ').trim(); }
+  return { text: t.trim(), pages: pdf.numPages };
+}
+async function docPackMd(c) {
+  const files = docPackFiles(c, false); if (!files.length) return toast('אין מסמכים');
+  S._packBusy = true;
+  try {
+    const x = S.intakes.get(c.id) || (c.leadId && S.intakes.get(c.leadId)) || {}, rev = ((x.docReview || {}).items || []), K = personOf('c', c.id) || {}, fence = '`'.repeat(3);
+    const md = ['# מסמכי לקוח — ' + c.name, '', 'נוצר ' + today() + ' במערכת הר-אל · ' + files.length + ' מסמכים. הקובץ נועד לקריאה ב-Claude: לכל מסמך — סוג, תאריך, קישור, מה שכבר ידוע עליו והטקסט שבתוכו.', '',
+      '## פרטי הלקוח', '', ...[['שם', K.name], ['טלפון', K.phone], ['מייל', K.email], ['כתובת', K.address]].filter(([, v]) => v).map(([k, v]) => '- ' + k + ': ' + v), ''];
+    const seen = new Map(), dups = [];
+    for (const [i, f] of files.entries()) {
+      docPackSay(c, 'קורא ' + (i + 1) + '/' + files.length + ' — ' + f.title);
+      let body = '', pages = 0;
+      try {
+        if (isPackPdf(f)) { const b = await driveBytes(f.id, gNativeOf(f) ? 'application/pdf' : null); if (dupPick(seen, await sha256Hex(b), f, dups)) continue;
+          const r = await pdfTextOf(b); pages = r.pages; body = r.text.length > 40 ? r.text.slice(0, 20000) + (r.text.length > 20000 ? '\n…(קוצר)' : '') : '(סרוק — אין שכבת טקסט. לקריאה: לצרף את הקובץ עצמו ל-Claude, או "🔎 OCR" בעורך ה-PDF)'; }
+        else if (isImgFile(f)) { const b = await driveBytes(f.id); if (dupPick(seen, await sha256Hex(b), f, dups)) continue; body = '(תמונה — הטקסט לא חולץ. לקריאה: לצרף את התמונה ל-Claude)'; }
+        else body = '(קובץ ' + (f.mimeType || 'לא מוכר') + ' — לא נקרא)';
+      } catch (e) { body = '(לא ירד מהדרייב)'; }
+      const r = rev.find((q) => q.id === f.id) || {};
+      md.push('## ' + (i + 1) + '. ' + f.title, '', '- סוג: ' + catLabel(f.cat) + (f.sub ? ' / ' + f.sub : ''), '- תאריך הקובץ: ' + String(f.modifiedTime || f.createdTime || '').slice(0, 10), '- קישור: https://drive.google.com/file/d/' + f.id + '/view' + (pages ? ' (' + pages + ' עמודים)' : ''),
+        ...(r.type ? ['- מה זה (מבדיקת המסמכים): ' + [r.type, r.owner, r.issuer, r.period].filter(Boolean).join(' · ')] : []), ...(r.summary ? ['- סיכום: ' + r.summary] : []), ...((r.facts || []).length ? ['- נתונים: ' + r.facts.join('; ')] : []),
+        '', '### תוכן', '', fence + 'text', body.split(fence).join("'''"), fence, '');
+    }
+    if (dups.length) md.push('## כפולים (לא נכללו)', '', ...dups.map((d) => '- ' + d.f.title + ' — זהה ל"' + d.of.title + '"'), '');
+    const nd = await markDocDups(c, dups), name = 'מסמכים — ' + c.name + ' — ' + today() + '.md';
+    S.lastPack = { cid: c.id, mode: 'md', md: md.join('\n'), dups: dups.length };
+    if (await saveBlobFile(name, new TextEncoder().encode(md.join('\n')), 'text/markdown;charset=utf-8')) docPackSay(c, '🤖 ירד קובץ MD לקלוד: ' + name + ' — ' + (files.length - dups.length) + ' מסמכים' + (dups.length ? ' · ' + dups.length + ' כפולים' + (nd ? ' — הועברו ל"כפולים"' : '') : ''));
+  } catch (e) { docPackSay(c, 'הכנת הקובץ נכשלה: ' + ((e && e.message) || e)); }
+  finally { S._packBusy = false; render(); }
+}
+function docPackBar(c, files, w) {
+  if (!files.length) return ''; const sel = [...(S.docSel || new Set())].filter((id) => files.some((f) => f.id === id)).length, t = (S.docPack || {})[c.id];
+  return '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 8px"><b class="hint">' + (sel ? sel + ' מסומנים:' : 'כל המסמכים כיחידה אחת:') + '</b>' +
+    '<button class="btn small" data-docpack="pdf" title="PDF אחד — לפי סדר הקטגוריות, בלי כפולים">📦 PDF אחד</button>' +
+    '<button class="btn small" data-docpack="print" title="הדפסה ישירה של כל המסמכים">🖨 הדפס הכל</button>' +
+    (w ? '<button class="btn small" data-docpack="drive" title="שמירת ה-PDF המאוחד בתיקיית הלקוח בדרייב">💾 PDF אחד לדרייב</button>' : '') +
+    '<button class="btn small" data-docpack="md" title="קובץ Markdown עם הטקסט של כל המסמכים — להעלאה ל-Claude">🤖 קובץ MD לקלוד</button>' +
+    (w ? '<button class="btn small ghost" data-docpack="dups" title="מסמכים זהים בתוכן → לקטגוריה כפולים (בדרייב לא זז ולא נמחק)">🔍 מצא כפולים</button>' : '') +
+    '<span class="hint grow" id="docPackSt">' + esc(t || '') + '</span></div>';
+}
 function docsCard(c) {
   if (!S.isOwner) return ''; const st = (S.docRes || {})[c.id], w = S.canWrite, on = hasDocs(c); if (on && S.mcp && !st) setTimeout(() => docsLoad(c), 60);
   const files = (st && st.files) || [], sel = (S.docSel = S.docSel || new Set()), cur = (S.f.docCat = S.f.docCat || 'all'), cnt = (k) => files.filter((f) => f.cat === k).length;
@@ -6778,7 +6908,7 @@ function docsCard(c) {
     (st && st.error ? '<p class="hint" style="color:var(--open)">' + esc(st.error) + '</p>' : '') + (!S.mcp ? '<p class="hint">דרייב לא זמין בתצוגה הזו.</p>' : !on ? '<p class="hint">עוד אין תיקייה בדרייב ללקוח הזה.</p>' : '') +
     (w && cand.length ? '<div class="ppanel" style="margin:6px 0 10px"><b>נמצאו תיקיות קיימות בדרייב בשם הזה</b>' + cand.slice(0, 4).map((m) => '<div class="row" style="align-items:center;margin-top:6px"><span class="grow"><bdi>' + esc(m.f.title) + '</bdi> <span class="hint">ב' + esc(m.root) + (m.full ? '' : ' · התאמה חלקית') + '</span></span><button class="btn small" data-doclink="' + esc(m.f.id) + '">שייך</button></div>').join('') + '</div>' : '') +
     ((c.driveLinks || []).length ? '<p class="hint" style="margin:-2px 0 8px">משקף גם: ' + c.driveLinks.map((l) => '<a href="' + folderUrl(l.id) + '" target="_blank" rel="noopener"><bdi>' + esc(l.title || 'תיקייה') + '</bdi></a>' + (w ? ' <button class="xlink" data-docunlink="' + esc(l.id) + '" aria-label="הסר שיקוף">×</button>' : '')).join(' · ') + '</p>' : '') +
-    (on ? chips + selBar + docViewer(c, files) + (st && st.loading && !st.files ? '<p class="hint">טוען מהדרייב…</p>' : body) : '') +
+    (on ? chips + docPackBar(c, files.filter((f) => !f.folderLink), w) + selBar + docViewer(c, files) + (st && st.loading && !st.files ? '<p class="hint">טוען מהדרייב…</p>' : body) : '') +
     (on && st && st.files && files.length ? docReviewPanel(c, files, S.canTask) : '') + (w && on ? sendFundBox(c, files) : '') + '</section>';
 }
 /* ── שיוך תיקיות קיימות: תיקיות-אב בדרייב (הגדרות) → תיקיית לקוח לפי שם ── */
@@ -15261,6 +15391,7 @@ document.addEventListener('click', async (e) => {
     if (d.doccat) { S.f.docCat = d.doccat; return render(); }
     if (d.img2pdf) { const c = S.clients.get(S.view.clientId); if (c) return docImgsToPdf(c, [d.img2pdf]); return; }
     if (d.pdfedit) return pdfEdit({ src: { drive: d.pdfedit }, name: d.pdfname, clientId: S.view.clientId || (S.view.tab === 'pdfedit' && S.f.pxClient) || null });
+    if (d.docpack) { const c = S.clients.get(S.view.clientId); if (c) return docPack(c, d.docpack); return; }
     if (d.docview !== undefined) { S.docView = d.docview ? { cid: S.view.clientId, cat: d.docview } : null; render(); if (S.docView) requestAnimationFrame(() => { const v = document.querySelector('.docview'); if (v) v.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); return; }
     if (d.docjump !== undefined) { const t = document.getElementById('dv-' + d.docjump); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (d.reper !== undefined && el.matches('[data-reper]')) { S.f.reP = d.reper; S.reDrillOpen = null; return render(); }
