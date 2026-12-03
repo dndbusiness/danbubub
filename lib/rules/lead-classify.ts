@@ -129,6 +129,7 @@ const RULES: Rule[] = [
   { re: /(bankruptcy|פשיטתרגל|פשרג|כינוס)/, path: () => 'credit.bankruptcy', t: 'bool' },
   { re: /(spousename|partnername|שםבןהזוג|שםבתהזוג|בןזוג|בתזוג)/, path: () => 'borrowers.1.name', t: 'text' },
   { re: /^(address|homeaddress|כתובת|כתובתמגורים)$/, path: () => 'contact.address', t: 'text' },
+  { re: /^(תז|תעודתזהות|מספרזהות|idnumber|nationalid)$/, path: () => 'borrowers.0.idNumber', t: 'text' },
 ]
 
 const setPath = (o: Record<string, unknown>, path: string, v: unknown) => {

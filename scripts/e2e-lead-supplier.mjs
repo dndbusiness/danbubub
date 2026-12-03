@@ -105,6 +105,21 @@ try {
   const sw = await page.evaluate(() => ({ page: document.documentElement.scrollWidth <= innerWidth + 2, dump: [...document.querySelectorAll('.emailprev td')].some((e) => /בחר גיל|תיקים בהוצל/.test(e.textContent)) }))
   assert(sw.page && !sw.dump, 'אחרי התיקון: אין טקסט-ליד בטבלאות "סיכום יום"')
 
+  step('הטקסט בשדה status, בשורה אחת (צילום מסך שני של דן)')
+  const P10 = '0536' + T, LINE = 'שם מלא: שורה אחת ת.ז.: 000000018 איזור בארץ: עיר בדיקה בחר גיל: 44 סטטוס: נשוי באיזה בנק אתה?: בנק א הכנסה חודשית: 15000 יש לך נכסים?: דירה'
+  const s1 = await form({ key, phone: P10, campaign: 'קמפיין בדיקה', status: LINE })
+  assert(s1.st === 201, 'נקלט')
+  await page.waitForFunction((id) => S.leads.get(id) && S.intakes.get(id), s1.j.id, { timeout: 30000 })
+  const sl = await L(s1.j.id), sx = await page.evaluate((id) => S.intakes.get(id), s1.j.id)
+  assert(sl.name === 'שורה אחת' && sl.city === 'עיר בדיקה' && !sl.answers.status && sl.answers['סטטוס'] === 'נשוי' && sx.borrowers[0].idNumber === '000000018' && sx.borrowers[0].age === 44, 'מפורק: שם, עיר, ת״ז, גיל — ואין שדה status')
+  const OS = 'api-oldstatus-' + RUN
+  await page.evaluate(([id, ph, t]) => write('leads/' + id, { id, name: ph, phone: ph, division: 'finance', source: 'api', platform: 'ספק', campaign: 'קמפיין בדיקה', answers: { status: t }, stage: 'new', createdAt: stamp(), log: [] }), [OS, '0535' + T, LINE.replace('שורה אחת', 'ישן בסטטוס')]); await settle()
+  await page.evaluate((id) => go('lead', id), OS); await page.waitForSelector('table.kv')
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'כרטיס הליד לא נמתח גם לפני התיקון (הטקסט נשבר לשורות)')
+  await page.evaluate(async () => fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reclassify' }) }))
+  await page.waitForFunction((id) => S.leads.get(id).name === 'ישן בסטטוס', OS, { timeout: 30000 })
+  assert(!(await L(OS)).answers.status && (await L(OS)).city === 'עיר בדיקה', '"סווג מחדש" פירק את status בליד הישן')
+
   step('בכרטיס הליד ובחיבור')
   await page.evaluate((id) => go('lead', id), h1.j.results[0].id); await page.waitForSelector('table.kv')
   const kv = await page.locator('table.kv').textContent()
@@ -114,7 +129,7 @@ try {
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nעבודה מול המערכת של הספק — הכל עבר ✓')
 } finally {
-  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, P3, P4, '0537' + T, '0538' + T, '0539' + T]).catch((e) => console.error('ניקוי:', e.message))
+  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, P3, P4, '0537' + T, '0538' + T, '0539' + T, '0536' + T, '0535' + T]).catch((e) => console.error('ניקוי:', e.message))
   if (connId) await page.request.post(BASE + '/api/crm/lead-api', { data: { action: 'revoke', id: connId } }).catch(() => {})
   await b.close()
 }
