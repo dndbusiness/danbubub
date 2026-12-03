@@ -4598,9 +4598,12 @@ const leadClass = (l) => { const a = leadAssetsOf(l); return a.length >= 3 ? 'ה
 const leadTypeIs = (l, t) => t === '+' ? leadAssetsOf(l).length >= 2 : leadType(l) === t || leadAssetsOf(l).includes(TYPE_ASSET[t]);
 const LEAD_CHANNELS = ['אבינועם', 'פייסבוק רכב', 'פייסבוק עסקים', 'פייסבוק נכסים', 'SMS נכסים', 'SMS עסקים', 'SMS רכב'];
 const srcKey = (s) => s.key || s.fileId.slice(0, 12);
-const srcChannel = (s) => s.channel || ((s.marketer || 'אבינועם') === 'אבינועם' ? 'אבינועם' : (s.marketer + ' ' + (s.ctype || '')).trim());
-const leadChannel = (l) => l.channel || (!l.marketer || l.marketer === 'אבינועם' ? (l.source === 'sheet' ? 'אבינועם' : l.marketer || l.platform || 'ידני') : (l.marketer + ' ' + (l.ctype || '')).trim());
-const leadType = (l) => { if (l.ctype) return l.ctype; if (l.source === 'sheet' && (!l.marketer || l.marketer === 'אבינועם')) return 'נכסים'; const t = [l.campaign, l.ad, l.platform].join(' '); return /רכב/.test(t) ? 'רכב' : /עסק/.test(t) ? 'עסקים' : /נכס|משכנתא|דירה/.test(t) ? 'נכסים' : ''; };
+/* דן 3/12: "אם מקור הלידים ידני (כמו עביר) — שלא יירשם על אבינועם, זה מבלבל את החישוב". טבלה שסומנה "ידני" לא שייכת לאף ספק:
+   בלי מחיר לליד, לא בחשבון של אבינועם, והמקור בליד = שם הטבלה. ספק לכל טבלה — בכרטיס "לידים מהטבלאות" (דן בלבד) */
+const srcManual = (s) => !!(s && (s.manual || s.marketer === 'ידני'));
+const srcChannel = (s) => s.channel || (srcManual(s) ? (s.label || 'ידני') : (s.marketer || 'אבינועם') === 'אבינועם' ? 'אבינועם' : (s.marketer + ' ' + (s.ctype || '')).trim());
+const leadChannel = (l) => l.channel || (l.source === 'sheet' && srcManual(srcOfLead(l)) ? (srcOfLead(l).label || 'ידני') : !l.marketer || l.marketer === 'אבינועם' ? (l.source === 'sheet' ? 'אבינועם' : l.marketer || l.platform || 'ידני') : (l.marketer + ' ' + (l.ctype || '')).trim());
+const leadType = (l) => { if (l.ctype) return l.ctype; if (l.source === 'sheet' && (!l.marketer || l.marketer === 'אבינועם') && !srcManual(srcOfLead(l))) return 'נכסים'; const t = [l.campaign, l.ad, l.platform].join(' '); return /רכב/.test(t) ? 'רכב' : /עסק/.test(t) ? 'עסקים' : /נכס|משכנתא|דירה/.test(t) ? 'נכסים' : ''; };
 const srcOfLead = (l) => leadSources().find((s) => l.srcKey ? srcKey(s) === l.srcKey : (s.label || 'טבלת לידים') === l.sheet);
 const leadCostOf = (l) => l.source === 'sheet' ? leadPriceOf(l) : 0; /* דן 20/11: המחיר לפי חודש הליד (leadTerms) */
 const FORM_STATUS = { 'לא מתאים לבדיקה': 'ineligible', 'נבדק לא עבר': 'ineligible', 'לא זכאי': 'ineligible', 'לא רלוונטי': 'lost', 'בטיפול': 'contacted', 'עבר לבדיקה': 'checking', 'בבדיקה': 'checking', 'אין מענה': 'noanswer', 'פולו אפ': 'followup', 'חושב על זה': 'thinking', 'קיבל אישור גביה תקינה': 'won', 'קיבל אישור': 'won', 'אין רכב': 'ineligible', 'אין עסק': 'ineligible', 'לא מעוניין': 'lost', 'לא מעוניינת': 'lost', 'חתם': 'won', 'ליד כפול': 'duplicate', 'מספר לא תקין': 'invalid' };
@@ -4676,7 +4679,7 @@ async function syncLeadSheet(src, quiet, cache) {
     const keepName = cur && cur.name && cur.name !== (cur.sheetName || cur.name);
     const client = stage === 'won' && np ? live(S.clients).find((c) => normPhone(c.phone) === np) : null;
     const sName = name || phone, body = { id, name: keepName ? cur.name : sName, sheetName: sName, ...(cur && cur.phone && normPhone(cur.phone) !== np ? {} : { phone }), ...(cur && cur.city ? {} : form ? {} : { city: cv('D', row) }),
-      platform: form ? (src.marketer || 'פייסבוק') : cv('E', row) || 'טבלת לידים', campaign: src.campaign || src.label || 'טבלת לידים', marketer: src.marketer || 'אבינועם', channel, ctype, srcKey: srcKey(src), ad: ad || (form ? '' : 'ללא מודעה'), note, stage, ...(noteSt && stage === noteSt.stage && (!cur || changed) ? { sub: noteSt.sub || null } : {}),
+      platform: form ? (src.marketer || 'פייסבוק') : cv('E', row) || 'טבלת לידים', campaign: src.campaign || src.label || 'טבלת לידים', marketer: srcManual(src) ? (src.label || 'ידני') : (src.marketer || 'אבינועם'), channel, ctype, srcKey: srcKey(src), ad: ad || (form ? '' : 'ללא מודעה'), note, stage, ...(noteSt && stage === noteSt.stage && (!cur || changed) ? { sub: noteSt.sub || null } : {}),
       ...(form ? { sheetStatus: rawSt, answers, ...(C.email && cv(C.email, row) && !(cur && cur.email) ? { email: cv(C.email, row) } : {}), ...(wise ? { wiseSent: wise } : {}), ...(tries && (!cur || changed) ? { tries } : {}) } : { sheetColor: color, ...(noteSt && noteSt.tries && (!cur || changed) ? { tries: noteSt.tries } : {}) }),
       sheet: src.label || 'טבלת לידים', sheetRow: row, source: 'sheet', division: src.division || 'finance', createdAt: at,
       ...(stage === 'won' && (!cur || cur.stage !== 'won') ? { wonAt: cur ? stamp() : at } : {}), ...(cur && stage !== cur.stage ? { stageAt: stamp() } : {}), ...(client && !(cur && cur.clientId) ? { clientId: client.id } : {}) };
@@ -4725,6 +4728,21 @@ function leadSyncWhy(e) {
   if (/^אין לשונית/.test(t)) return t + ' — שם הלשונית בטבלה השתנה';
   return t;
 }
+/* הספק של כל טבלה: אבינועם / ספק אחר / ידני — בלי עלות. ברירת המחדל (בלי בחירה) נשארת אבינועם, כמו שהיה */
+const srcSupOpts = () => [...new Set(['אבינועם', 'אלכס', ...Object.keys(S.settings.leadTerms || {}), ...leadSources().map((s) => s.marketer).filter((m) => m && m !== 'ידני')])];
+function srcSupRow(srcs) {
+  return '<div class="row" style="align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px"><b class="hint">הספק של כל טבלה:</b>' + srcs.map((s) => '<label class="fl" style="max-width:240px">' + esc(s.label || 'טבלה') +
+    '<select class="f" data-srcsup="' + esc(srcKey(s)) + '">' + srcSupOpts().map((m) => '<option value="' + esc(m) + '"' + (!srcManual(s) && (s.marketer || 'אבינועם') === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') +
+    '<option value="__manual"' + (srcManual(s) ? ' selected' : '') + '>ידני — בלי עלות, לא של ספק</option></select></label>').join('') +
+    '<span class="hint">טבלה "ידני" לא נספרת לאף ספק: בלי מחיר לליד ולא בחשבון הלידים.</span></div>';
+}
+document.addEventListener('change', async (e) => { const k = e.target && e.target.dataset && e.target.dataset.srcsup; if (!k || !S.isOwner) return;
+  const v = e.target.value, list = leadSources().map((s) => srcKey(s) !== k ? s : v === '__manual' ? { ...s, manual: true, marketer: 'ידני' } : { ...s, manual: false, marketer: v });
+  await write('settings/main', { leadSheets: list }, 'update');
+  /* הלידים שכבר נכנסו מהטבלה — המשווק לפי הבחירה (הסנכרון הבא ממילא כותב כך) */
+  const src = list.find((s) => srcKey(s) === k), mk = srcManual(src) ? (src.label || 'ידני') : (src.marketer || 'אבינועם'); let n0 = 0;
+  for (const l of live(S.leads).filter((l) => l.source === 'sheet' && srcOfLead(l) && srcKey(srcOfLead(l)) === k && l.marketer !== mk)) { await write('leads/' + l.id, { marketer: mk }, 'update').catch(() => {}); n0++; }
+  toast((src.label || 'הטבלה') + ': ' + (srcManual(src) ? 'ידני — בלי עלות' : mk) + (n0 ? ' · ' + n0 + ' לידים עודכנו' : '')); render(); });
 async function syncAllLeads(quiet) { const cache = {}; for (const s of leadSources()) await syncLeadSheet(s, quiet, cache).catch(() => null); dedupeAuto(); leadTaskSweep().catch(() => {}); }
 const lastRun = (s) => [S.runs.get('leadsync-' + srcKey(s)), lsRun(s)].filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
 async function autoLeadSync() {
@@ -4753,6 +4771,7 @@ function leadSheetCard() {
     (errs.length ? '<div class="notice warn"><b>הסנכרון נכשל</b><span>' + errs.join(' · ') + '</span></div>' : '') +
     (!S.mcp ? '<div class="notice warn"><b>אין חיבור לגוגל דרייב בתצוגה הזו</b><span>הגדרות ← "חבר את גוגל" (עם הרשאת דרייב).</span></div>' : '');
   return '<section class="card"><header><h2>לידים מהטבלאות — הר-אל פתרונות</h2><span class="hint">' + runs + '</span><span class="grow"></span>' + (S.isOwner ? '<button class="btn small primary" data-act="leadSync">סנכרן עכשיו</button>' + srcs.map(lsUpload).join('') : '') + '</header>' + why +
+    (S.isOwner ? srcSupRow(srcs) : '') +
     '<div class="grid4">' + kpi('לידים', '<span class="num">' + tot.leads + '</span>', tot.credit + ' לזיכוי · ' + tot.billable + ' לחיוב', null) +
       kpi('שילמתי על לידים', money(tot.spend, { tone: 'open' }), tot.billable + ' לידים · מחיר היום ' + plain(leadCost()) + ' · ' + tot.credit + ' לזיכוי לא נספרים', null) +
       kpi('יחס המרה', '<span class="num">' + conv + '%</span>', tot.won + ' חתמו מתוך ' + tot.conv + ' · עלות ללקוח ' + (tot.won ? plain(Math.round(tot.spend / tot.won)) : '—'), null) +
@@ -10088,18 +10107,18 @@ function pkgMoney(pkg, st, paid) {
   return { amount, adv, fin, advLeft, finLeft, advDue: pkg.start, finDue: st && st.doneAt ? st.doneAt : null, dueNow, over: Math.max(0, Math.round((p - amount) * 100) / 100) };
 }
 /* ══ סוף חבילות לידים — פונקציות טהורות ══ */
-const supOfSrc = (src) => (src && src.marketer) || 'אבינועם';
+const supOfSrc = (src) => srcManual(src) ? '' : (src && src.marketer) || 'אבינועם';
 /* ברירת מחדל מדן (22/11): אבינועם — 160 לליד מ-01/11/2026; ליד לזיכוי = ליד מול ליד (בלי זיכוי כספי) מהחודש הקודם. ההגדרות (leadTerms) גוברות */
 const LEAD_TERMS_DEFAULT = { 'אבינועם': [{ from: '2026-10', credit: 'leads' }, { from: '2026-11', price: 160, credit: 'leads' }] };
 const leadTermsOf = (sup) => ((S.settings.leadTerms || {})[sup]) || LEAD_TERMS_DEFAULT[sup] || [];
 const leadPkgsOf = (sup, div) => (S.settings.leadPackages || []).filter((x) => !x.deletedAt && x.supplier === sup && (x.division || 'finance') === div);
 /** המחיר של ליד מסוים — לפי החודש שלו (מחיר שהשתנה לא משנה חודשים קודמים) */
-const leadPriceOf = (l) => { const src = l.source === 'sheet' ? srcOfLead(l) : null; if (!src) return 0; const base = n(src.costPerLead); return base || leadTermsOf(supOfSrc(src)).length ? termsPrice(leadTermsOf(supOfSrc(src)), billMonthOf(l), base) : 0; };
+const leadPriceOf = (l) => { const src = l.source === 'sheet' ? srcOfLead(l) : null; if (!src || srcManual(src)) return 0; const base = n(src.costPerLead); return base || leadTermsOf(supOfSrc(src)).length ? termsPrice(leadTermsOf(supOfSrc(src)), billMonthOf(l), base) : 0; };
 function leadBill(month, div) {
   const sup = {}, mk = (name) => (sup[name] = sup[name] || { name, cats: {}, in: 0, credit: 0, billable: 0, charge: 0, ids: [], pkgs: [], pkgDue: [] });
   const isCr = (l) => isCredit(l) && creditOf(l) !== 'rejected';
   /* חבילות (דן 20/11): הלידים של ספק עם חבילות נכנסים לחבילות לפי התאריך — לא מחויבים לפי ליד בחודש */
-  const sheetL = live(S.leads).filter((l) => l.source === 'sheet' && leadDiv(l) === div && srcOfLead(l)), inPkg = new Map(), extraIds = {};
+  const sheetL = live(S.leads).filter((l) => l.source === 'sheet' && leadDiv(l) === div && srcOfLead(l) && !srcManual(srcOfLead(l))), inPkg = new Map(), extraIds = {};
   const pkgSups = [...new Set((S.settings.leadPackages || []).filter((x) => !x.deletedAt && (x.division || 'finance') === div).map((x) => x.supplier))];
   for (const name of pkgSups) {
     const P = leadPkgsOf(name, div), A = pkgAssign(P, sheetL.filter((l) => supOfSrc(srcOfLead(l)) === name).map((l) => ({ id: l.id, at: dayOf(l.createdAt), credit: isCr(l) })));
