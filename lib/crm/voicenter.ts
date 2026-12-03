@@ -59,6 +59,8 @@ export function repKeyOf(c: Pick<CdrCall, 'ext' | 'rep' | 'repCode'>, map: Recor
 
 export interface CdrResult { ok: boolean; error?: string; call?: string; lead?: string | null; client?: string | null; createdLead?: boolean; task?: string | null; duplicate?: boolean }
 
+/** השורה ביומן: מי, תיאור השיחה, הסיכום, הערות הנציג */
+const aiText = (c: CdrCall) => ['📞 ' + (c.dir === 'in' ? 'שיחה נכנסת' : 'שיחה יוצאת') + (c.rep ? ' — ' + c.rep : ''), c.aiTitle ? 'תיאור: ' + c.aiTitle.slice(0, 300) : '', c.aiSummary ? '🤖 סיכום שיחה: ' + c.aiSummary.slice(0, 1500) : '', c.notes ? 'הערות הנציג: ' + c.notes.slice(0, 600) : ''].filter(Boolean).join('\n')
 export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
   const c = parseCdr(body, now)
   if ('error' in c) return { ok: false, error: c.error }
@@ -71,7 +73,9 @@ export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
   let lead: { id: string; data: Doc } | null = null
   if (c.leadId) { const d = await docById('leads', c.leadId); if (d) lead = { id: c.leadId, data: d } }
   if (!lead && !c.hidden && c.dir !== 'internal' && c.customer) lead = await leadByPhone(c.customer)
-  const client = !lead && c.customer && c.dir !== 'internal' ? await clientByPhone(c.customer) : null
+  /* לקוח: לפי הטלפון, או הלקוח שנפתח מהליד (ליד שחתם) — כדי שהשיחה תופיע גם בכרטיס הלקוח (דן 3/12) */
+  let client = !lead && c.customer && c.dir !== 'internal' ? await clientByPhone(c.customer) : null
+  if (!client && lead?.data.clientId) { const d = await docById('clients', String(lead.data.clientId)); if (d) client = { id: String(lead.data.clientId), data: d } }
 
   // שיחה נכנסת ממספר שלא מוכר (לא ליד ולא לקוח) → ליד חדש, "שיחה נכנסת" (או החברה לפי ה-DID בהגדרות)
   let createdLead = false
@@ -95,11 +99,17 @@ export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
     const short = leadCallRec(c, by), calls = (Array.isArray(lead.data.calls) ? lead.data.calls : []) as Doc[]
     const log = (Array.isArray(lead.data.log) ? lead.data.log : []) as Doc[], aiRef = 'vc-ai-' + c.ivr
     /* דן 22/11: הסיכום של וויאסנטר (AI) נכנס ליומן הליד — פעם אחת לשיחה, גם כשה-CDR עם הסיכום מגיע אחרי ה-CDR הראשון */
-    const addAi = !!c.aiSummary && !log.some((x) => x.ref === aiRef)
+    const addAi = !!(c.aiSummary || c.aiTitle || c.notes) && !log.some((x) => x.ref === aiRef)
     const patch: Doc = {}
     if (!calls.some((x) => x.id === short.id)) { const next = [...calls, short].slice(-200); Object.assign(patch, { calls: next, lastCallAt: c.at, callsCount: next.length }) }
-    if (addAi) patch.log = [...log, { at: c.at, by: 'voicenter', who: 'מרכזייה', text: '🤖 סיכום שיחה: ' + c.aiSummary.slice(0, 1500), auto: true, ref: aiRef, call: callId }]
+    if (addAi) patch.log = [...log, { at: c.at, by: 'voicenter', who: 'מרכזייה', text: aiText(c), auto: true, ref: aiRef, call: callId }]
     if (Object.keys(patch).length) await writeDoc('leads/' + lead.id, 'update', patch)
+  }
+
+  // דן 3/12: בכרטיס הלקוח — תיאור השיחה + הסיכום (AI) ביומן הלקוח, פעם אחת לשיחה; ההקלטה בטבלת השיחות של הכרטיס
+  if (client && !c.hidden && (c.aiSummary || c.aiTitle || c.notes)) {
+    const clog = (Array.isArray(client.data.log) ? client.data.log : []) as Doc[], ref = 'vc-ai-' + c.ivr
+    if (!clog.some((x) => x.ref === ref)) await writeDoc('clients/' + client.id, 'update', { log: [{ at: c.at, by: 'voicenter', text: aiText(c), auto: true, ref, call: callId }, ...clog].slice(0, 300) })
   }
 
   // נכנסת שלא נענתה → משימת "לחזור ללקוח" לאחראי (אחת לשיחה — ruleKey)

@@ -3333,7 +3333,7 @@ function vClient(id) {
             : '<p class="empty">היומן ריק.</p>') + ((c.log || []).length > 5 ? '<button class="btn small ghost" data-logall="' + (S.f.logAll === c.id ? '' : esc(c.id)) + '">' + (S.f.logAll === c.id ? 'צמצם' : 'כל היומן (' + Math.min(60, c.log.length) + ')') + '</button>' : '') + '</section>' +
         (S.canTask ? '<div class="row"><button class="btn small danger ghost" data-act="archiveClient">' + (canApproveDel(c.division || 'finance') ? 'מחק / העבר לארכיון' : 'בקש מחיקה — לאישור ' + delApprover(c.division || 'finance')) + '</button>' + (delPending('clients', c.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') + '</div>' : '') +
       '</div>' +
-    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + signCard(c) + docsCard(c) + '</div>' : S.canTask && c.phone ? '<div style="margin-top:16px">' + waCard(c.phone, 'client:' + c.id) + '</div>' : ''); /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
+    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + signCard(c) + docsCard(c) + '</div>' : S.canTask ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + (c.phone ? waCard(c.phone, 'client:' + c.id) : '') + callsCard('clientId', c.id) + '</div>' : ''); /* דן 3/12: השיחות (תיאור, סיכום, הקלטה) בכרטיס הלקוח גם לניסים ולצוות */ /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
 }
 /* ══ מוכנות להגשה — פונקציה טהורה (דן 22/11: "מוכנות להגשה להוסיף", כמו ב-WISE) ══
    inp = {poa:[{label,ok}], data:[{label,ok}], pti (0..1|null), ltv (0..1|null), ltvMax, regs:[{label,ok}], docs:[{label,ok}]}
@@ -8446,7 +8446,9 @@ function vcCallDrawer(id) {
 }
 const vcDur = (c) => { const x = c.talkSec || (c.answered ? c.durationSec : 0) || 0; return x ? Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0') : '—'; };
 const vcWho = (c) => (c.by && (L.resp[c.by] || ((S.settings.users || []).find((u) => userKey(u) === c.by) || {}).label)) || c.rep || '—';
-const callsOf = (k, id) => live(S.calls).filter((c) => !c.hidden && c[k] === id).sort((a, b) => String(b.at).localeCompare(a.at));
+/* בכרטיס לקוח — גם השיחות מהליד שממנו נפתח (שיחות לפני החתימה, או ששויכו לליד) */
+const callsOf = (k, id) => { const cl = k === 'clientId' ? S.clients.get(id) : null, lids = new Set(cl ? [cl.leadId, ...live(S.leads).filter((l) => l.clientId === id).map((l) => l.id)].filter(Boolean) : []);
+  return live(S.calls).filter((c) => !c.hidden && (c[k] === id || (lids.size && lids.has(c.leadId)))).sort((a, b) => String(b.at).localeCompare(a.at)); };
 function vcRow(c, withLead) {
   const l = withLead && c.leadId ? S.leads.get(c.leadId) : null;
   return '<tr><td class="num">' + dLabel(dayOf(c.at)) + ' ' + hm(c.at) + '</td><td title="' + (c.dir === 'in' ? 'נכנסת' : 'יוצאת') + '">' + (c.dir === 'in' ? '↙ נכנסת' : c.dir === 'out' ? '↗ יוצאת' : 'פנימית') + '</td>' +
@@ -8454,7 +8456,7 @@ function vcRow(c, withLead) {
     '<td>' + esc(vcWho(c)) + '</td><td class="num">' + vcDur(c) + '</td><td><span class="pill ' + (c.answered ? 'actual' : 'open') + '">' + VC_ST(c) + '</span>' + (c.campaign ? ' <span class="pill muted">חייגן</span>' : '') + '</td>' +
     '<td>' + (c.record ? '<audio controls preload="none" src="' + esc(c.record) + '" style="height:30px;max-width:200px"></audio> <a class="hint" href="' + esc(c.record) + '" target="_blank" rel="noopener">פתח הקלטה ↗</a>' : '') +
       ' <button type="button" class="btn small ghost" data-vcinfo="' + esc(c.id) + '" title="הכל על השיחה: סיכום, תמלול, הקלטה, קישור ישיר">' + (vcTr(c).length ? '📝 תמלול' : 'פרטים') + '</button></td></tr>' +
-    (c.aiSummary ? '<tr><td></td><td colspan="' + (withLead ? 6 : 5) + '" class="hint">🤖 סיכום: ' + esc(c.aiSummary) + '</td></tr>' : '');
+    (c.aiTitle || c.aiSummary || c.notes ? '<tr><td></td><td colspan="' + (withLead ? 6 : 5) + '" class="hint" style="white-space:pre-wrap">' + [c.aiTitle ? '<b>' + esc(c.aiTitle) + '</b>' : '', c.aiSummary ? '🤖 סיכום: ' + esc(c.aiSummary) : '', c.notes ? '✎ הערות הנציג: ' + esc(c.notes) : ''].filter(Boolean).join('<br>') + '</td></tr>' : '');
 }
 function callsCard(k, id) {
   const L2 = callsOf(k, id); if (!L2.length) return '';

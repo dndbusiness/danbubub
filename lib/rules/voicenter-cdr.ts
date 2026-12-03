@@ -44,7 +44,7 @@ export interface CdrCall {
   at: string; durationSec: number; talkSec: number; ringSec: number
   queue: string; record: string; priceAgorot: number; rep: string; repCode: string
   campaign: string; dialerCallId: string; custom: Record<string, string>; leadId: string | null
-  leg: 'leg1' | 'leg2' | null; hidden: boolean; aiSummary: string; aiTranscript: unknown[] | null
+  leg: 'leg1' | 'leg2' | null; hidden: boolean; aiSummary: string; aiTitle: string; notes: string; aiTranscript: unknown[] | null
 }
 
 /** CustomData (אובייקט או מחרוזת JSON) + כל שדה var_* בשורש */
@@ -86,6 +86,9 @@ export function parseCdr(b: Obj, now: Date): CdrCall | { error: string } {
     leadId: custom.var_leadId || custom.leadId || null,
     leg, hidden: leg === 'leg1',
     aiSummary: insights && typeof insights === 'object' ? field(insights, 'summary') : '',
+    /* דן 3/12: "תיאור השיחה" של וויאסנטר (AI) + הערות שהנציג כתב בשיחה */
+    aiTitle: insights && typeof insights === 'object' ? field(insights, 'description', 'title', 'callDescription', 'call_description', 'topic', 'subject', 'callReason', 'reason') : '',
+    notes: field(b, 'notes', 'note', 'remarks', 'comment', 'callNotes', 'description'),
     aiTranscript: Array.isArray(transcript) ? transcript.slice(0, 400) : null,
   }
 }
