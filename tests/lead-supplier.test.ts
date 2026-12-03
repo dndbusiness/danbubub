@@ -28,3 +28,23 @@ describe('המערכת של הספק (דן 3/12): מזהה, סיווג, תארי
     expect(supplierMayMoveStage({ stage: 'checking' })).toBe(false)
   })
 })
+
+describe('ליד כטקסט אחד בשדה אחד (דן 3/12: "זה לא מסודר טוב")', () => {
+  const dump = 'שם מלא: לקוח בדיקה\nאיזור בארץ: עיר בדיקה\nבחר גיל: 42\nתיקים בהוצל"פ: אין תיקים\nהאם קבלת סירוב מהבנק?: לא\nהערות נכסים: דירה בשווי 1,900,000'
+  it('מתפרק לשדות; פחות מ-3 שורות / בלי ירידת שורה — לא נוגעים', async () => {
+    const { explodeDump } = await import('@/lib/rules/lead-supplier')
+    expect(explodeDump(dump)).toMatchObject({ 'שם מלא': 'לקוח בדיקה', 'איזור בארץ': 'עיר בדיקה', 'בחר גיל': '42', 'תיקים בהוצל"פ': 'אין תיקים', 'האם קבלת סירוב מהבנק': 'לא' })
+    expect(explodeDump('קמפיין: משכנתא\nמודעה: א')).toBeNull(); expect(explodeDump('שם: א שם: ב גיל: 3')).toBeNull(); expect(explodeDump('משכנתא לכל מטרה')).toBeNull()
+  })
+  it('בקמפיין / במודעה → השדות לגוף, הקמפיין מתנקה; שדה שנשלח במפורש גובר', async () => {
+    const { undumpBody } = await import('@/lib/rules/lead-supplier')
+    const r = undumpBody({ phone: '0501234567', ad: dump, 'בחר גיל': '50' })
+    expect(r.from).toEqual(['ad']); expect(r.body.ad).toBeUndefined()
+    expect(r.body).toMatchObject({ phone: '0501234567', 'שם מלא': 'לקוח בדיקה', 'איזור בארץ': 'עיר בדיקה', 'בחר גיל': '50' })
+  })
+  it('בשם → השם מהטקסט', async () => {
+    const { undumpBody } = await import('@/lib/rules/lead-supplier')
+    const r = undumpBody({ name: dump, phone: '0501234567' })
+    expect(r.body['שם מלא']).toBe('לקוח בדיקה'); expect(r.body.name).toBeUndefined()
+  })
+})

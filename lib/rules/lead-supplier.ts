@@ -77,3 +77,36 @@ export function supplierFields(b: Body, now: Date): SupplierFields {
 }
 /** השלב אצלנו מתעדכן מהספק רק כשהצוות עוד לא הזיז אותו (חדש, או שהשלב האחרון בא מהספק) */
 export const supplierMayMoveStage = (cur: { stage?: string | null; stageBy?: string | null }) => !cur.stage || cur.stage === 'new' || cur.stageBy === 'supplier'
+
+/**
+ * דן 3/12 ("זה לא מסודר טוב"): ספק ששולח את כל הליד כטקסט אחד בשדה אחד (קמפיין / מודעה / הערות / שם) —
+ * "שם מלא: …\nאיזור בארץ: …\nבחר גיל: …". הטקסט מתפרק לשדות אמיתיים, והשדה שהכיל אותו מתנקה.
+ * שורה = "שאלה: תשובה"; צריך לפחות 3 שורות כאלה כדי שזה ייחשב פירוק (משפט רגיל עם נקודתיים לא נפגע).
+ */
+export function explodeDump(text: unknown): Record<string, string> | null {
+  const s = String(text ?? '')
+  if (!/[\n\r]/.test(s)) return null
+  const out: Record<string, string> = {}; let n = 0
+  for (const line of s.split(/\r?\n|\r/)) {
+    const m = line.match(/^\s*[•\-*]?\s*([^:\n]{1,90}?)\s*:\s*(.*?)\s*$/)
+    if (!m || !m[1]!.trim()) continue
+    const k = m[1]!.replace(/[?？]\s*$/, '').trim(); if (!k || /^https?$/i.test(k)) continue
+    n++; if (m[2] && !(k in out)) out[k] = m[2]
+  }
+  return n >= 3 ? out : null
+}
+const DUMP_FIELDS = ['campaign', 'campaign_name', 'קמפיין', 'ad', 'ad_name', 'מודעה', 'notes', 'note', 'הערות', 'message', 'text', 'details', 'description', 'פרטים', 'תוכן', 'name', 'full_name', 'שם', 'שם מלא']
+/** גוף בקשה עם טקסט-ליד בשדה אחד → אותו גוף עם השדות מפורקים; השדה המקורי נמחק (שם — רק אם הפירוק נתן שם). שדה שנשלח במפורש גובר. */
+export function undumpBody(b: Record<string, unknown>): { body: Record<string, unknown>; from: string[] } {
+  const out: Record<string, unknown> = { ...b }, from: string[] = []
+  for (const [k, v] of Object.entries(b)) {
+    if (typeof v !== 'string' || !DUMP_FIELDS.some((f) => f.toLowerCase() === k.toLowerCase())) continue
+    const d = explodeDump(v); if (!d) continue
+    from.push(k)
+    const isName = /^(name|full_name|שם|שם מלא)$/i.test(k)
+    delete out[k]
+    for (const [dk, dv] of Object.entries(d)) if (!(dk in out) || (isName && /^(שם|שם מלא|name|full_name)$/i.test(dk))) out[dk] = dv
+    if (isName && !Object.keys(d).some((x) => /^(שם|שם מלא|name|full_name)$/i.test(x))) out[k] = String(v).split(/\r?\n/)[0]!.slice(0, 80)
+  }
+  return { body: out, from }
+}

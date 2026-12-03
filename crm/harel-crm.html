@@ -8646,7 +8646,7 @@ const billableLead = (l) => leadCostOf(l) > 0 && !(isCredit(l) && creditOf(l) !=
 function leadDayStats(day = today()) {
   const all = live(S.leads), cost = leadCost(), cnt = (f) => all.filter(f).length;
   const inDay = all.filter((l) => dayOf(l.createdAt) === day), by = {};
-  inDay.forEach((l) => { const k = leadChannel(l) + (l.ad ? ' · ' + l.ad : ''); by[k] = (by[k] || 0) + 1; });
+  inDay.forEach((l) => { const k = clip(leadChannel(l), 40) + (l.ad ? ' · ' + clip(l.ad, 50) : ''); by[k] = (by[k] || 0) + 1; });
   const signed = all.filter((l) => l.stage === 'won' && dayOf(l.wonAt) === day);
   const touched = all.filter((l) => (l.log || []).some((e) => dayOf(e.at) === day && e.who !== 'סנכרון'));
   const noAnsToday = all.reduce((a, l) => a + (l.log || []).filter((e) => dayOf(e.at) === day && /^אין מענה/.test(e.text)).length, 0);
@@ -8656,7 +8656,7 @@ function leadDayStats(day = today()) {
   const paying = LC.filter((c) => M(c).collected > 0), potential = LC.filter((c) => M(c).collected <= 0 && !['lost', 'cancelled'].includes(c.status));
   const paidToday = live(S.transactions).filter((t) => t.nature === 'income' && t.date === day && cids.has(t.clientId));
   const billable = cnt(billableLead), spend = all.filter(billableLead).reduce((a, l) => a + leadCostOf(l), 0), wonAll = cnt((l) => l.stage === 'won'), base = cnt((l) => !isCredit(l));
-  const chan = {}; all.forEach((l) => { const k = leadChannel(l) || 'אחר', r = (chan[k] = chan[k] || { k, type: leadType(l), today: 0, all: 0, open: 0, won: 0, base: 0, spend: 0 }); r.all++; if (dayOf(l.createdAt) === day) r.today++; if (isLeadOpen(l)) r.open++; if (l.stage === 'won') r.won++; if (!isCredit(l)) r.base++; if (billableLead(l)) r.spend += leadCostOf(l); });
+  const chan = {}; all.forEach((l) => { const k = clip(leadChannel(l), 40) || 'אחר', r = (chan[k] = chan[k] || { k, type: leadType(l), today: 0, all: 0, open: 0, won: 0, base: 0, spend: 0 }); r.all++; if (dayOf(l.createdAt) === day) r.today++; if (isLeadOpen(l)) r.open++; if (l.stage === 'won') r.won++; if (!isCredit(l)) r.base++; if (billableLead(l)) r.spend += leadCostOf(l); });
   return { day, inDay, by, signed, touched, noAnsToday, noans, fresh: cnt((l) => (l.stage || 'new') === 'new'), interested: cnt((l) => LEAD_INTERESTED.includes(l.stage)), lost: cnt((l) => l.stage === 'lost'), inel: cnt((l) => l.stage === 'ineligible'),
     creditOpen: cnt((l) => creditable(l) && ['pending', 'requested'].includes(creditOf(l))), chan: Object.values(chan).sort((a, b) => b.all - a.all), base, due: cnt((l) => leadDue(l, day)), wonAll, billable, spend, cost,
     paying, potential, paidAmt: r2(paying.reduce((a, c) => a + M(c).collected, 0)), potAmt: r2(potential.reduce((a, c) => a + M(c).fee, 0)), paidToday: r2(paidToday.reduce((a, t) => a + n(t.net), 0)),
@@ -8711,7 +8711,9 @@ function copyFull(ref) {
 const copyBtns = (ref, full) => '<button class="btn small" data-copyq="' + esc(ref) + '" title="שם פרטי + טלפון">העתק שם וטלפון</button>' + (full ? '<button class="btn small" data-copyfull="' + esc(ref) + '" title="שם, ת״ז, טלפון, מייל, כתובת ובן/בת זוג">העתק פרטים מלאים</button>' : '');
 /* ── יחס המרה לפי חודש: מתחילת החודש עד היום מול החודש הקודם (מלא). חתמו מתוך הלידים שנכנסו בחודש, בלי לידים לזיכוי ── */
 const prevMonthOf = (m) => { const [y, mo] = m.split('-').map(Number); return mo === 1 ? (y - 1) + '-12' : y + '-' + String(mo - 1).padStart(2, '0'); };
-const leadCampKey = (l) => (l.campaign || 'ללא קמפיין') + ' · ' + (leadChannel(l) || 'אחר');
+/* טקסט ארוך בשם קמפיין / מודעה (ספק ששלח את כל הליד בשדה אחד) לא מותח טבלאות ומיילים — דן 3/12 */
+const clip = (s, k = 60) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > k ? t.slice(0, k - 1) + '…' : t; };
+const leadCampKey = (l) => (clip(l.campaign, 60) || 'ללא קמפיין') + ' · ' + (clip(leadChannel(l), 40) || 'אחר');
 /* מי רואה את טבלת יחס ההמרה (דן, 11/10: לפי משתמש) — דן והדס תמיד; ניסים כברירת מחדל; לאחרים רק אם סומן בהגדרות ← משתמשים */
 function canConv() { if (S.isDan || S.role === 'admin' || S.role === 'owner') return true; const u = S.loginAs && (S.settings.users || []).find((x) => normUser(x.username) === normUser(S.loginAs.username || '')); if (u && u.conv != null) return !!u.conv; return S.role === 'partner'; }
 /* ═════════════ יחס המרה לפי חודש קלנדרי (דן, 15/10) ═════════════
@@ -15662,7 +15664,7 @@ document.addEventListener('click', async (e) => {
         case 'laDone': S.leadApiNew = null; return render();
         case 'laReclass': { el.disabled = true; S.laReclass = 'מסווג…'; render();
           const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reclassify' }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
-          S.laReclass = j.ok ? 'נבדקו ' + j.leads + ' לידים · ' + j.changed + ' סווגו מחדש לנכס עם הסיווגים · "הכר את הלקוח": ' + j.intakesRebuilt + ' נבנו מחדש מהשדות, ' + j.intakesNew + ' חדשים, ' + j.intakesKind + ' (שכבר עבדו עליהם) — רק סוג התיק' : (j.error || 'נכשל');
+          S.laReclass = j.ok ? 'נבדקו ' + j.leads + ' לידים · ' + j.changed + ' סווגו מחדש לנכס עם הסיווגים · ' + (j.undumped ? j.undumped + ' שהגיעו כטקסט אחד — פורקו לשדות · ' : '') + '"הכר את הלקוח": ' + j.intakesRebuilt + ' נבנו מחדש מהשדות, ' + j.intakesNew + ' חדשים, ' + j.intakesKind + ' (שכבר עבדו עליהם) — רק סוג התיק' : (j.error || 'נכשל');
           return render(); }
         case 'ownerEmailSave': await write('settings/main', { ownerEmail: ($('ownerEmail').value || '').trim(), ...($('waOwnerOn') ? { waOwnerOff: !$('waOwnerOn').checked } : {}), ...($('ownerPhone') ? { ownerPhone: $('ownerPhone').value.trim() } : {}), ...($('loginEmail') ? { loginEmail: $('loginEmail').value.trim() } : {}), ...($('ownerExt') ? { ownerExt: $('ownerExt').value.trim() } : {}) }, 'update'); return toast('נשמר');
         case 'expPreset': return formExpense({ name: d.name, frequency: 'monthly', day: Number(d.day) || 15, category: d.cat, division: S.division === 'all' ? 'finance' : S.division, amount: '' });

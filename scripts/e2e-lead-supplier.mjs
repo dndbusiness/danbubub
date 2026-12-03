@@ -78,6 +78,33 @@ try {
   assert(h2.j.ok && h2.j.results.every((r) => r.duplicate || r.updated || r.merged) && !h2.j.results.some((r) => r.created), 'אותה העברה שוב — אף ליד חדש')
   await settle(); assert((await nLeads()) === before + 1, 'עדיין ליד אחד חדש')
 
+  step('ליד שנשלח כטקסט אחד בשדה אחד (דן 3/12: "זה לא מסודר טוב")')
+  const P7 = '0537' + T, P8 = '0538' + T, P9 = '0539' + T
+  const DUMP = (nm) => 'שם מלא: ' + nm + '\nאיזור בארץ: עיר בדיקה\nבחר גיל: 42\nתיקים בהוצל"פ: אין תיקים\nהאם חזרו שיקים או הוראות קבע ב 24 חודשים האחרונים?: לא חזרו\nהכנסה של בן/בת הזוג: 2000\nהאם קבלת סירוב מהבנק: לא\nיש לך נכסים?: דירה'
+  const d1 = await form({ key, phone: P7, ad: DUMP('טקסט במודעה') })
+  assert(d1.st === 201, 'נקלט')
+  await page.waitForFunction((id) => S.leads.get(id) && S.intakes.get(id), d1.j.id, { timeout: 30000 })
+  const dl = await L(d1.j.id), dx = await page.evaluate((id) => S.intakes.get(id), d1.j.id)
+  assert(dl.name === 'טקסט במודעה' && dl.city === 'עיר בדיקה' && !dl.ad && dl.answers['תיקים בהוצל"פ'] === 'אין תיקים' && dx.borrowers[0].age === 42 && dx.borrowers[1].income === 2000 && dx.property.type === 'apartment', 'מפורק: שם, עיר, תשובות, "הכר את הלקוח" — והמודעה ריקה')
+  const d2 = await fetch(U + '?key=' + encodeURIComponent(key), { method: 'POST', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: DUMP('טקסט נקי') + '\nטלפון: ' + P8 }).then(async (r) => ({ st: r.status, j: await r.json() }))
+  assert(d2.st === 201, 'גוף טקסט פשוט ("שאלה: תשובה" בכל שורה) — נקלט')
+  await page.waitForFunction((id) => S.leads.get(id), d2.j.id, { timeout: 30000 })
+  assert((await L(d2.j.id)).name === 'טקסט נקי' && (await L(d2.j.id)).phone === P8, 'שם וטלפון מהטקסט')
+  step('ליד ישן שנכנס עם הטקסט בקמפיין → "סווג מחדש" מתקן')
+  const OD = 'api-olddump-' + RUN
+  await page.evaluate(([id, ph, c]) => write('leads/' + id, { id, name: ph, phone: ph, division: 'finance', source: 'api', platform: 'ספק', campaign: c, stage: 'new', createdAt: stamp(), log: [] }), [OD, P9, DUMP('תוקן מהקמפיין')]); await settle()
+  await page.evaluate(() => { S.f.leadView = 'day'; go('leads') }); await page.waitForTimeout(800)
+  const longBefore = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.emailprev td')].map((e) => e.textContent.length)))
+  assert(longBefore <= 110 && (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)), '"סיכום יום" — גם לפני התיקון הטקסט מקוצר (' + longBefore + ' תווים) והמסך לא נמתח')
+  const rc = await page.evaluate(async () => (await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reclassify' }) }).then((r) => r.json())))
+  assert(rc.ok && rc.undumped >= 1, 'סווג מחדש: ' + rc.undumped + ' פורקו')
+  await page.waitForFunction((id) => S.leads.get(id).name === 'תוקן מהקמפיין', OD, { timeout: 30000 })
+  const od = await L(OD)
+  assert(!od.campaign && od.city === 'עיר בדיקה' && od.answers['בחר גיל'] === '42', 'הקמפיין נוקה, עיר ותשובות במקום')
+  await page.evaluate(() => { S.f.leadView = 'day'; go('leads') }); await page.waitForTimeout(800)
+  const sw = await page.evaluate(() => ({ page: document.documentElement.scrollWidth <= innerWidth + 2, dump: [...document.querySelectorAll('.emailprev td')].some((e) => /בחר גיל|תיקים בהוצל/.test(e.textContent)) }))
+  assert(sw.page && !sw.dump, 'אחרי התיקון: אין טקסט-ליד בטבלאות "סיכום יום"')
+
   step('בכרטיס הליד ובחיבור')
   await page.evaluate((id) => go('lead', id), h1.j.results[0].id); await page.waitForSelector('table.kv')
   const kv = await page.locator('table.kv').textContent()
@@ -87,7 +114,7 @@ try {
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nעבודה מול המערכת של הספק — הכל עבר ✓')
 } finally {
-  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, P3, P4]).catch((e) => console.error('ניקוי:', e.message))
+  await page.evaluate(async (phones) => { for (const l of live(S.leads).filter((l) => phones.includes(l.phone))) { await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}); if (S.intakes.get(l.id)) await write('intakes/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) } }, [P1, P2, P3, P4, '0537' + T, '0538' + T, '0539' + T]).catch((e) => console.error('ניקוי:', e.message))
   if (connId) await page.request.post(BASE + '/api/crm/lead-api', { data: { action: 'revoke', id: connId } }).catch(() => {})
   await b.close()
 }

@@ -10,7 +10,7 @@ import { writeDoc } from '@/lib/crm/store'
 import { crmSettings } from '@/lib/crm/auth'
 import { apiKeyHash, keyOk, leadFromPayload, phoneVariants, type LeadConn } from '@/lib/crm/inbound'
 import { assetsLabel, intakeFromLead, KIND_CTYPE } from '@/lib/rules/lead-classify'
-import { supplierFields, supplierMayMoveStage, type SupplierFields } from '@/lib/rules/lead-supplier'
+import { supplierFields, supplierMayMoveStage, undumpBody, type SupplierFields } from '@/lib/rules/lead-supplier'
 
 type Doc = Record<string, unknown>
 export interface ConnRec extends LeadConn { hash: string; prefix: string; active: boolean; createdAt: string; createdBy: string; count: number; lastAt: string | null; lastLead: string | null; deletedAt?: string | null }
@@ -135,12 +135,25 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
  * "הכר את הלקוח": שאף אחד לא נגע בו (by = api) — נבנה מחדש מהשדות; שאדם כבר עבד עליו — רק סוג התיק = נכס, שום שדה לא נדרס.
  * חוזר על עצמו בלי נזק (idempotent): ריצה שנייה לא משנה כלום ולא מוסיפה שורות ליומן.
  */
-export async function reclassifyApiLeads(now = new Date()): Promise<{ leads: number; changed: number; intakesNew: number; intakesRebuilt: number; intakesKind: number }> {
+export async function reclassifyApiLeads(now = new Date()): Promise<{ leads: number; changed: number; undumped: number; intakesNew: number; intakesRebuilt: number; intakesKind: number }> {
   const rows = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'leads' and deleted_at is null and data->>'source' = 'api'`
-  const out = { leads: 0, changed: 0, intakesNew: 0, intakesRebuilt: 0, intakesKind: 0 }, at = now.toISOString()
+  const out = { leads: 0, changed: 0, undumped: 0, intakesNew: 0, intakesRebuilt: 0, intakesKind: 0 }, at = now.toISOString()
   for (const { doc_id: id, data: l } of rows) {
     if (l.division === 'realestate') continue
     out.leads++
+    /* דן 3/12: ליד שהגיע כטקסט אחד בשדה אחד (קמפיין / מודעה / שם / הערות / תשובה) — מפרקים לשדות ומנקים */
+    /* שם שהוא בעצם הטלפון (כשהשם היה בתוך הטקסט) — לא שם */
+    const nm = String(l.name ?? ''), nameIsPhone = !nm.trim() || nm.replace(/\D/g, '').length >= 9 && !/[א-תa-z]/i.test(nm)
+    const raw: Doc = { ...(nameIsPhone ? {} : { name: l.name }), phone: l.phone, email: l.email, campaign: l.campaign, ad: l.ad, city: l.city, notes: l.note, ...((l.answers as Doc) ?? {}) }
+    const ud = undumpBody(raw)
+    if (ud.from.length) {
+      const re = leadFromPayload(ud.body, new Date(String(l.createdAt || at)), {})
+      if (!('error' in re)) {
+        const fix: Doc = { name: re.doc.name || l.name, city: re.doc.city || l.city || '', campaign: re.doc.campaign || '', ad: re.doc.ad || '', note: re.doc.note || '', email: re.doc.email || l.email || '', answers: re.doc.answers }
+        Object.assign(l, fix); out.undumped++
+        await writeDoc('leads/' + id, 'update', { ...fix, updatedAt: at })
+      }
+    }
     const ik = intakeFromLead(l as never, String(l.createdAt || at)), label = assetsLabel(ik.assets), ctype = KIND_CTYPE[ik.kind]
     if (l.ctype !== ctype || JSON.stringify(l.assets ?? []) !== JSON.stringify(ik.assets)) {
       out.changed++
