@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { parseLeadDate, stageFromSupplier, supplierFields, supplierMayMoveStage } from '@/lib/rules/lead-supplier'
+
+const NOW = new Date('2026-12-03T10:00:00Z')
+describe('המערכת של הספק (דן 3/12): מזהה, סיווג, תאריך, היסטוריה', () => {
+  it('הסיווג אצל הספק → השלב אצלנו; השלילי לפני החיובי', () => {
+    expect(stageFromSupplier('לא רלוונטי')).toBe('lost'); expect(stageFromSupplier('רלוונטי')).toBe('contacted')
+    expect(stageFromSupplier('נבדק לא עבר')).toBe('ineligible'); expect(stageFromSupplier('חתם')).toBe('won'); expect(stageFromSupplier('קיבל אישור')).toBe('won')
+    expect(stageFromSupplier('אין מענה')).toBe('noanswer'); expect(stageFromSupplier('לזיכוי')).toBe('credit'); expect(stageFromSupplier('ליד כפול')).toBe('duplicate')
+    expect(stageFromSupplier('מספר לא תקין')).toBe('invalid'); expect(stageFromSupplier('פולו אפ')).toBe('followup'); expect(stageFromSupplier('משהו אחר')).toBeNull(); expect(stageFromSupplier('')).toBeNull()
+  })
+  it('תאריך: dd/mm/yyyy HH:MM בשעון ישראל (חורף +2, קיץ +3) · ISO · epoch · עתיד / שטות = null', () => {
+    expect(parseLeadDate('15/11/2026 09:30', NOW)).toBe('2026-11-15T07:30:00.000Z')
+    expect(parseLeadDate('15.07.2026 09:30', NOW)).toBe('2026-07-15T06:30:00.000Z')
+    expect(parseLeadDate('2026-10-01', NOW)).toBe('2026-10-01T09:00:00.000Z')
+    expect(parseLeadDate('2026-10-01T08:00:00Z', NOW)).toBe('2026-10-01T08:00:00.000Z')
+    expect(parseLeadDate('1793000000', NOW)).toBe(new Date(1793000000 * 1000).toISOString())
+    expect(parseLeadDate('01/01/2027', NOW)).toBeNull(); expect(parseLeadDate('אתמול', NOW)).toBeNull(); expect(parseLeadDate('31/13/2026', NOW)).toBeNull()
+  })
+  it('השדות: באנגלית או בעברית · "סטטוס: נשוי" (מצב משפחתי) הוא לא סיווג הליד', () => {
+    expect(supplierFields({ lead_id: ' 48213 ', lead_status: 'לא רלוונטי', created_at: '01/11/2026 10:00', history: '1' }, NOW))
+      .toEqual({ sid: '48213', status: 'לא רלוונטי', stage: 'lost', at: '2026-11-01T08:00:00.000Z', history: true })
+    expect(supplierFields({ 'מזהה ליד': 'A7', 'סטטוס ליד': 'חתם' }, NOW)).toMatchObject({ sid: 'A7', status: 'חתם', stage: 'won', history: false })
+    expect(supplierFields({ 'סטטוס': 'נשוי' }, NOW)).toMatchObject({ sid: '', status: '', stage: null })
+  })
+  it('השלב זז מהספק רק כשהצוות עוד לא הזיז אותו', () => {
+    expect(supplierMayMoveStage({ stage: 'new' })).toBe(true); expect(supplierMayMoveStage({ stage: 'lost', stageBy: 'supplier' })).toBe(true)
+    expect(supplierMayMoveStage({ stage: 'checking' })).toBe(false)
+  })
+})
