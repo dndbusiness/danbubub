@@ -83,9 +83,26 @@ export const supplierMayMoveStage = (cur: { stage?: string | null; stageBy?: str
  * "שם מלא: …\nאיזור בארץ: …\nבחר גיל: …". הטקסט מתפרק לשדות אמיתיים, והשדה שהכיל אותו מתנקה.
  * שורה = "שאלה: תשובה"; צריך לפחות 3 שורות כאלה כדי שזה ייחשב פירוק (משפט רגיל עם נקודתיים לא נפגע).
  */
+/** השאלות בטופס של ספק הלידים (דן 2/12) — לפירוק טקסט שהגיע בשורה אחת ("שם מלא: … איזור בארץ: … בחר גיל: …") */
+export const SUPPLIER_FORM_KEYS = ['שם מלא', 'ת.ז.', 'ת"ז', 'תעודת זהות', 'טלפון', 'נייד', 'מייל', 'איזור בארץ', 'בחר גיל', 'גיל', 'סטטוס', 'באיזה בנק אתה?', 'כרטיס אשראי', 'הכנסה חודשית', 'סכום מבוקש', 'מטרת ההלוואה',
+  'יש לך נכסים?', 'מוגבל בבנק?', 'תיקים בהוצל"פ', 'האם חזרו שיקים או הוראות קבע ב 24 חודשים האחרונים?', 'מצב תעסוקתי', 'מספר ילדים מתחת לגיל 18', 'הכנסה של בן/בת הזוג',
+  'האם יש הלוואות נוספות', 'סכום ההלוואות נספות', 'סכום ההלוואות נוספות', 'האם קבלת סירוב מהבנק', 'מעוניין בהחזר מס?', 'האם יש ילדים עם צרכים מיוחדים ?', 'האם היו הפסקות עבודה ב 6 השנים האחרונות?',
+  'ותק בעבודה', 'קרן השתלמות', 'האם יש רכב', 'האם הרכב משועבד?', 'הערות מצב תעסוקתי', 'הערות נכסים', 'האם יש ביטוח חיים או בריאות', "הערות צ'קים שחזרו", 'שנות לימוד',
+  'האם לקחת הלוואה על חשבון הקרן פנסיה', 'מעוניין בתיקון BDI?', 'פידיון של הפנסיה בשנה האחרונה']
+const escRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')
+/** שורה אחת: מחפשים את השאלות המוכרות ("שאלה:") ומפרקים ביניהן. צריך לפחות 3 */
+function explodeLine(s: string): Record<string, string> | null {
+  const keys = [...SUPPLIER_FORM_KEYS].sort((a, b) => b.length - a.length).map((k) => escRe(k.replace(/\s*\?\s*$/, '')) + '\\s*\\??')
+  const re = new RegExp('(?:^|\\s)(' + keys.join('|') + ')\\s*:\\s*', 'g'), hits: { k: string; at: number; end: number }[] = []
+  for (let m = re.exec(s); m; m = re.exec(s)) hits.push({ k: m[1]!.replace(/\s*\?\s*$/, '').trim(), at: m.index, end: re.lastIndex })
+  if (hits.length < 3) return null
+  const out: Record<string, string> = {}
+  hits.forEach((h, i) => { const v = s.slice(h.end, i + 1 < hits.length ? hits[i + 1]!.at : s.length).trim(); if (v && !(h.k in out)) out[h.k] = v })
+  return out
+}
 export function explodeDump(text: unknown): Record<string, string> | null {
   const s = String(text ?? '')
-  if (!/[\n\r]/.test(s)) return null
+  if (!/[\n\r]/.test(s)) return explodeLine(s)
   const out: Record<string, string> = {}; let n = 0
   for (const line of s.split(/\r?\n|\r/)) {
     const m = line.match(/^\s*[•\-*]?\s*([^:\n]{1,90}?)\s*:\s*(.*?)\s*$/)
@@ -95,18 +112,18 @@ export function explodeDump(text: unknown): Record<string, string> | null {
   }
   return n >= 3 ? out : null
 }
-const DUMP_FIELDS = ['campaign', 'campaign_name', 'קמפיין', 'ad', 'ad_name', 'מודעה', 'notes', 'note', 'הערות', 'message', 'text', 'details', 'description', 'פרטים', 'תוכן', 'name', 'full_name', 'שם', 'שם מלא']
 /** גוף בקשה עם טקסט-ליד בשדה אחד → אותו גוף עם השדות מפורקים; השדה המקורי נמחק (שם — רק אם הפירוק נתן שם). שדה שנשלח במפורש גובר. */
 export function undumpBody(b: Record<string, unknown>): { body: Record<string, unknown>; from: string[] } {
   const out: Record<string, unknown> = { ...b }, from: string[] = []
   for (const [k, v] of Object.entries(b)) {
-    if (typeof v !== 'string' || !DUMP_FIELDS.some((f) => f.toLowerCase() === k.toLowerCase())) continue
+    /* כל שדה טקסט (גם "status" — דן 3/12), חוץ מהמזהים */
+    if (typeof v !== 'string' || /^(phone|phone_number|mobile|tel|טלפון|email|מייל|key|api_key|lead_id)$/i.test(k)) continue
     const d = explodeDump(v); if (!d) continue
     from.push(k)
     const isName = /^(name|full_name|שם|שם מלא)$/i.test(k)
     delete out[k]
     for (const [dk, dv] of Object.entries(d)) if (!(dk in out) || (isName && /^(שם|שם מלא|name|full_name)$/i.test(dk))) out[dk] = dv
-    if (isName && !Object.keys(d).some((x) => /^(שם|שם מלא|name|full_name)$/i.test(x))) out[k] = String(v).split(/\r?\n/)[0]!.slice(0, 80)
+    /* בשם היה טקסט בלי שם בתוכו — אין שם (הטלפון יוצג במקומו), לא את הטקסט */
   }
   return { body: out, from }
 }

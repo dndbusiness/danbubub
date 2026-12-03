@@ -48,3 +48,21 @@ describe('ליד כטקסט אחד בשדה אחד (דן 3/12: "זה לא מסו
     expect(r.body['שם מלא']).toBe('לקוח בדיקה'); expect(r.body.name).toBeUndefined()
   })
 })
+
+describe('הטקסט בשדה "status" ובשורה אחת (דן 3/12, צילום מסך שני)', () => {
+  const line = 'שם מלא: לקוחה בדיקה ת.ז.: 000000018 איזור בארץ: עיר בדיקה בחר גיל: 44 סטטוס: נשוי באיזה בנק אתה?: בנק א כרטיס אשראי: כרטיס ב הכנסה חודשית: 15000 יש לך נכסים?: דירה'
+  it('שורה אחת → לפי השאלות של הטופס', async () => {
+    const { explodeDump } = await import('@/lib/rules/lead-supplier')
+    expect(explodeDump(line)).toEqual({ 'שם מלא': 'לקוחה בדיקה', 'ת.ז.': '000000018', 'איזור בארץ': 'עיר בדיקה', 'בחר גיל': '44', 'סטטוס': 'נשוי', 'באיזה בנק אתה': 'בנק א', 'כרטיס אשראי': 'כרטיס ב', 'הכנסה חודשית': '15000', 'יש לך נכסים': 'דירה' })
+    expect(explodeDump('משכנתא לכל מטרה: מהירה')).toBeNull()
+  })
+  it('בשדה status → שם, עיר, ת״ז ב"הכר את הלקוח"; השדה status נמחק', async () => {
+    const { undumpBody } = await import('@/lib/rules/lead-supplier'), { intakeFromLead } = await import('@/lib/rules/lead-classify'), { leadFromPayload } = await import('@/lib/crm/inbound')
+    const u = undumpBody({ phone: '0501234567', status: line }); expect(u.from).toEqual(['status']); expect(u.body.status).toBeUndefined()
+    const r = leadFromPayload({ phone: '0501234567', status: line }, new Date('2026-12-03T10:00:00Z'))
+    if ('error' in r) throw new Error(r.error)
+    expect(r.doc).toMatchObject({ name: 'לקוחה בדיקה', city: 'עיר בדיקה' }); expect((r.doc.answers as Record<string, string>).status).toBeUndefined()
+    const ik = intakeFromLead(r.doc as never, '2026-12-03T10:00:00Z')
+    expect((ik.intake.borrowers as Record<string, unknown>[])[0]).toMatchObject({ name: 'לקוחה בדיקה', idNumber: '000000018', age: 44, income: 15000 })
+  })
+})
