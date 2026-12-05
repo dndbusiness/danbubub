@@ -73,6 +73,10 @@ try {
   assert(Math.abs(mix.share + mix.group + mix.own - mix.base) < 0.05, `סוגר לשקל: ניסים ${mix.share} + קבוצה ${mix.group} + הלוואה ${mix.own} = ${mix.base}`)
   assert(mix.P['אביב'] > 0 && mix.P['דן'] > mix.P['אביב'] && Math.abs(mix.P['דן'] - mix.P['יונס']) < 0.02, `אביב מקבל רק מהתיק הישן (${mix.P['אביב']}), דן ויונס שווים (${mix.P['דן']})`)
   assert(/במודל הקודם \(גם אביב\)/.test(mix.label) && /משוקלל: .*מתיקים שנחתמו לפני/.test(mix.rep), 'ההסבר מופיע בהתחשבנות ובדוח לניסים')
+  step('דן 5/12: "האם השינוי בהתחשבנות כבר התבצע" — כרטיס המצב בהתחשבנות עם ניסים')
+  await page.evaluate(() => { S.division = 'finance'; S.f.money = 'settle'; go('money') }); await page.waitForSelector('#finSplitStatus', { timeout: 20000 })
+  const stt = await page.locator('#finSplitStatus').innerText()
+  assert(/בתוקף מ-/.test(stt) && /ניסים 33\.3%/.test(stt) && /נשארים במודל הקודם/.test(stt) && /על דן ויונס בלבד/.test(stt) && /אביב לא בחלוקה/.test(stt), 'המצב: החלוקה בתוקף, 33.3%, תיקים ישנים במודל הקודם, הלוואות על דן ויונס, אביב לא בחלוקה')
   assert(!errs.length, 'בלי שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nחלוקת הר-אל פתרונות מ-12/2026 — הכל עבר')
 } catch (e) { console.error(e); process.exitCode = 1 } finally {
