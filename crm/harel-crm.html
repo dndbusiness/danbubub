@@ -8415,11 +8415,13 @@ function waTestsView() {
   const T = waTestsAll(), off = S.f.waTestOff || {}, on = T.filter((t) => !off[t.key]), G = [...new Set(T.map((t) => t.group))];
   return '<section class="card" id="waTestsCard"><header><h2>🧪 בדיקות — שלח לי לוואטסאפ</h2><span class="grow"></span><button class="btn small ghost" data-act="wtAll">' + (on.length === T.length ? 'נקה הכל' : 'סמן הכל') + '</button></header>' +
     '<p class="hint" style="margin:-4px 0 8px">כל הודעה שהמערכת שולחת לבד — בנוסח האמיתי ועם נתונים לדוגמה ("' + WT_NAME + '"), ' + (S.wt && S.wt.to ? 'לנייד שלך (<bdi dir="ltr">' + esc(S.wt.to) + '</bdi>)' : 'לנייד שלך מההגדרות') + '. כל הודעה עם כותרת "🧪 בדיקה". לא נשלח לאף לקוח, לא נרשם בכרטיס ולא משנה משימות — גם אם תענה עליה.</p>' +
+    '<div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px" id="wtPhoneRow"><label class="fl">הנייד שלך — לשם נשלחות הבדיקות<input class="f" type="tel" dir="ltr" id="wtPhone" inputmode="tel" placeholder="05X-XXXXXXX" value="' + esc(S.settings.ownerPhone || '') + '" style="width:160px"></label><button class="btn small" data-act="wtPhoneSave">שמור</button>' +
+      (S.settings.ownerPhone ? '' : '<span class="pill open">עוד לא הוגדר נייד</span>') + '</div>' +
     (S.wt === null ? '<p class="hint">טוען את הודעות השרת…</p>' : S.wt && S.wt.ok === false ? '<div class="notice warn" style="display:block;margin:0 0 8px">' + esc(S.wt.error || 'לא נטען') + '</div>' : '') +
     G.map((g) => '<details class="ppanel" style="margin:0 0 6px" open><summary><b>' + esc(g) + '</b> <span class="hint">' + T.filter((t) => t.group === g && !off[t.key]).length + '/' + T.filter((t) => t.group === g).length + '</span></summary>' +
       T.filter((t) => t.group === g).map((t) => '<div style="padding:6px 0;border-top:1px solid var(--border)"><label class="check" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-wtk="' + esc(t.key) + '"' + (off[t.key] ? '' : ' checked') + '><span><b>' + esc(t.label) + '</b></span></label>' +
         '<div class="hint" style="white-space:pre-wrap;margin:4px 0 0;padding-inline-start:26px;max-height:9em;overflow:auto">' + esc(t.text) + '</div></div>').join('') + '</details>').join('') +
-    '<div class="row" style="gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn primary" data-act="wtSend"' + (on.length ? '' : ' disabled') + '>שלח לי ' + on.length + ' הודעות בדיקה</button>' +
+    '<div class="row" style="gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap"><button class="btn primary" data-act="wtSend"' + (on.length && S.settings.ownerPhone ? '' : ' disabled') + '>שלח לי ' + on.length + ' הודעות בדיקה</button>' +
       (S.wtLast ? '<span class="pill ' + (S.wtLast.ok ? 'actual' : 'open') + '">' + esc(S.wtLast.msg) + '</span>' : '') + '</div>' +
     '<p class="hint" style="margin:10px 0 0">לבדוק תהליך עד הסוף: <b>הבוט לליד חדש</b> — לשלוח הודעה מטלפון שלא רשום במערכת, מחוץ לשעות הפעילות. <b>מסמך מלקוח</b> — לשים טלפון נוסף שלך בכרטיס לקוח לבדיקה ולשלוח ממנו תמונה. <b>מנהל המשרד אמיתי</b> — "📋 מנהל המשרד" ← "שלח לו עכשיו" ליד השם שלך (התשובות שם כן נשמרות).</p></section>';
 }
@@ -16272,6 +16274,8 @@ document.addEventListener('click', async (e) => {
           S._drNow = false; render();
           return toast(j.skipped ? 'לא נסקר: ' + j.skipped : 'נקראו ' + j.read + ' מסמכים חדשים' + (j.errors ? ' · ' + j.errors + ' לא נקראו' : '') + (j.analyzed ? ' · הניתוח והמסמך המסכם עודכנו' : '') + (j.budget ? ' · תקרת Claude היומית — ימשיך מחר' : '') + (j.credit ? ' · נמצא דוח אשראי' : ''), 8000); }
         case 'wtSend': el.disabled = true; return waTestsSend();
+        case 'wtPhoneSave': { const ph = normPhone(($('wtPhone') || {}).value || ''); if (!/^05\d{8}$/.test(ph)) return toast('מספר נייד לא תקין — 05X ועוד 7 ספרות');
+          await write('settings/main', { ownerPhone: ph }, 'update'); toast('נשמר — הבדיקות וההתראות יישלחו ל-' + ph); return waTestsLoad(); }
         case 'wtAll': { const T = waTestsAll(), allOn = T.every((t) => !(S.f.waTestOff || {})[t.key]); S.f.waTestOff = allOn ? Object.fromEntries(T.map((t) => [t.key, true])) : {}; return render(); }
         case 'woReload': S.woMsg = null; return woLoad();
         case 'woSend': { el.disabled = true; S.woMsg = 'שולח…'; render();
