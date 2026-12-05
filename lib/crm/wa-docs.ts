@@ -13,6 +13,7 @@ import { googleAccessToken } from '@/lib/google/store'
 import { ensureChildFolder, uploadFile } from '@/lib/google/drive'
 import { storeFile, storedFileUrl } from '@/lib/files'
 import { staffCommand, suggestDocType } from '@/lib/crm/wa-bot'
+import { officeReply } from '@/lib/crm/wa-office'
 import { askText, docFileName, isDoc, matchClients, pickChoice, staffOf, type ClientLite, type StaffSettings } from '@/lib/rules/wa-docs'
 
 type Doc = Record<string, unknown>
@@ -120,6 +121,8 @@ export async function staffMessage(staff: { key: string; label: string }, phone:
   /* פקודות לבוט: "סטטוס כהן" / "חסר כהן" / "משימה כהן: …" / "עזרה" (lib/crm/wa-bot.ts) */
   const cmd = await staffCommand(staff, phone, msgDocId, t, now, send); if (cmd) return { action: 'cmd:' + cmd.action, ...(cmd.clientId ? { clientId: cmd.clientId } : {}) }
   const waiting = (await pendingDocs(phone, now)).length
+  /* דן 5/12: תשובה לשאלות של סוף היום / הגבייה (lib/crm/wa-office.ts) — כשאין מסמך שממתין לשיוך; שאלת שיוך חדשה יותר גוברת */
+  if (!waiting) { const o = await officeReply(staff, phone, msgDocId, t, now, send, String(pend?.askedAt ?? '')); if (o) return { action: 'office:' + o.action, ...(o.clientIds[0] ? { clientId: o.clientIds[0] } : {}) } }
   if (/^(ביטול|בטל|cancel)$/i.test(t)) {
     if (!waiting && !sticky) return { action: 'ignored' }
     for (const d of await pendingDocs(phone, now)) await writeDoc('waMsgs/' + d.doc_id, 'update', { doc: { state: 'inbox', at: now.toISOString() } })
