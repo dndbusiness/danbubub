@@ -9037,6 +9037,29 @@ async function procTask(c, key, title, resp, opt = {}) {
   const id = uid(); await write('tasks/' + id, { id, title: title + ' — ' + c.name, resp, assigneeId: userOfResp(resp) || null, due: opt.due || today(), priority: opt.priority || 'normal', status: 'open', clientId: c.id, notes: opt.notes || '', repeatDays: opt.repeatDays || null, procKey: pk, ...(opt.extra || {}), createdAt: stamp(), createdBy: S.me.id });
   return true;
 }
+/* ══ שמאות (דן 5/12: "הנושא של שמאות לא עובד כמו שצריך — הוא לא באמת מבצע את המשימות שביקשתי") ══
+   apprPre (תיאום שמאי, בכניסה לאיסוף מסמכים) → נסגרת כשנבחר שמאי · apprGo (שליחת השמאי, באישור העקרוני) → נסגרת כשנקבע מועד ביקור
+   · מועד ביקור → משימה "ביקור שמאי" בתאריך ובשעה, לאחראי על השמאות · שווי שהתקבל → הביקור נסגר + "לוודא שהשמאות אושרה בקרן" · אושרה בקרן → נסגרת */
+const apprOpenTask = (c, key) => live(S.tasks).find((t) => t.procKey === c.id + ':' + key && t.status !== 'done');
+async function apprCloseTask(c, key, why) { const t = apprOpenTask(c, key); if (t) await write('tasks/' + t.id, { status: 'done', doneAt: stamp(), doneBy: S.me.id, repeatDays: null, doneNote: why }, 'update').catch(() => {}); return !!t; }
+async function apprBook(c, date, time) {
+  const a = ((c.proc || {}).appr) || {}, who = procOwner(c, 'appraisal') || 'nissim', pk = c.id + ':apprVisit', ex = apprOpenTask(c, 'apprVisit');
+  await apprCloseTask(c, 'apprPre', 'נקבע מועד לשמאי'); await apprCloseTask(c, 'apprGo', 'נקבע מועד לשמאי');
+  const title = 'ביקור שמאי' + (a.appraiser ? ' (' + a.appraiser + (a.phone ? ' ' + a.phone : '') + ')' : '') + ' — ' + c.name, notes = 'אחרי הביקור: למלא "שווי שהתקבל" ולוודא שהדוח הגיע לקרן' + (a.fund ? ' (' + a.fund + ')' : '');
+  if (ex) await write('tasks/' + ex.id, { due: date, time: time || ex.time || null, title, updatedAt: stamp() }, 'update');
+  else { const id = uid(); await write('tasks/' + id, { id, title, resp: who, assigneeId: userOfResp(who) || null, due: date, time: time || null, priority: 'high', status: 'open', clientId: c.id, notes, procKey: pk, createdAt: stamp(), createdBy: S.me.id }); }
+  await logClient(c.id, '🏠 ביקור שמאי נקבע ל-' + dLabel(date) + (time ? ' ' + time : '') + (a.appraiser ? ' · ' + a.appraiser : '') + ' — משימה ל' + (L.resp[who] || who)).catch(() => {});
+}
+async function apprValueIn(c) { await apprCloseTask(c, 'apprVisit', 'התקבל שווי');
+  const a = ((c.proc || {}).appr) || {}; if (!a.fundOk) await procTask(c, 'apprFund', 'לוודא שהשמאות הגיעה ואושרה בקרן' + (a.fund ? ' (' + a.fund + ')' : ''), procOwner(c, 'appraisal') || 'nissim', { due: addDays(today(), 2), priority: 'high', notes: 'שווי שהתקבל: ' + plain(a.value || 0) }); }
+/** מצב המשימות של השמאות בתיק — שרואים מה פתוח אצל מי, ומה חסר */
+function apprTasksLine(c, w) {
+  if (procType(c) !== 'mortgage') return ''; const a = ((c.proc || {}).appr) || {}, ks = [['apprPre', 'תיאום שמאי'], ['apprGo', 'שליחת השמאי'], ['apprVisit', 'ביקור שמאי'], ['apprFund', 'אישור בקרן']];
+  const open = ks.map(([k, t]) => [t, apprOpenTask(c, k)]).filter(([, x]) => x), ever = (k) => live(S.tasks).some((t) => t.procKey === c.id + ':' + k), step = procIdx(c, procCur(c)), docsAt = procIdx(c, 'docs');
+  const missing = !a.appraiser && !a.date && step >= docsAt && step < procIdx(c, 'appraisal') && !ever('apprPre');
+  return '<div class="hint" style="margin:0 0 8px">' + (open.length ? 'משימות שמאות פתוחות: ' + open.map(([t, x]) => '<b>' + t + '</b> אצל ' + esc(L.resp[x.resp] || x.resp || '—') + ' (' + dLabel(x.due) + (x.time ? ' ' + x.time : '') + ')').join(' · ') : 'אין משימת שמאות פתוחה.') +
+    (missing && w ? ' <button class="btn small" data-apprpre="' + esc(c.id) + '">צור משימת תיאום שמאי</button> <span style="color:var(--open)">— לתיק הזה לא נפתחה משימה (עבר את השלב לפני שהיה הכלל)</span>' : '') + '</div>';
+}
 const missingDocs = (c) => (c.checklist || []).filter((i) => i.status !== 'done').map((i) => i.label);
 async function procEnter(c, key, opt = {}) {
   const st = procSteps(c).find((s) => s[0] === key); if (!st || key === 'done') return;
@@ -9166,7 +9189,7 @@ function apprPickPanel(c, w) {
       '<td>' + (r.areaOk === true ? '<span class="pill actual">באזור</span>' : r.areaOk === false ? '<span class="hint">אזור אחר</span>' : '') + (r.valueOk === false ? ' <span class="pill open">מחוץ לטווח השווי</span>' : r.valueOk ? ' <span class="pill actual">בטווח השווי</span>' : '') + '</td>' +
       '<td class="num">' + (n(a.price) ? plain(a.price) : '—') + '</td>' +
       '<td style="white-space:nowrap">' + (w && fund ? '<button class="btn small ghost" data-apfund="' + k + '|yes" title="מאושר בקרן" aria-pressed="' + (r.st === 'yes') + '">✓</button><button class="btn small ghost" data-apfund="' + k + '|no" title="לא מאושר בקרן" aria-pressed="' + (r.st === 'no') + '">✗</button><button class="btn small ghost" data-apfund="' + k + '|pref" title="מועדף בקרן הזו" aria-pressed="' + r.pref + '">⭐</button>' : '') +
-        (w ? '<button class="btn small' + (sv.chosen === a.id ? ' primary' : '') + '" data-apchoose="' + esc(a.id) + '" data-apfundsel="' + esc(fund) + '">' + (sv.chosen === a.id ? '✓ נבחר' : 'בחר') + '</button>' : '') + '</td></tr>'; };
+        (w ? '<button class="btn small' + (sv.chosen === a.id ? ' primary' : '') + '" data-apchoose="' + esc(a.id) + '" data-apcid="' + esc(c.id) + '" data-apfundsel="' + esc(fund) + '">' + (sv.chosen === a.id ? '✓ נבחר' : 'בחר') + '</button>' : '') + '</td></tr>'; };
   return '<div class="ppanel" style="margin:0 0 8px" id="apprPick"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b>שמאי לפי הקרן</b>' +
       (F.length ? '<div class="seg" role="group" aria-label="קרן">' + F.map((f) => '<button type="button" data-apfundview="' + esc(c.id + '|' + f) + '" aria-pressed="' + (f === fund) + '">' + esc(f) + '</button>').join('') + '</div>' : '<span class="hint">עוד אין קרן לתיק — נקבעת בתוכנית / בהגשות</span>') +
       '<span class="grow"></span><span class="hint">' + (value ? 'שווי רצוי ' + plain(value) : 'אין שווי רצוי') + (city ? ' · ' + esc(city) : '') + '</span></div>' +
@@ -9201,7 +9224,7 @@ function apprSurveyCard(c, w) {
         (wa ? '<a class="btn small' + (sent[a.id] ? ' ghost' : ' primary') + '" target="_blank" rel="noopener" data-apwa="' + esc(c.id + ':' + a.id) + '" href="' + esc(wa + '?text=' + encodeURIComponent(apprText(c, a))) + '">' + (sent[a.id] ? 'נשלח ' + dLabel(dayOf(sent[a.id])) : 'וואטסאפ') + '</a>' : '<button class="btn small ghost" data-apcopy="' + esc(c.id + ':' + a.id) + '">העתק</button>') + '</td>' +
         '<td><input class="f" type="number" min="0" step="50" style="width:96px" data-apqt="' + esc(a.id) + ':price" value="' + esc(qt.price ?? '') + '"' + (w ? '' : ' disabled') + ' aria-label="מחיר">' + (best != null && n(qt.price) === best ? ' <span class="pill actual">הזול</span>' : '') + '</td>' +
         '<td><input class="f" type="number" min="0" step="1" style="width:64px" data-apqt="' + esc(a.id) + ':days" value="' + esc(qt.days ?? '') + '"' + (w ? '' : ' disabled') + ' aria-label="ימים"></td>' +
-        '<td>' + (w && n(qt.price) ? '<button class="btn small' + (sv.chosen === a.id ? ' primary' : '') + '" data-apchoose="' + esc(a.id) + '">' + (sv.chosen === a.id ? '✓ נבחר' : 'בחר') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+        '<td>' + (w && n(qt.price) ? '<button class="btn small' + (sv.chosen === a.id ? ' primary' : '') + '" data-apchoose="' + esc(a.id) + '" data-apcid="' + esc(c.id) + '">' + (sv.chosen === a.id ? '✓ נבחר' : 'בחר') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
       : '<p class="empty">אין עדיין שמאים ברשימה — הגדרות ← שמאים.</p>') +
     '<p class="hint" style="margin:6px 0 0">וואטסאפ נפתח מהטלפון שלך עם ההודעה מוכנה — אתה לוחץ שלח. מה שנבחר נכנס לשלב "שמאות" בתהליך.</p></details>';
 }
@@ -9227,7 +9250,7 @@ function apprEditForm(id) {
       const num = (v) => (v === '' || v == null ? null : n(v));
       await write('settings/main', { appraisers: L0.map((x) => x.id === id ? { ...x, name: d.name.trim(), phone: d.phone.trim(), email: d.email.trim(), area: d.area.trim(), price: num(d.price), minValue: num(d.minValue), maxValue: num(d.maxValue), notes: String(d.notes || '').trim(), funds, pref, updatedAt: stamp() } : x) }, 'update'); toast('נשמר'); });
 }
-const apprForm = (c, w) => '<h3 class="sec">שמאות</h3><div class="row">' + pf(c, 'appr.appraiser', 'שמאי') + pf(c, 'appr.phone', 'טלפון', 'tel', 'dir="ltr"') + pf(c, 'appr.date', 'תאריך ביקור', 'date') + pf(c, 'appr.value', 'שווי שהתקבל', 'number', 'step="10000"') + '</div><div class="row">' + pchk(c, 'appr.fundOk', 'השמאות אושרה בקרן') + pf(c, 'appr.fundOkAt', 'מתי', 'date') + '</div>';
+const apprForm = (c, w) => '<h3 class="sec">שמאות</h3>' + apprTasksLine(c, w) + '<div class="row">' + pf(c, 'appr.appraiser', 'שמאי') + pf(c, 'appr.phone', 'טלפון', 'tel', 'dir="ltr"') + pf(c, 'appr.date', 'תאריך ביקור', 'date') + pf(c, 'appr.time', 'שעה', 'time') + pf(c, 'appr.value', 'שווי שהתקבל', 'number', 'step="10000"') + '</div><div class="row">' + pchk(c, 'appr.fundOk', 'השמאות אושרה בקרן') + pf(c, 'appr.fundOkAt', 'מתי', 'date') + '</div>';
 const lawyerForm = (c, w) => '<h3 class="sec">עו״ד מטפל</h3><div class="row">' + pf(c, 'lawyer.name', 'שם') + pf(c, 'lawyer.office', 'משרד') + pf(c, 'lawyer.phone', 'טלפון', 'tel', 'dir="ltr"') + pf(c, 'lawyer.email', 'מייל', 'email', 'dir="ltr"') + '</div>';
 function subsTable(c, w) {
   const S2 = c.submissions || [];
@@ -15811,10 +15834,11 @@ document.addEventListener('click', async (e) => {
       await write('settings/main', { appraisers: L0.map((x) => x.id === aid ? { ...next, updatedAt: stamp() } : x) }, 'update');
       return toast(a.name + ' · ' + f + ': ' + (what === 'pref' ? (next.pref.length > pref.length ? '⭐ מועדף' : 'לא מועדף') : next.funds[key] === 'yes' ? '✓ מאושר' : next.funds[key] === 'no' ? '✗ לא מאושר' : 'לא ידוע')); }
     if (d.apedit) return apprEditForm(d.apedit);
-    if (d.apchoose && S.view.tab === 'client') { const c = S.clients.get(S.view.clientId), a = appraisers().find((x) => x.id === d.apchoose); if (!c || !a || !S.canTask) return; const sv = c.apprSurvey || {}, qt = (sv.quotes || {})[a.id] || {};
+    if (d.apchoose && (d.apcid || S.view.tab === 'client')) { const c = S.clients.get(d.apcid || S.view.clientId), a = appraisers().find((x) => x.id === d.apchoose); if (!c || !a || !S.canTask) return; const sv = c.apprSurvey || {}, qt = (sv.quotes || {})[a.id] || {};
       const P = JSON.parse(JSON.stringify(c.proc || {})); P.appr = { ...(P.appr || {}), appraiser: a.name, phone: a.phone || '', ...(n(qt.price) ? { price: n(qt.price) } : n(a.price) ? { price: n(a.price) } : {}), ...(d.apfundsel ? { fund: d.apfundsel } : {}) };
       await write('clients/' + c.id, { apprSurvey: { ...sv, chosen: a.id, chosenAt: stamp() }, proc: P, updatedAt: stamp() }, 'update', { journal: true });
-      await logClient(c.id, 'שמאי נבחר: ' + a.name + (n(qt.price) ? ' · ' + plain(qt.price) : '') + (n(qt.days) ? ' · ' + qt.days + ' ימים' : '') + ' (מתוך ' + Object.values(sv.quotes || {}).filter((x) => n(x.price)).length + ' הצעות)').catch(() => {}); return toast('נבחר ' + a.name + ' — נכנס לשלב השמאות'); }
+      await logClient(c.id, 'שמאי נבחר: ' + a.name + (n(qt.price) ? ' · ' + plain(qt.price) : '') + (n(qt.days) ? ' · ' + qt.days + ' ימים' : '') + ' (מתוך ' + Object.values(sv.quotes || {}).filter((x) => n(x.price)).length + ' הצעות)').catch(() => {}); await apprCloseTask(c, 'apprPre', 'נבחר שמאי: ' + a.name); return toast('נבחר ' + a.name + ' — משימת התיאום נסגרה'); }
+    if (d.apprpre) { const c = S.clients.get(d.apprpre); if (!c || !S.canTask) return; await procTask(c, 'apprPre', 'תיאום שמאי לפי השווי הנדרש (שמאי שמסכים לשווי — יישלח אחרי האישור)', procOwner(c, 'appraisal') || 'nissim', { due: addDays(today(), 1) }); return toast('נפתחה משימת תיאום שמאי'); }
     if (d.apcopy) { const [cid, aid] = d.apcopy.split(':'), c = S.clients.get(cid), a = appraisers().find((x) => x.id === aid); if (c) { copyText(apprText(c, a), 'ההודעה הועתקה'); await apprMarkSent(c, aid); } return; }
     if (d.apdel) { if (!(S.canWrite || ['admin', 'admin_re'].includes(S.role))) return; const A = (S.settings.appraisers || []).map((a) => a.id === d.apdel ? { ...a, deletedAt: stamp() } : a); await write('settings/main', { appraisers: A }, 'update'); return toast('השמאי הוסר מהרשימה'); }
     if (d.expperiod) { S.f.expPeriod = d.expperiod; return render(); }
@@ -16503,7 +16527,13 @@ document.addEventListener('change', async (e) => {
       const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value;
       setPath(P, k, v); if (k === 'plan.fund') P.plan.track = null; if (k === 'appr.fundOk' && v && !(P.appr || {}).fundOkAt) P.appr.fundOkAt = today();
       const L2 = { 'appr.value': 'שווי שמאות', 'appr.fundOk': 'שמאות אושרה בקרן', 'gonogo.decision': 'החלטת GO / NO GO', 'principle.fund': 'אישור עקרוני ב', 'lawyer.name': 'עו״ד מטפל', 'plan.track': 'מסלול', 'analysis.ready': 'מוכן להגשה', 'call.passed': 'עבר שיחת אנליזה' }[k];
-      return procSave(c2, P, L2 ? L2 + ': ' + (el.type === 'checkbox' ? (v ? 'כן' : 'לא') : el.tagName === 'SELECT' ? el.options[el.selectedIndex].text : v) : null); }
+      await procSave(c2, P, L2 ? L2 + ': ' + (el.type === 'checkbox' ? (v ? 'כן' : 'לא') : el.tagName === 'SELECT' ? el.options[el.selectedIndex].text : v) : null);
+      /* דן 5/12: השמאות מבצעת את המשימות — מועד ביקור = משימה בתאריך; שווי = הביקור נסגר; אושרה בקרן = נסגר */
+      const c3 = { ...c2, proc: P };
+      if ((k === 'appr.date' || k === 'appr.time') && P.appr && P.appr.date) await apprBook(c3, P.appr.date, P.appr.time || '');
+      if (k === 'appr.value' && v) await apprValueIn(c3);
+      if (k === 'appr.fundOk' && v) await apprCloseTask(c3, 'apprFund', 'השמאות אושרה בקרן');
+      return; }
     if (el.dataset.pmgr != null && S.view.tab === 'client' && el.value) { const c2 = S.clients.get(S.view.clientId), x = S.contacts && S.contacts.get(el.value); if (!c2 || !x) return; const P = JSON.parse(JSON.stringify(c2.proc || {}));
       P.principle = { ...(P.principle || {}), managerName: x.name || '', managerPhone: x.phone || '' }; return procSave(c2, P, 'מנהל התיק בגוף: ' + (x.name || '') + (x.phone ? ' · ' + x.phone : '')); }
     if (el.dataset.plistdone && S.view.tab === 'client') { const c2 = S.clients.get(S.view.clientId); const P = JSON.parse(JSON.stringify(c2.proc || {})); const [key, ix] = el.dataset.plistdone.split(':'), isTr = key.startsWith('tr');

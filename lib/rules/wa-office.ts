@@ -9,7 +9,7 @@
  * אין I/O ואין new Date() בלי ארגומנט.
  */
 
-export interface OfficeItem { n: number; kind: 'task' | 'next' | 'coll'; clientId?: string | null; leadId?: string | null; taskId?: string | null; name: string; what: string; date?: string | null; amount?: number | null }
+export interface OfficeItem { n: number; kind: 'task' | 'next' | 'coll'; clientId?: string | null; leadId?: string | null; taskId?: string | null; pk?: string | null; name: string; what: string; date?: string | null; amount?: number | null }
 export interface OfficeAnswer { n: number; text: string }
 export type CollVerdict = { act: 'confirm' } | { act: 'move'; date: string } | { act: 'no' } | { act: 'note' }
 export type TaskVerdict = { act: 'done' } | { act: 'move'; date: string } | { act: 'note' }
@@ -76,6 +76,11 @@ export function collVerdict(answer: string, today: string): CollVerdict {
   if (/^(כן|✓|✔|v\b|יתבצע|ייכנס|בסדר|מאושר|אושר|נכנס|סגור|בטוח|תקין|ok)/i.test(a)) return { act: 'confirm' }
   return d && d >= today ? { act: 'move', date: d } : { act: 'note' }
 }
+
+/** שעה מתוך תשובה: "10:00", "ב-9:30" → "10:00" / "09:30"; null = אין */
+export function parseTime(text: string): string | null { const m = String(text ?? '').match(/(?<!\d)([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d)/); return m ? m[1]!.padStart(2, '0') + ':' + m[2] : null }
+/** משימת שמאות (תיאום / שליחה / ביקור) — תאריך בתשובה = מועד הביקור של השמאי */
+export const isApprTask = (pk: string | null | undefined) => /:(apprPre|apprGo|apprVisit)$/.test(String(pk ?? ''))
 
 /* ── הטקסטים ── */
 const itemLine = (x: OfficeItem) => x.n + '. ' + x.name + ' — ' + x.what + (x.kind === 'coll' ? (x.amount ? ' · ' + money(x.amount) : '') + (x.date ? ' · צפוי ' + dmy(x.date) : '') : x.date ? ' (מ-' + dmy(x.date) + ')' : '')

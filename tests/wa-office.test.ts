@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collDue, collVerdict, dueNow, eodText, logText, officeCfg, parseAnswers, parseDate, taskVerdict, weekOf } from '@/lib/rules/wa-office'
+import { collDue, collVerdict, dueNow, eodText, isApprTask, logText, officeCfg, parseAnswers, parseDate, parseTime, taskVerdict, weekOf } from '@/lib/rules/wa-office'
 import { staffAll } from '@/lib/rules/wa-docs'
 
 /** וואטסאפ כמנהל המשרד (דן 5/12). 2026-12-06 = יום ראשון */
@@ -86,4 +86,9 @@ describe('הטקסטים והצוות', () => {
     expect(staffAll({ ownerPhone: '+972501111111', notifyPhones: { nissim: '0502222222' }, users: [{ resp: 'nissim', label: 'ניסים', phone: '0509999999' }, { username: 'Hadas', label: 'הדס', phone: '050-3333333' }, { username: 'x', label: 'בלי' }] }))
       .toEqual([{ key: 'dan', label: 'דן', phone: '0501111111' }, { key: 'nissim', label: 'ניסים', phone: '0502222222' }, { key: 'hadas', label: 'הדס', phone: '0503333333' }])
   })
+})
+
+describe('שמאות מהתשובה', () => {
+  it('שעה', () => { expect(parseTime('השמאות ביום חמישי 10:00')).toBe('10:00'); expect(parseTime('ב-9:30 בבוקר')).toBe('09:30'); expect(parseTime('10/12')).toBeNull() })
+  it('משימת שמאות לפי המפתח', () => { expect(isApprTask('c1:apprPre')).toBe(true); expect(isApprTask('c1:apprVisit')).toBe(true); expect(isApprTask('c1:docs')).toBe(false); expect(isApprTask(null)).toBe(false) })
 })
