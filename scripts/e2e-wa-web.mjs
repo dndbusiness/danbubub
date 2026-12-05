@@ -92,8 +92,14 @@ try {
   await page.keyboard.press('Escape'); await page.evaluate(() => { const l = $('layer'); if (l) l.innerHTML = '' })
 
   step('🧪 בדיקות: שלח לי לוואטסאפ')
-  savedOwner = await page.evaluate(async (PD) => { const o = S.settings.ownerPhone || null; await write('settings/main', { ownerPhone: PD }, 'update'); return o }, PD)
+  savedOwner = await page.evaluate(async () => { const o = S.settings.ownerPhone || null; await write('settings/main', { ownerPhone: null }, 'update'); return o })
+  await page.waitForFunction(() => !S.settings.ownerPhone)
   await page.click('[data-watab="tests"]'); await page.waitForSelector('#waTestsCard')
+  assert(await page.isDisabled('[data-act="wtSend"]') && /עוד לא הוגדר נייד/.test(await page.textContent('#wtPhoneRow')), 'בלי נייד: "עוד לא הוגדר נייד", השליחה חסומה')
+  await page.fill('#wtPhone', '123'); await page.click('[data-act="wtPhoneSave"]'); await page.waitForTimeout(300)
+  assert(!(await page.evaluate(() => S.settings.ownerPhone)), 'מספר לא תקין לא נשמר')
+  await page.fill('#wtPhone', PD); await page.click('[data-act="wtPhoneSave"]'); await page.waitForFunction((PD) => S.settings.ownerPhone === PD, PD)
+  assert(true, 'הנייד נשמר מהלשונית')
   await page.waitForFunction(() => S.wt && S.wt.ok && S.wt.tests.length > 5, null, { timeout: 15000 })
   const keys = ['journey-conds', 'office-eod', 'warm-1']
   await page.evaluate((keep) => { S.f.waTestOff = Object.fromEntries(waTestsAll().filter((t) => !keep.includes(t.key)).map((t) => [t.key, true])); render() }, keys)
