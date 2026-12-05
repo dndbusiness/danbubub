@@ -3284,6 +3284,8 @@ function vClient(id) {
       (w ? '<div class="row"><input class="f grow" id="naText" placeholder="מה צריך לקרות עכשיו כדי לסיים את התיק?" value="' + esc(c.nextAction && c.nextAction.text || '') + '" aria-label="הצעד הבא">' +
            '<input class="f" type="date" id="naDate" value="' + esc(c.nextAction && c.nextAction.date || '') + '" aria-label="תאריך"><button class="btn primary" data-act="saveNext">שמור</button></div>'
          : '<b>' + esc(c.nextAction && c.nextAction.text || '—') + '</b>') +
+      /* דן 5/12: "עדכון אחרון של ניסים בוואטסאפ בתאריך" — מהתשובה לשאלות סוף היום */
+      (c.waUpdate && c.waUpdate.text ? '<div class="hint" style="margin-top:4px">📲 עדכון אחרון בוואטסאפ — ' + esc(c.waUpdate.who || L.resp[c.waUpdate.by] || '') + ' · ' + dLabel(dayOf(c.waUpdate.at)) + ': <b>' + esc(c.waUpdate.text) + '</b></div>' : '') +
       '</div></div>';
   /* אריחי כסף — אותו clientMoney; "פתוח לגביה" כולל את "מתי ייכנס הכסף" (אותם שדות data-paydate / data-payamt / data-payconf) */
   const mt = (ic, t, v, sub, cls) => '<div class="card mtile' + (cls ? ' ' + cls : '') + '"><span class="mth"><span>' + t + '</span>' + IC(ic) + '</span><b class="v">' + v + '</b>' + sub + '</div>';
@@ -9270,6 +9272,39 @@ document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.da
   if (t.dataset.wbopt) return waBotPatch((B) => { B[t.dataset.wbopt] = t.checked; });
   if (t.dataset.wbh) { const [i, j] = t.dataset.wbh.split(':').map(Number); return waBotPatch((B) => { const r = [...(B.hours.days[i] || B.hours.days[String(i)] || ['', ''])]; r[j] = t.value || ''; B.hours.days[i] = r[0] || r[1] ? r : null; }); }
 });
+/* הגדרות ← "וואטסאפ — מנהל המשרד" (דן 5/12: "סוף יום וואטסאפ ישאל שאלות לגבי לקוחות, דברים שנשארו פתוחים, והתשובות יישמרו בכרטיס ·
+   גבייה — שואל אותי יום–יומיים לפני, או בתחילת שבוע"). השרת: lib/crm/wa-office.ts, הג'וב wa_office — אותן פונקציות */
+function woLoad() { S.wo = null; fetch('/api/crm/wa-office', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.wo = j; render(); }).catch(() => { S.wo = { ok: false, error: 'השרת לא ענה' }; render(); }); }
+const woCur = () => ({ on: true, eodOn: true, collOn: true, eod: '17:00', coll: '08:30', weekDay: 0, ...(S.settings.waOffice || {}) });
+function waOfficeCard() {
+  if (!S.isDan || !window.__harelServer || isInvest()) return ''; if (S.wo === undefined) setTimeout(woLoad, 0);
+  const W = S.wo, C = woCur(), D = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'], dm = (d) => d ? d.slice(8, 10) + '/' + d.slice(5, 7) : '';
+  const chk = (k, t, h) => '<label class="check" style="display:flex;align-items:flex-start;gap:8px;margin:0 0 6px"><input type="checkbox" data-woopt="' + k + '"' + (C[k] === false ? '' : ' checked') + '><span><b>' + t + '</b>' + (h ? '<br><span class="hint">' + h + '</span>' : '') + '</span></label>';
+  const ppl = W && W.ok ? W.people.map((p) => '<details' + (p.items.length ? ' open' : '') + '><summary><b>' + esc(p.label) + '</b> <span class="hint">' + p.items.length + ' פתוחים · <span dir="ltr">' + esc(p.phone) + '</span></span>' +
+      (p.items.length ? ' <button class="btn small ghost" data-act="woSend" data-what="eod" data-only="' + esc(p.key) + '">שלח לו עכשיו</button>' : '') + '</summary>' +
+      (p.items.length ? '<ol style="margin:4px 0 8px;padding-inline-start:20px">' + p.items.map((x) => '<li>' + (x.clientId ? '<button class="xlink" data-client="' + esc(x.clientId) + '">' + esc(x.name) + '</button>' : x.leadId ? '<button class="xlink" data-lead="' + esc(x.leadId) + '">' + esc(x.name) + '</button>' : esc(x.name)) + ' — ' + esc(x.what) + (x.date ? ' <span class="hint">(' + dm(x.date) + ')</span>' : '') + '</li>').join('') + '</ol>' : '<p class="hint" style="margin:4px 0 8px">אין לו כרגע משימות פתוחות להיום / באיחור — לא יקבל הודעה.</p>') + '</details>').join('') : '';
+  const coll = (L2) => L2.length ? '<ol style="margin:4px 0 8px;padding-inline-start:20px">' + L2.map((r) => '<li><button class="xlink" data-client="' + esc(r.clientId) + '">' + esc(r.name) + '</button> · ' + plain(r.amount) + ' · ' + dm(r.date) + (r.ask && r.ask.date === r.date && r.ask.answered ? ' <span class="pill actual">ענית</span>' : '') + '</li>').join('') + '</ol>' : '<p class="hint" style="margin:4px 0 8px">אין.</p>';
+  return '<section class="card" id="waOfficeCard"><header><h2>וואטסאפ — מנהל המשרד</h2><span class="grow"></span><button class="btn small ghost" data-act="woReload">רענן</button></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">המערכת שואלת בוואטסאפ, והתשובה נשמרת בכרטיס הלקוח ("עדכון אחרון מניסים בוואטסאפ · תאריך"). עונים במספר + המצב: "1 השמאות ביום חמישי 10:00", "2 בוצע". "בוצע" סוגר את המשימה, תאריך מזיז אותה.</p>' +
+    chk('on', 'פעיל') +
+    chk('eodOn', 'סוף יום — שאלות לצוות על מה שפתוח', 'ראשון–חמישי. לכל מי שיש לו טלפון (משתמשים / התראות): משימות להיום ובאיחור, ותיקים שלו שהצעד הבא שלהם הגיע.') +
+    '<div class="row" style="gap:8px;align-items:flex-end;margin:0 0 8px"><label class="fl">שעה<input class="f" type="time" data-wotime="eod" value="' + esc(C.eod) + '" style="width:110px"></label></div>' +
+    chk('collOn', 'גבייה — שאלה אליך', 'בתחילת השבוע — כל הגבייה הצפויה השבוע; בשאר הימים — מה שצפוי מחר / מחרתיים ועוד לא ענית עליו. "כן" = יתבצע, תאריך = דחייה, "לא" = לא לבנות על זה.') +
+    '<div class="row" style="gap:8px;align-items:flex-end;margin:0 0 8px"><label class="fl">שעה<input class="f" type="time" data-wotime="coll" value="' + esc(C.coll) + '" style="width:110px"></label>' +
+      '<label class="fl">תחילת השבוע<select class="f" data-woweek>' + D.slice(0, 6).map((d, i) => '<option value="' + i + '"' + (+C.weekDay === i ? ' selected' : '') + '>' + d + '</option>').join('') + '</select></label></div>' +
+    (!W ? '<p class="hint">טוען…</p>' : !W.ok ? '<p class="hint" style="color:var(--open)">' + esc(W.error || '') + '</p>' :
+      '<h3 class="sec">מה יישאל היום — סוף יום</h3>' + (ppl || '<p class="hint">אין אנשי צוות עם טלפון.</p>') +
+      '<h3 class="sec">גבייה צפויה השבוע <button class="btn small ghost" data-act="woSend" data-what="week">שלח לי עכשיו</button></h3>' + coll(W.week) +
+      '<h3 class="sec">מחר–מחרתיים (שעוד לא ענית) <button class="btn small ghost" data-act="woSend" data-what="soon">שלח לי עכשיו</button></h3>' + coll(W.soon) +
+      (W.asks.length ? '<h3 class="sec">נשלח לאחרונה</h3><div class="scroll"><table><tbody>' + W.asks.map((a) => '<tr><td class="num">' + dLabel(dayOf(a.sentAt)) + ' ' + hm(a.sentAt) + '</td><td>' + esc(a.who || '') + '</td><td>' + (a.kind === 'coll' ? 'גבייה' : 'סוף יום') + '</td><td><span class="pill ' + (a.answered >= a.n ? 'actual' : a.answered ? 'committed' : 'open') + '">ענה ' + a.answered + '/' + a.n + '</span></td></tr>').join('') + '</tbody></table></div>' : '')) +
+    (S.woMsg ? '<div class="notice info" style="display:block;margin:8px 0 0">' + esc(S.woMsg) + '</div>' : '') + '</section>';
+}
+function woPatch(fn) { const W = woCur(); fn(W); return write('settings/main', { waOffice: W }, 'update').then(() => toast('נשמר')); }
+document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.dataset) return;
+  if (t.dataset.woopt) return woPatch((W) => { W[t.dataset.woopt] = t.checked; });
+  if (t.dataset.wotime && /^\d{2}:\d{2}$/.test(t.value)) return woPatch((W) => { W[t.dataset.wotime] = t.value; });
+  if (t.dataset.woweek !== undefined) return woPatch((W) => { W.weekDay = Number(t.value); });
+});
 /* הגדרות ← "חיבור לידים (API)" (דן 1/12: "API להתממשקות לידים למערכת"). מפתח לכל ספק; השרת: lib/crm/lead-api.ts, תיעוד: docs/LEADS_API.md */
 function leadApiLoad() { S.leadApi = null; fetch('/api/crm/lead-api', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.leadApi = j; render(); }).catch(() => { S.leadApi = { ok: false, error: 'השרת לא ענה' }; render(); }); }
 const leadApiUrl = () => location.origin + '/api/crm/inbound/leads';
@@ -11430,7 +11465,7 @@ function vSettings() {
     '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span>' + (w ? '<button class="btn small" data-act="newLink">+ קישור</button>' : '') + '</header>' + linksBlock(false) + '</section>' +
     investSepCard() + '<div class="grid2">' + list('partnersRE', 'שותפי הר-אל השקעות', 'לחלוקת 33/33/33 ולרישום משיכות.') + list('partnersFin', 'שותפי הר-אל פתרונות', 'משיכות של דן; ניסים מקבל דרך מקדמות.') + '</div>' +
     '<div class="grid3">' + list('tags', 'תגיות לקוח', 'מופיעות כהצעה בכרטיס הלקוח.') + list('sources', 'מקורות הגעה', 'פייסבוק, המלצה, גוגל, שותף.') + list('platforms', 'פלטפורמות שיווק', 'נכנסות לבד מקובץ לידים שמועלה.') + '</div>' +
-    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + leadApiCard() + vcStatusCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + commRulesCard() + reCfgCard() +
+    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + waOfficeCard() + leadApiCard() + vcStatusCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + commRulesCard() + reCfgCard() +
     (!S.isDan ? '' : '<section class="card"><header><h2>סיסמה</h2>' + (s.lock && s.lock.hash ? '<span class="pill actual">מוגדרת</span>' : '<span class="pill open">לא מוגדרת</span>') + '</header><p class="hint" style="margin:-4px 0 10px">נועלת את המערכת במכשיר אחרי 30 דקות בלי פעילות, ופותחת את "פרייבט". נשמר רק גיבוב — אי אפשר לשחזר את הסיסמה, רק להחליף.</p>' +
       (w ? '<form class="row" id="pwForm" autocomplete="off">' + (s.lock && s.lock.hash ? '<input class="f" type="password" id="pwOld" placeholder="סיסמה נוכחית" aria-label="סיסמה נוכחית" autocomplete="current-password">' : '') + '<input class="f" type="password" id="pwNew" placeholder="סיסמה חדשה (8 תווים לפחות)" aria-label="סיסמה חדשה" autocomplete="new-password"><button class="btn" type="submit">שמור סיסמה</button></form>' : '') + '</section>') +
     vAutomations() +
@@ -15971,6 +16006,11 @@ document.addEventListener('click', async (e) => {
         case 'reMortNew': return reMortForm();
         case 'cannon': return cannonOpen();
         case 'vcStatusReload': return vcStatusLoad();
+        case 'woReload': S.woMsg = null; return woLoad();
+        case 'woSend': { el.disabled = true; S.woMsg = 'שולח…'; render();
+          const j = await fetch('/api/crm/wa-office', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'send', what: el.dataset.what, only: el.dataset.only || '' }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
+          S.woMsg = el.dataset.what === 'eod' ? (j.sent && j.sent.length ? 'נשלח ל' + j.sent.map((k) => L.resp[k] || k).join(', ') : 'לא נשלח' + (j.skipped ? ': ' + Object.entries(j.skipped).map(([k, v]) => (L.resp[k] || k) + ' — ' + v).join(' · ') : '')) : j.sent ? 'נשלח אליך — ' + j.count + ' תשלומים' : 'לא נשלח: ' + (j.error || '');
+          return woLoad(); }
         case 'laCreate': { const name = ($('laName').value || '').trim(); if (!name) return toast('חסר שם הספק');
           const j = await fetch('/api/crm/lead-api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'create', name, division: $('laDiv').value, campaign: $('laCamp').value, resp: $('laResp').value, ctype: $('laType').value }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
           if (!j.ok) return toast(j.error || 'לא נוצר'); S.leadApiNew = { conn: j.conn, key: j.key }; S.leadApiTest = null; S.laForm = {}; leadApiLoad(); return; }

@@ -66,3 +66,15 @@ export function askText(n: number, options: ClientLite[], query = ''): string {
     options.map((c, i) => (i + 1) + '. ' + (c.name || 'ללא שם') + (c.phone ? ' · ' + localPhone(c.phone) : '')).join('\n') + '\nשלח את המספר מהרשימה, או שם / טלפון של הלקוח. "ביטול" — להשאיר בתיבת הוואטסאפ.'
   return (query ? 'לא מצאתי לקוח "' + query + '". ' : '') + 'לאיזה כרטיס לקוח לשייך את ' + what + '? שלח שם או טלפון של הלקוח. "ביטול" — להשאיר בתיבת הוואטסאפ.'
 }
+
+/** כל אנשי הצוות עם טלפון (דן 5/12 — וואטסאפ כמנהל המשרד): אותו זיהוי כמו staffOf, מפתח אחד לכל אחד */
+export function staffAll(s: StaffSettings | null | undefined): { key: string; label: string; phone: string }[] {
+  if (!s) return []
+  const users = (s.users ?? []).filter((u) => u && !u.deletedAt), keyOf = (u: { resp?: string; username?: string }) => u.resp || String(u.username ?? '').trim().toLowerCase()
+  const label = (k: string) => users.find((u) => keyOf(u) === k)?.label || RESP[k] || k
+  const out = new Map<string, { key: string; label: string; phone: string }>(), add = (key: string, lab: string, ph: unknown) => { const p = localPhone(ph); if (key && p.length >= 9 && !out.has(key)) out.set(key, { key, label: lab, phone: p }) }
+  if (s.ownerPhone) add('dan', label('dan'), s.ownerPhone)
+  for (const [k, v] of Object.entries(s.notifyPhones ?? {})) add(k, label(k), v)
+  for (const u of users) add(keyOf(u), u.label || label(keyOf(u)), u.phone)
+  return [...out.values()]
+}
