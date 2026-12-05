@@ -34,6 +34,24 @@ export async function revokeConn(id: string, now = new Date()): Promise<boolean>
   await writeDoc('leadApis/' + id, 'update', { active: false, deletedAt: now.toISOString() }); return true
 }
 
+/**
+ * שם המקור של חיבור (דן 5/12: "הלידים החדשים נכנסים — תרשום 'אפטר יו' המקור, על מנת לחלץ יחס המרה").
+ * הלידים הבאים נכנסים עם השם החדש; הלידים שכבר נכנסו מהחיבור (וגם ממפתח כללי עם אותו שם מקור) — מתעדכנים: מקור, ערוץ, ספק.
+ */
+export async function renameConn(id: string, name0: string, now = new Date()): Promise<{ ok: true; name: string; leads: number } | { ok: false; error: string }> {
+  const name = String(name0 ?? '').trim().slice(0, 60); if (!name) return { ok: false, error: 'חסר שם' }
+  const [r] = await sql<{ data: ConnRec }[]>`select data from crm_docs where coll = 'leadApis' and doc_id = ${id} and deleted_at is null`
+  if (!r || r.data.deletedAt) return { ok: false, error: 'החיבור לא נמצא' }
+  const old = r.data.name, at = now.toISOString()
+  await writeDoc('leadApis/' + id, 'update', { name, renamedFrom: old, updatedAt: at })
+  const rows = await sql<{ doc_id: string }[]>`update crm_docs set data = data || jsonb_build_object('platform', ${name}::text, 'channel', ${name}::text, 'marketer', ${name}::text, 'updatedAt', ${at}::text),
+      seq = nextval('crm_docs_seq'), updated_at = now()
+    where coll = 'leads' and deleted_at is null and data->>'source' = 'api'
+      and (data->>'apiConn' = ${id} or (coalesce(data->>'apiConn', '') = '' and data->>'platform' = ${old}))
+    returning doc_id`
+  return { ok: true, name, leads: rows.length }
+}
+
 /** מי שולח: חיבור לפי המפתח, או המפתח הישן מהסביבה (conn = null). undefined = מפתח שגוי */
 export async function connByKey(key: string | null | undefined): Promise<ConnRec | null | undefined> {
   const k = String(key ?? '').replace(/^Bearer\s+/i, '').trim(); if (!k) return undefined
