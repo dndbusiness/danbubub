@@ -17,6 +17,7 @@ export type JobName =
   | 'wa_sync'
   | 'wa_office'
   | 'doc_review'
+  | 'mail_clients'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 

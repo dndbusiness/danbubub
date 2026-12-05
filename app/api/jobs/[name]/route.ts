@@ -19,6 +19,7 @@ import { attendanceWatchJob } from '@/lib/jobs/attendance-watch'
 import { waWarmJob } from '@/lib/jobs/wa-warm'
 import { waOfficeJob } from '@/lib/jobs/wa-office'
 import { docReviewJob } from '@/lib/jobs/doc-review'
+import { mailClientsJob } from '@/lib/jobs/mail-clients'
 import { waSyncJob } from '@/lib/jobs/wa-sync'
 
 export const dynamic = 'force-dynamic'
@@ -55,6 +56,7 @@ const JOBS = {
   wa_sync: (d: string) => waSyncJob(d),
   wa_office: (d: string) => waOfficeJob(d),
   doc_review: (d: string) => docReviewJob(d),
+  mail_clients: (d: string) => mailClientsJob(d),
 } as const
 
 /**
