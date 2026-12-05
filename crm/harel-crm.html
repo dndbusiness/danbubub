@@ -4602,7 +4602,7 @@ const srcKey = (s) => s.key || s.fileId.slice(0, 12);
    בלי מחיר לליד, לא בחשבון של אבינועם, והמקור בליד = שם הטבלה. ספק לכל טבלה — בכרטיס "לידים מהטבלאות" (דן בלבד) */
 const srcManual = (s) => !!(s && (s.manual || s.marketer === 'ידני'));
 const srcChannel = (s) => s.channel || (srcManual(s) ? (s.label || 'ידני') : (s.marketer || 'אבינועם') === 'אבינועם' ? 'אבינועם' : (s.marketer + ' ' + (s.ctype || '')).trim());
-const leadChannel = (l) => l.channel || (l.source === 'sheet' && srcManual(srcOfLead(l)) ? (srcOfLead(l).label || 'ידני') : !l.marketer || l.marketer === 'אבינועם' ? (l.source === 'sheet' ? 'אבינועם' : l.marketer || l.platform || 'ידני') : (l.marketer + ' ' + (l.ctype || '')).trim());
+const leadChannel = (l) => (l.source === 'api' && apiSup()) || l.channel || (l.source === 'sheet' && srcManual(srcOfLead(l)) ? (srcOfLead(l).label || 'ידני') : !l.marketer || l.marketer === 'אבינועם' ? (l.source === 'sheet' ? 'אבינועם' : l.marketer || l.platform || 'ידני') : (l.marketer + ' ' + (l.ctype || '')).trim());
 const leadType = (l) => { if (l.ctype) return l.ctype; if (l.source === 'sheet' && (!l.marketer || l.marketer === 'אבינועם') && !srcManual(srcOfLead(l))) return 'נכסים'; const t = [l.campaign, l.ad, l.platform].join(' '); return /רכב/.test(t) ? 'רכב' : /עסק/.test(t) ? 'עסקים' : /נכס|משכנתא|דירה/.test(t) ? 'נכסים' : ''; };
 const srcOfLead = (l) => leadSources().find((s) => l.srcKey ? srcKey(s) === l.srcKey : (s.label || 'טבלת לידים') === l.sheet);
 const leadCostOf = (l) => (l.source === 'sheet' ? leadPriceOf(l) : 0) || monthlyLeadCost(l); /* דן 20/11: המחיר לפי חודש הליד (leadTerms) */
@@ -9282,6 +9282,7 @@ function leadApiCard() {
         : '<p class="empty" style="margin:4px 0">עוד אין חיבורים.' + (A.legacy ? ' (המפתח הכללי LEADS_API_KEY מהשרת פעיל.)' : '') + '</p>') +
       (S.leadApiTest ? '<div class="notice info" style="display:block;margin:8px 0">' + S.leadApiTest + '</div>' : '') +
       /* דן 2/12: "הכל נכנס לי ברכב — שיכנס בנכס, כולם, עם תוספת סיווגים" */
+      (apiSup() ? '<p class="hint" style="margin:6px 0">כל הלידים שנכנסים דרך ה-API נספרים על <b>' + esc(apiSup()) + '</b> — מקור, יחס המרה וחבילה חודשית (שיווק ← חשבון לידים).</p>' : '') +
       '<div class="row" style="align-items:center;gap:6px;margin:8px 0"><span class="hint grow">כל ליד מה-API נכנס כ<b>נכס</b>; רכב / עסק — סיווג נוסף ("נכס + רכב", "הכל").</span><button class="btn small" data-act="laReclass">סווג מחדש את הלידים שכבר נכנסו (' + live(S.leads).filter((l) => l.source === 'api' && leadDiv(l) !== 'realestate').length + ')</button></div>' +
       (S.laReclass ? '<div class="notice info" style="display:block;margin:0 0 8px">' + esc(S.laReclass) + '</div>' : '') +
       '<h3 class="sec">+ חיבור חדש</h3><div class="row" style="align-items:flex-end;gap:6px;flex-wrap:wrap">' +
@@ -10158,11 +10159,21 @@ const leadPkgsOf = (sup, div) => (S.settings.leadPackages || []).filter((x) => !
 /** המחיר של ליד מסוים — לפי החודש שלו (מחיר שהשתנה לא משנה חודשים קודמים) */
 const leadPriceOf = (l) => { const src = l.source === 'sheet' ? srcOfLead(l) : null; if (!src || srcManual(src)) return 0; if (monthlyTermAt(leadMonthlyOf(supOfSrc(src)), billMonthOf(l))) return 0; /* חבילה חודשית — לא לפי ליד */ const base = n(src.costPerLead); return base || leadTermsOf(supOfSrc(src)).length ? termsPrice(leadTermsOf(supOfSrc(src)), billMonthOf(l), base) : 0; };
 /* חבילה חודשית (דן 5/12) — ברירת מחדל: אפטר יו, 25,000 + מע״מ, 1,100–1,200 לידים, מ-12/2026. ההגדרות (leadMonthly) גוברות */
-const LEAD_MONTHLY_DEFAULT = { 'אפטר יו': [{ from: '2026-12', fee: 25000, vat: 'plus', min: 1100, max: 1200 }] };
+/* דן 5/12: "אלו שנכנסים דרך ה-API החדש — עשיתי קישור לזה" → allApi: כל ליד שנכנס דרך חיבור API = אפטר יו, בלי קשר לשם החיבור */
+const LEAD_MONTHLY_DEFAULT = { 'אפטר יו': [{ from: '2026-12', fee: 25000, vat: 'plus', min: 1100, max: 1200, allApi: true }] };
 const leadMonthlyOf = (sup) => ((S.settings.leadMonthly || {})[sup]) || LEAD_MONTHLY_DEFAULT[sup] || [];
 const monthlySups = () => [...new Set([...Object.keys(LEAD_MONTHLY_DEFAULT), ...Object.keys(S.settings.leadMonthly || {})])].filter((x) => leadMonthlyOf(x).length);
 /** הספק של ליד: מטבלה — הספק של הטבלה; מ-API — שם החיבור (המקור); אחרת — המשווק */
-const leadSupOf = (l) => l.source === 'sheet' ? supOfSrc(srcOfLead(l)) : String(l.marketer || l.platform || '');
+/** הספק שכל הלידים מה-API שלו (התנאי האחרון שלו מסומן allApi) — או null */
+const _apiSup = { ref: undefined, v: null };
+function apiSup() {
+  const ref = S.settings.leadMonthly; if (_apiSup.ref === ref) return _apiSup.v;
+  /* מה שהוגדר בהגדרות קודם לברירת המחדל; בין כמה — התנאי שנשמר אחרון */
+  let best = null; for (const x of [...Object.keys(ref || {}), ...Object.keys(LEAD_MONTHLY_DEFAULT)]) { const T = leadMonthlyOf(x).slice().sort((a, b) => String(a.from).localeCompare(String(b.from))), t = T[T.length - 1];
+    if (t && t.allApi && (!best || String(t.at || '') > String(best.t.at || ''))) best = { x, t }; }
+  _apiSup.ref = ref; _apiSup.v = best ? best.x : null; return _apiSup.v;
+}
+const leadSupOf = (l) => l.source === 'sheet' ? supOfSrc(srcOfLead(l)) : l.source === 'api' && apiSup() ? apiSup() : String(l.marketer || l.platform || '');
 function leadMonthlyReview(sup, month, div) {
   const t = monthlyTermAt(leadMonthlyOf(sup), month); if (!t || (t.division || 'finance') !== div) return null;
   const ls = live(S.leads).filter((l) => leadDiv(l) === div && billMonthOf(l) === month && leadSupOf(l) === sup).map((l) => { const m = leadRevenue(l);
@@ -10199,7 +10210,7 @@ function monthlyReviewCards(div, m, drill) {
       trend.map(({ mm, X: Y }) => { const r = Y.R; return '<tr' + (mm === m ? ' class="tot"' : '') + '><td class="wide">' + esc(mLabel(mm)) + (r.partial ? ' <span class="hint">עד היום</span>' : '') + '</td><td class="num">' + r.in + '</td><td class="num">' + P(r.perLead) + '</td><td class="num">' + r.closed + '</td><td class="num">' + (r.closeRate == null ? '—' : r.closeRate + '%') + '</td><td class="num">' + P(r.perClosed) + '</td><td class="num">' + P(r.feePerLead) + '</td><td class="num">' + roi(r) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
     out.push('<section class="card" data-monrev="' + esc(sup) + '"><header><h2>סקירה חודשית · ' + esc(sup) + ' · ' + esc(mLabel(m)) + '</h2><span class="pill ' + st[0] + '">' + esc(st[1]) + '</span>' + (R.partial ? '<span class="hint">החודש עוד לא נגמר — נכון להיום</span>' : '') + '<span class="grow"></span>' +
       (w ? '<button class="btn small ghost" data-leadmonthly="' + esc(sup) + '">חבילה חודשית: ' + plain(t.fee) + ' ' + monVatLbl(t) + '</button>' : '') + '</header>' +
-      (!R.in ? '<p class="hint" style="color:var(--open);margin:0 0 6px">אין עדיין לידים עם המקור "' + esc(sup) + '" בחודש הזה. אם הלידים של הספק נכנסים בשם אחר: הגדרות ← חיבור לידים ← "שם המקור", או לשנות כאן את שם הספק בחבילה.</p>' : '') +
+      (!R.in ? '<p class="hint" style="color:var(--open);margin:0 0 6px">' + (apiSup() === sup ? 'אין עדיין לידים מה-API בחודש הזה.' : 'אין עדיין לידים עם המקור "' + esc(sup) + '" בחודש הזה. אם הלידים של הספק נכנסים בשם אחר: הגדרות ← חיבור לידים ← "שם המקור", או לשנות כאן את שם הספק בחבילה.') + '</p>' : '') +
       '<div class="scroll"><table><tbody>' +
       '<tr class="tot"><td colspan="2">כמה עלה</td></tr>' +
       row('החבילה', plain(C.net), (C.vat ? '+ מע״מ ' + plain(C.vat) + ' = <b>' + plain(C.pay) + '</b> לתשלום · ' : '') + 'בניתוח — לפני מע״מ (המע״מ חוזר)') +
@@ -10224,12 +10235,12 @@ function leadMonthlyForm(sup0) {
   const T = sup0 ? leadMonthlyOf(sup0).slice().sort((a, b) => String(a.from).localeCompare(String(b.from))) : [], last = T[T.length - 1] || {};
   drawer('חבילה חודשית' + (sup0 ? ' — ' + sup0 : ''), '<p class="full hint" style="margin-top:0">סכום קבוע לחודש, בלי קשר למספר הלידים. העלות לליד = הסכום ÷ הלידים שנכנסו באותו חודש. שינוי חל מהחודש שנבחר והלאה; סכום 0 = החבילה הופסקה.</p>' +
     (T.length ? '<div class="full scroll"><table><tbody>' + T.map((x) => '<tr><td class="wide">מ-' + esc(mLabel(x.from)) + '</td><td>' + (n(x.fee) ? plain(x.fee) + ' ' + monVatLbl(x) + (x.min || x.max ? ' · ' + cnt0(x.min || 0) + '–' + cnt0(x.max || 0) + ' לידים' : '') : 'הופסקה') + '</td><td><button type="button" class="xlink" data-leadmonthlydel="' + esc(sup0 + '|' + x.from) + '">מחק</button></td></tr>').join('') + '</tbody></table></div>' : '') +
-    fi('sup', 'הספק (כמו שהוא רשום כמקור בלידים)', sup0 || '', 'text', 'list="monSups"') + dl('monSups', sups) + fi('from', 'החל מחודש', today().slice(0, 7), 'month') +
+    fi('sup', 'הספק (כמו שהוא רשום כמקור בלידים)', sup0 || '', 'text', 'list="monSups"') + dl('monSups', sups) + '<label class="fl full" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" name="allApi" value="1"' + (last.allApi || (!T.length && !apiSup()) ? ' checked' : '') + '> כל הלידים שנכנסים דרך ה-API הם של הספק הזה (בלי קשר לשם החיבור)</label>' + fi('from', 'החל מחודש', today().slice(0, 7), 'month') +
     fi('fee', 'סכום לחודש (₪)', last.fee != null ? last.fee : '', 'number', 'min="0" step="1"') + fs('vat', 'מע״מ', [['plus', '+ מע״מ'], ['incl', 'כולל מע״מ'], ['none', 'בלי מע״מ']], last.vat || 'plus') +
     fi('min', 'לידים בחודש — מינימום', last.min || '', 'number', 'min="0" step="1"') + fi('max', 'לידים בחודש — מקסימום', last.max || '', 'number', 'min="0" step="1"'),
     async (d) => {
       const sup = String(d.sup || '').trim(), from = String(d.from || ''), fee = r2(d.fee); if (!sup || !/^\d{4}-\d{2}$/.test(from) || !(fee >= 0) || d.fee === '') return 'למלא ספק, חודש וסכום';
-      const all = { ...(S.settings.leadMonthly || {}) }; all[sup] = [...leadMonthlyOf(sup).filter((x) => x.from !== from), { from, fee, vat: d.vat || 'plus', min: Math.max(0, Math.round(n(d.min))), max: Math.max(0, Math.round(n(d.max))), division: screenDiv('mktDiv') === 'realestate' ? 'realestate' : 'finance', at: stamp(), by: S.me.id }];
+      const all = { ...(S.settings.leadMonthly || {}) }; all[sup] = [...leadMonthlyOf(sup).filter((x) => x.from !== from), { from, fee, vat: d.vat || 'plus', ...(d.allApi ? { allApi: true } : {}), min: Math.max(0, Math.round(n(d.min))), max: Math.max(0, Math.round(n(d.max))), division: screenDiv('mktDiv') === 'realestate' ? 'realestate' : 'finance', at: stamp(), by: S.me.id }];
       await write('settings/main', { leadMonthly: all }, 'update'); toast(sup + ' מ-' + mLabel(from) + ': ' + (fee ? plain(fee) + ' לחודש' : 'הופסקה')); render();
     }, '', 'שמור');
   document.querySelectorAll('#layer [data-leadmonthlydel]').forEach((b) => b.addEventListener('click', async () => {
