@@ -3,9 +3,18 @@ import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm
 import { sendWa } from '@/lib/crm/whatsapp'
 import { saveWaDoc } from '@/lib/crm/wa-docs'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
+import { cleanTests, serverTests, testWrap } from '@/lib/rules/wa-tests'
+import { maskPhone } from '@/lib/rules/sign'
 import { greenApiConfig, greenEnsureWebhook, greenState } from '@/lib/outbox/green-api'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
+
+/* הודעות בדיקה (דן 5/12: "שישלח לי לוואטסאפ טסטים לבדיקות תהליכים") — רק לנייד של דן, שנקבע בשרת */
+async function ownerPhone(): Promise<{ phone: string; warm: unknown }> {
+  const st = (await crmSettings()) as { ownerPhone?: string; notifyPhones?: Record<string, string>; warm?: unknown } | null
+  return { phone: String(st?.ownerPhone || st?.notifyPhones?.dan || '').trim(), warm: st?.warm ?? null }
+}
 
 /**
  * וואטסאפ מהדף. GET → מחובר? · GET ?templates=1 → התבניות המאושרות (מ-Meta, 10 דקות במטמון)
@@ -16,6 +25,11 @@ let tplCache: { at: number; list: unknown[] } | null = null
 export async function GET(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ enabled: false }, { status: 401 })
   const cfg = waConfig(), u = new URL(req.url)
+  if (u.searchParams.get('tests')) {
+    if (s.r !== 'owner') return NextResponse.json({ ok: false, error: 'רק בעלים' }, { status: 403 })
+    const o = await ownerPhone()
+    return NextResponse.json({ ok: true, to: o.phone ? maskPhone(o.phone) : null, tests: serverTests(new Date().toISOString(), { warm: o.warm as never, me: s.l || 'דן' }) })
+  }
   if (!cfg) {
     /* Green-API (דן 30/11): שליחה + קבלה דרך המופע; ?state=1 — בדיקה חיה מול Green-API (מחובר? לאיזה מספר?) */
     const g = greenApiConfig(); if (!g) return NextResponse.json({ enabled: false, reason: 'not_configured' })
@@ -47,7 +61,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ ok: false, error: 'צריך להיכנס' }, { status: 401 })
   if (!canWrite(s, 'leads', sessionPerms(s, s.r === 'owner' ? null : await crmSettings()))) return NextResponse.json({ ok: false, error: 'אין הרשאה' }, { status: 403 })
-  const b = (await req.json().catch(() => null)) as { action?: string; msgId?: string; phone?: string; leadId?: string; clientId?: string; text?: string; dedup?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
+  const b = (await req.json().catch(() => null)) as { action?: string; msgId?: string; items?: unknown; phone?: string; leadId?: string; clientId?: string; text?: string; dedup?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
   /* בעלים: רישום האפליקציה ל-webhooks של חשבון הוואטסאפ (POST /{waba}/subscribed_apps) — פעם אחת אחרי ההגדרה */
   if (b && b.action === 'subscribe') {
     if (s.r !== 'owner') return NextResponse.json({ ok: false, error: 'רק בעלים' }, { status: 403 })
@@ -64,6 +78,18 @@ export async function POST(req: Request) {
     const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
     const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
     return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
+  }
+  /* הודעות בדיקה: לנייד של דן בלבד, אחת אחרי השנייה, דרך תיבת היוצא. לא ללקוח ולא לכרטיס */
+  if (b && b.action === 'test') {
+    if (s.r !== 'owner') return NextResponse.json({ ok: false, error: 'רק בעלים' }, { status: 403 })
+    const o = await ownerPhone(); if (!o.phone) return NextResponse.json({ ok: false, error: 'אין נייד של דן בהגדרות (הגדרות ← התראות)' }, { status: 412 })
+    const T = cleanTests(b.items); if (!T.length) return NextResponse.json({ ok: false, error: 'לא נבחרו הודעות' }, { status: 400 })
+    const now = new Date(), run = Math.floor(now.getTime() / 60e3); let sent = 0, failed = 0, dup = 0; const errors: string[] = []
+    for (const [i, t] of T.entries()) {
+      const r = await sendWa({ phone: o.phone, text: testWrap(i + 1, T.length, t), by: 'wa-test', dedup: 'test:' + t.key + ':' + run }, now)
+      if (r.dup) dup++; else if (r.ok || r.status === 'queued') sent++; else { failed++; if (r.error && !errors.includes(r.error)) errors.push(r.error) }
+    }
+    return NextResponse.json({ ok: failed === 0, sent, dup, failed, to: maskPhone(o.phone), ...(errors.length ? { error: errors.join(' · ') } : {}) }, { status: failed && !sent ? 422 : 200 })
   }
   /* דן 5/12: מסמך שהגיע בוואטסאפ ולא נשמר בשום כרטיס — "שמור בכרטיס" במסך הוואטסאפ: לקוח (או ליד) → דרייב + כרטיס + הצעת סוג */
   if (b && b.action === 'saveDoc') {
