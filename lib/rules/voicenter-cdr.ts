@@ -43,7 +43,7 @@ export interface CdrCall {
   customer: string; caller: string; target: string; did: string; ext: string
   at: string; durationSec: number; talkSec: number; ringSec: number
   queue: string; record: string; priceAgorot: number; rep: string; repCode: string
-  campaign: string; dialerCallId: string; custom: Record<string, string>; leadId: string | null
+  campaign: string; dialerCallId: string; custom: Record<string, string>; leadId: string | null; clientId: string | null
   leg: 'leg1' | 'leg2' | null; hidden: boolean; aiSummary: string; aiTitle: string; notes: string; aiTranscript: unknown[] | null
 }
 
@@ -84,6 +84,7 @@ export function parseCdr(b: Obj, now: Date): CdrCall | { error: string } {
     rep: field(b, 'representative_name', 'RepresentativeName'), repCode: field(b, 'representative_code', 'RepresentativeCode'),
     campaign: field(b, 'campaignName'), dialerCallId: field(b, 'CallID'), custom,
     leadId: custom.var_leadId || custom.leadId || null,
+    clientId: custom.var_clientId || custom.clientId || null,
     leg, hidden: leg === 'leg1',
     aiSummary: insights && typeof insights === 'object' ? field(insights, 'summary') : '',
     /* דן 3/12: "תיאור השיחה" של וויאסנטר (AI) + הערות שהנציג כתב בשיחה */

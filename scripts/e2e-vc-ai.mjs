@@ -78,6 +78,33 @@ try {
   assert((await page.locator('section.card', { hasText: 'מהמרכזייה' }).locator('audio').count()) >= 2, 'ההקלטות בכרטיס הלקוח')
   await page.evaluate(() => { S.isOwner = true })
   await page.evaluate((C) => write('clients/' + C, { deletedAt: stamp() }, 'update'), C).catch(() => {})
+
+  step('דן 5/12: "לא רואה הקלטות בכרטיס הלקוח" — לקוח שהליד שלו לא קושר (או ליד כפול עם אותו מספר)')
+  const C2 = 'e2evcai-c2', L2 = 'e2evcai-l2', PH2 = '0549990002', IVR3 = 'e2evcai3-' + Date.now(), C3 = 'e2evcai-c3'
+  await page.evaluate(([C2, L2, PH2, C3]) => Promise.all([
+    write('clients/' + C2, { id: C2, name: 'לקוח בלי קישור Test', phone: PH2, division: 'finance', stage: 'signed_collecting_docs', createdAt: stamp(), log: [] }),
+    write('leads/' + L2, { id: L2, name: 'ליד כפול Test', phone: '+972 ' + PH2.slice(1), stage: 'contacted', division: 'finance', source: 'manual', createdAt: stamp(), updatedAt: stamp(), log: [] }),
+    write('clients/' + C3, { id: C3, name: 'לקוח בלי שיחות Test', phone: '0549990003', division: 'finance', stage: 'signed_collecting_docs', createdAt: stamp(), log: [] })]), [C2, L2, PH2, C3])
+  await page.waitForFunction(([C2, L2, C3]) => S.clients.has(C2) && S.leads.has(L2) && S.clients.has(C3), [C2, L2, C3])
+  const r3 = await post({ ivruniqueid: IVR3, type: 'Outgoing', direction: 'out', target: PH2, status: 'ANSWER', isAnswer: 1, time: Math.floor(Date.now() / 1000) + 7200, duration: 120, actualCallDuration: 110,
+    RecordURL: 'https://example.com/rec/' + IVR3 + '.mp3', AIData: { Insights: { Summary: 'עדכון ללקוח על השמאות ביום חמישי.' } } })
+  assert(r3.Err === 0, 'CDR נקלט')
+  await page.waitForFunction(([C2, IVR3]) => S.calls.has(IVR3) && (S.clients.get(C2).log || []).some((x) => x.ref === 'vc-ai-' + IVR3), [C2, IVR3], { timeout: 20000 })
+  const c3 = await page.evaluate(([L2, C2, IVR3]) => { const c = S.calls.get(IVR3); return { lead: c.leadId, client: c.clientId, rec: c.record } }, [L2, C2, IVR3])
+  assert(c3.lead === L2 && c3.client === C2 && /\.mp3$/.test(c3.rec), 'השרת: השיחה שויכה גם לליד וגם ללקוח לפי הטלפון, עם ההקלטה (RecordURL)')
+  /* שיחה ישנה שנשמרה רק על הליד (לפני התיקון) — מופיעה בכרטיס לפי הטלפון */
+  const IVR4 = 'e2evcai4-' + Date.now()
+  await page.evaluate(([IVR4, L2, PH2]) => write('calls/' + IVR4, { id: IVR4, ivr: IVR4, at: new Date(Date.now() - 864e5).toISOString(), dir: 'in', customer: PH2, leadId: L2, clientId: null, answered: true, talkSec: 75, record: 'https://example.com/rec/old.mp3', aiSummary: 'שיחה ישנה לפני התיקון' }), [IVR4, L2, PH2])
+  await page.waitForFunction((IVR4) => S.calls.has(IVR4), IVR4)
+  await page.evaluate((C2) => go('client', C2), C2); await page.waitForSelector('#clientCalls')
+  const card2 = await page.locator('#clientCalls').textContent()
+  assert(card2.includes('עדכון ללקוח על השמאות') && card2.includes('שיחה ישנה לפני התיקון') && card2.includes('2 עם הקלטה') && (await page.locator('#clientCalls audio').count()) === 2, 'בכרטיס הלקוח: 2 השיחות, 2 הקלטות וסיכומים — גם הישנה שנשמרה רק על הליד')
+  await page.evaluate((C3) => go('client', C3), C3); await page.waitForSelector('#clientCalls')
+  assert(/אין עדיין שיחות מהמרכזייה/.test(await page.locator('#clientCalls').textContent()), 'לקוח בלי שיחות: הכרטיס מופיע ומסביר (לא נעלם)')
+  await page.setViewportSize({ width: 390, height: 900 }); await page.evaluate((C2) => go('client', C2), C2); await page.waitForSelector('#clientCalls'); await page.waitForTimeout(300)
+  if (process.env.SHOT) await page.locator('#clientCalls').screenshot({ path: process.env.SHOT })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.evaluate(async (x) => { for (const p of x) await write(p, { deletedAt: stamp() }, 'update').catch(() => {}) }, ['clients/' + C2, 'clients/' + C3, 'leads/' + L2, 'calls/' + IVR3, 'calls/' + IVR4])
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nהכל עבר ✓')
 } finally {
