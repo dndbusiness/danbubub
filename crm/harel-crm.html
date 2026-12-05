@@ -13284,6 +13284,20 @@ function settleAddBtns(drill, m) {
   const b = (kind, label) => '<button class="btn small" data-act="settleAdd" data-kind="' + kind + '" data-m="' + m + '">' + label + '</button>';
   return { fixed: b('fixedTx', '+ הוצאה ששולמה') + b('fixedTpl', '+ הוצאה קבועה חודשית'), owe: b('fixedTx', '+ הוצאה ששולמה'), direct: b('direct', '+ הוצאה ישירה על לקוח'), adv: b('adv', '+ מקדמה לניסים'), back: b('adv', '+ מקדמה לניסים'), dist: b('adv', '+ מקדמה לניסים'), income: b('income', '+ תקבול'), vat: b('ictlGo', 'בקרת חשבוניות') }[drill] || '';
 }
+/* דן 5/12: "כל הנושא של השינוי בהתחשבנות עם ניסים — האם הכל התבצע כבר או שטרם". מה חל מתי, ומה רואים בפועל בחודש המוצג — כל מספר נפתח */
+function finSplitStatusCard(m) {
+  if (!S.isOwner || S.division === 'realestate') return ''; const L0 = finSplitList(), x = finSplitAt(L0, m), first = L0.filter((y) => y && !y.deletedAt).sort((a, b) => String(a.from).localeCompare(String(b.from)))[0];
+  if (!first) return ''; const t0 = today().slice(0, 7), on = t0 >= first.from, I = x ? finIncOldNew(m, x.from) : { old: 0, new: 0 }, prev = x ? finPrevRule(x) : null, own = ownersOnlyTx(m);
+  const who = x ? partnersOf('realestate').filter((p) => !(x.exclude || []).some((e) => String(p).includes(e))) : [];
+  const ok = (b) => '<span class="pill ' + (b ? 'actual' : 'committed') + '">' + (b ? '✓' : '⏳') + '</span>', row = (b, t, h) => '<tr><td style="width:36px">' + ok(b) + '</td><td class="wide">' + t + (h ? '<div class="hint">' + h + '</div>' : '') + '</td></tr>';
+  return '<section class="card" id="finSplitStatus"><header><h2>השינוי בהתחשבנות עם ניסים — מה כבר חל</h2><span class="pill ' + (on ? 'actual' : 'committed') + '">' + (on ? 'בתוקף מ-' + mLabel(first.from) : 'יחול מ-' + mLabel(first.from)) + '</span></header><div class="scroll"><table><tbody>' +
+    row(true, 'החלוקה החדשה מוגדרת: ניסים <b>' + pctLabel(Number(first.nissimPct)) + '%</b>' + (who.length ? ', ' + who.map(esc).join(' ו') + ' — ' + pctLabel((1 - Number(first.nissimPct)) / Math.max(1, who.length)) + '% כל אחד' : '') + ((first.exclude || []).length ? ' · ' + first.exclude.map(esc).join(', ') + ' לא בחלוקה' : ''), first.note ? esc(first.note) : '') +
+    row(on, 'תיקים שנחתמו לפני ' + mLabel(first.from) + ' — נשארים במודל הקודם (ניסים ' + pctLabel(prev ? prev.pct : n(S.settings.nissimPct || 0.5)) + '%), גם על כסף שייכנס מהם אחר כך', 'לפי תאריך החתימה בכרטיס הלקוח') +
+    (x ? row(true, 'בחודש המוצג (' + mLabel(m) + '): ניסים מקבל <b>' + pctLabel(nisPct(m)) + '%</b>' + (I.old > 0 ? ' — משוקלל' : ''), 'הכנסות מתיקים ישנים: <button class="xlink" data-sdrill="income">' + plain(I.old) + '</button> · מתיקים חדשים: ' + plain(Math.max(0, I.new)) + (finMixNote(m) ? ' ·' + esc(finMixNote(m)) : '')) : row(false, 'בחודש המוצג (' + mLabel(m) + ') עוד חל המודל הקודם', '')) +
+    row(on, 'הלוואות והתחייבויות קודמות — על דן ויונס בלבד, לא יורדות מניסים', 'בחודש המוצג: ' + plain(own) + ' · קטגוריות: ' + ownersOnlyCats().map(esc).join(', ')) +
+    row(true, 'כרטיס ניסים, ההתחשבנות החודשית והחלק של הקבוצה בנדל״ן — מחושבים לפי האחוז של כל חודש', 'חודשים קודמים לא משתנים') +
+    '</tbody></table></div><p class="hint" style="margin:6px 0 0">לשנות אחוז / מאיזה חודש: הגדרות ← התחשבנות פנימית.</p></section>';
+}
 function vSettle() {
   const card = nissimCard();
   if (!card.length) return '<p class="empty">אין נתונים</p>';
@@ -13308,7 +13322,7 @@ function vSettle() {
     : e.kind === 'ads' ? '<button class="btn small" data-act="settleAdd" data-kind="adsGo" data-m="' + m + '">לקמפיינים</button>'
     : '<button class="btn small" data-act="settleAdd" data-kind="fixedPay" data-exp="' + esc(e.id) + '" data-m="' + m + '">שולם — רשום</button>';
   const tplRows = drill === 'fixed' || drill === 'owe' ? settleFixedLeft(r, m).items.map((e) => '<tr><td class="num"><span class="pill expected">צפוי</span></td><td class="wide">' + esc(e.name) + '<div class="hint">' + esc(e.sub || 'הוצאה קבועה — עוד לא נרשם תשלום החודש') + '</div></td><td>' + money(-e.amount, { cents: true, tone: 'expected' }) + '<div>' + tplBtn(e) + '</div></td></tr>').join('') : '';
-  return whoGotCard() + stmtCard() + accrualsCard() + dupCard() + '<div class="row"><div class="seg" role="group" aria-label="חודש">' + card.map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div>' +
+  return finSplitStatusCard(m) + whoGotCard() + stmtCard() + accrualsCard() + dupCard() + '<div class="row"><div class="seg" role="group" aria-label="חודש">' + card.map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div>' +
       '<span class="pill ' + (R.status === 'final' ? 'actual' : 'expected') + '">' + (R.status === 'final' ? 'סופי' : 'טיוטה') + '</span><span class="grow"></span>' +
       (w && D.unconfirmed.length ? '<button class="btn primary" data-act="confirmMonth">אשר את כל תקבולי החודש (' + D.unconfirmed.length + ')</button>' : '') +
       (w ? '<button class="btn primary" data-act="nissimEntry">+ רישום מול ניסים</button>' : '') + '<button class="btn" data-act="settleXlsx">דוח לאקסל</button><button class="btn" data-act="settleMail">שלח לי במייל</button></div>' +
