@@ -18,6 +18,7 @@ import { clientDocIn, leadDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa
 import { isDoc } from '@/lib/rules/wa-docs'
 import { ackClient, leadBot } from '@/lib/crm/wa-bot'
 import { warmInbound } from '@/lib/crm/wa-warm'
+import { buildIndex, matchMail } from '@/lib/rules/mail-clients'
 
 type Doc = Record<string, unknown>
 const safe = (s: string) => String(s).replace(/[^\w.\-:]/g, '_').slice(0, 180)
@@ -38,7 +39,39 @@ export async function logWaEvent(payload: unknown, now: Date): Promise<string> {
   await writeDoc('waEvents/' + id, 'set', { payload, receivedAt: now.toISOString() }).catch(() => {}); return id
 }
 
-async function inbound(m: WaIn, now: Date, staff: { key: string; label: string } | null = null): Promise<{ id: string; lead: string | null; client: string | null; createdLead: boolean; dup: boolean }> {
+/* דן 5/12: "נעבוד עם הקרנות על אותו וואטסאפ, ועדכונים מהקרנות יופיעו ישירות ויתועדו בכרטיס הלקוח".
+   מספר של איש קשר מקצועי (גוף מימון / בנק / עו״ד / שמאי / רו״ח — אנשי קשר או כרטיס גוף) הוא לא ליד: ההודעה נשמרת כ"גוף",
+   ולקוח ששמו המלא מופיע בהודעה מקבל ביומן "🏦 עדכון מ<הגוף> בוואטסאפ". שיוך ידני של השיחה (waChats.party / clientId) גובר. */
+const PARTY_CATS = ['bank', 'fund', 'lawyer', 'appraiser', 'cpa']
+export interface Party { name: string; org: string; cat: string }
+async function partyByPhone(phone: string): Promise<Party | null> {
+  const v = phoneVariants(phone); if (!v.length) return null
+  const [c] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'contacts' and deleted_at is null and coalesce(data->>'deletedAt', '') = '' and coalesce(data->>'cat', '') = any(${PARTY_CATS}::text[])
+    and regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${v}::text[]) limit 1`
+  if (c) return { name: String(c.data.name ?? ''), org: String(c.data.org ?? ''), cat: String(c.data.cat ?? '') }
+  const [l] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'lenders' and deleted_at is null and coalesce(data->>'deletedAt', '') = '' and coalesce(data->>'kind', '') <> 'developer'
+    and regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${v}::text[]) limit 1`
+  return l ? { name: String(l.data.contact ?? l.data.name ?? ''), org: String(l.data.name ?? ''), cat: 'fund' } : null
+}
+/** הלקוח שהשם המלא שלו מופיע בהודעה (אותו כלל כמו במיילים) */
+async function clientNamedIn(text: string): Promise<{ id: string; name: string } | null> {
+  if (!text.trim()) return null
+  const rows = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'clients' and deleted_at is null and coalesce(data->>'deletedAt', '') = ''`
+  const ix = buildIndex(rows.map((r) => ({ id: r.doc_id, name: String(r.data.name ?? '') })), []), hit = matchMail({ from: '', to: [], cc: [], subject: text.slice(0, 400) }, [], ix)
+  return hit ? { id: hit.id, name: hit.name } : null
+}
+async function partyInbound(m: WaIn, id: string, phone: string, at: string, chat: Doc | null, party: Party, now: Date) {
+  const who = party.org && party.name ? party.name + ' (' + party.org + ')' : party.org || party.name || phone
+  const named = (chat?.clientId as string) ? { id: String(chat!.clientId), name: '' } : await clientNamedIn(m.text || '')
+  await writeDoc('waMsgs/' + id, 'set', { id, wamid: m.id, dir: 'in', phone, name: who, type: m.type, text: m.text, media: m.media, replyTo: m.replyTo, at, leadId: null, clientId: named?.id ?? null, party, receivedAt: now.toISOString() })
+  await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, name: who, party, leadId: null, clientId: (chat?.clientId as string) || null, lastAt: at, lastText: preview(m), lastDir: 'in', lastInAt: at, unread: Number(chat?.unread || 0) + 1, updatedAt: now.toISOString() })
+  if (named) { const c = await docById('clients', named.id)
+    if (c && !(Array.isArray(c.log) ? c.log as Doc[] : []).some((x) => x.ref === 'wa:' + id))
+      await writeDoc('clients/' + named.id, 'update', { log: [{ at, by: 'whatsapp', who, text: '🏦 עדכון מ' + who + ' בוואטסאפ: ' + preview(m), auto: true, ref: 'wa:' + id }, ...((c.log as Doc[]) ?? [])].slice(0, 300), lastPartyUpdate: { at, who, text: preview(m) }, updatedAt: now.toISOString() }) }
+  return { id, lead: null, client: named?.id ?? null, createdLead: false, dup: false, party: true }
+}
+
+async function inbound(m: WaIn, now: Date, staff: { key: string; label: string } | null = null): Promise<{ id: string; lead: string | null; client: string | null; createdLead: boolean; dup: boolean; party?: boolean }> {
   const id = 'in-' + safe(m.id)
   if (await docById('waMsgs', id)) return { id, lead: null, client: null, createdLead: false, dup: true }
   const phone = fromWa(m.from), at = m.at || now.toISOString()
@@ -49,6 +82,9 @@ async function inbound(m: WaIn, now: Date, staff: { key: string; label: string }
     await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, name: staff.label, staff: staff.key, leadId: null, clientId: null, lastAt: at, lastText: preview(m), lastDir: 'in', lastInAt: at, unread: Number(chat?.unread || 0) + 1, updatedAt: now.toISOString() })
     return { id, lead: null, client: null, createdLead: false, dup: false }
   }
+  /* גוף / איש מקצוע: שיוך ידני של השיחה כגוף, או מספר של איש קשר מקצועי — כל עוד השיחה לא שויכה ידנית ללקוח / ליד */
+  const party = (chat?.party as Party | undefined) ?? (chat?.assignedBy ? null : await partyByPhone(phone))
+  if (party) return partyInbound(m, id, phone, at, chat, party, now)
   let leadId = (chat?.leadId as string) || null, clientId = (chat?.clientId as string) || null, createdLead = false
   if (leadId && !(await docById('leads', leadId))) leadId = null; if (clientId && !(await docById('clients', clientId))) clientId = null /* הכרטיס נמחק — מחפשים שוב לפי הטלפון */
   if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
@@ -115,6 +151,8 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
       const send = (to: string, text: string, dedup: string) => sendWa({ phone: to, text, by: 'whatsapp-bot', dedup }, now)
       try {
         if (staff) doc = await staffMessage(staff, phone, r.id, m, now, send)
+        /* גוף ששולח מסמך על לקוח (השם בכיתוב) — לכרטיס ולדרייב של הלקוח, בלי "קיבלנו" לגוף */
+        else if (r.party) { if (isDoc(m) && r.client) doc = await clientDocIn(r.client, r.id, m, now) }
         else {
           const cid = r.client || (r.lead ? String((await docById('leads', r.lead))?.clientId || '') || null : null)
           if (isDoc(m) && cid) { doc = await clientDocIn(cid, r.id, m, now); if ((doc as { ok?: boolean } | null)?.ok) await ackClient(cid, phone, now, send) }
