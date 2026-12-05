@@ -161,3 +161,15 @@ export async function clientDocIn(clientId: string, msgDocId: string, m: WaDocMs
   const c = await clientDoc(clientId); if (!c || !isDoc(m)) return null
   return saveDocToClient(clientId, msgDocId, m, 'הלקוח', now, fetchImpl)
 }
+
+/** שמירה ידנית מהמסך (דן 5/12): מסמך מוואטסאפ שלא נשמר → הכרטיס שנבחר. מסמך שכבר נשמר — לא נשמר שוב */
+export async function saveWaDoc(msgDocId: string, coll: 'clients' | 'leads', id: string, by: string, now: Date, fetchImpl: typeof fetch = fetch) {
+  const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'waMsgs' and doc_id = ${msgDocId} and deleted_at is null`
+  if (!r) return { ok: false as const, error: 'ההודעה לא נמצאה' }
+  const m = asMsg(r.data); if (!isDoc(m)) return { ok: false as const, error: 'בהודעה אין מסמך' }
+  const d = (r.data.doc ?? null) as Doc | null
+  if (d?.state === 'saved') return { ok: false as const, error: 'המסמך כבר נשמר בכרטיס' }
+  const res = await saveDocToClient(id, msgDocId, m, 'שויך ידנית (' + by + ')', now, fetchImpl, coll)
+  if (res.ok) await writeDoc('waMsgs/' + msgDocId, 'update', { assignedBy: by, assignedAt: now.toISOString() })
+  return res
+}

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
 import { sendWa } from '@/lib/crm/whatsapp'
+import { saveWaDoc } from '@/lib/crm/wa-docs'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
 import { greenApiConfig, greenEnsureWebhook, greenState } from '@/lib/outbox/green-api'
 
@@ -46,7 +47,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ ok: false, error: 'צריך להיכנס' }, { status: 401 })
   if (!canWrite(s, 'leads', sessionPerms(s, s.r === 'owner' ? null : await crmSettings()))) return NextResponse.json({ ok: false, error: 'אין הרשאה' }, { status: 403 })
-  const b = (await req.json().catch(() => null)) as { action?: string; phone?: string; leadId?: string; clientId?: string; text?: string; dedup?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
+  const b = (await req.json().catch(() => null)) as { action?: string; msgId?: string; phone?: string; leadId?: string; clientId?: string; text?: string; dedup?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
   /* בעלים: רישום האפליקציה ל-webhooks של חשבון הוואטסאפ (POST /{waba}/subscribed_apps) — פעם אחת אחרי ההגדרה */
   if (b && b.action === 'subscribe') {
     if (s.r !== 'owner') return NextResponse.json({ ok: false, error: 'רק בעלים' }, { status: 403 })
@@ -63,6 +64,13 @@ export async function POST(req: Request) {
     const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
     const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
     return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
+  }
+  /* דן 5/12: מסמך שהגיע בוואטסאפ ולא נשמר בשום כרטיס — "שמור בכרטיס" במסך הוואטסאפ: לקוח (או ליד) → דרייב + כרטיס + הצעת סוג */
+  if (b && b.action === 'saveDoc') {
+    const msgId = String(b.msgId ?? ''), cid = b.clientId ? String(b.clientId) : null, lid = !cid && b.leadId ? String(b.leadId) : null
+    if (!msgId || (!cid && !lid)) return NextResponse.json({ ok: false, error: 'חסר מסמך או כרטיס' }, { status: 400 })
+    const r = await saveWaDoc(msgId, cid ? 'clients' : 'leads', (cid ?? lid)!, s.k, new Date())
+    return NextResponse.json(r, { status: r.ok ? 200 : 422 })
   }
   if (!b || !b.phone) return NextResponse.json({ ok: false, error: 'חסר מספר' }, { status: 400 })
   const r = await sendWa({ phone: b.phone, leadId: b.leadId ?? null, clientId: b.clientId ?? null, text: b.text, template: b.template ?? null, by: s.k }, new Date())

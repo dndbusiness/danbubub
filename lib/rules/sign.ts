@@ -272,6 +272,24 @@ export function withNotes(template: string, notes: string, always = false): stri
   return i >= 0 ? t.slice(0, i).replace(/\s+$/, '') + sec + '\n' + t.slice(i) : t.replace(/\s+$/, '') + sec
 }
 
+/**
+ * אחריות הלקוח למסמכים (דן 5/12: "בכל ההסכמים שתיכנס שורה שכל שליחת החומרים, אמינותם ותקינותם על אחריות הלקוח בלבד").
+ * נכנס בשרת לכל הסכם שנשלח לחתימה — בלי לגעת בנוסחים שאושרו. מקומו: לפני מקום החתימה האחרון של ההסכם עצמו
+ * (לפני מסמך מצורף כמו שטר חוב), כדי שייחתם יחד עם ההסכם; נוסח שכבר כולל אותו — לא נכפל.
+ */
+export const CLIENT_DOCS_TITLE = 'אחריות הלקוח למסמכים ולמידע'
+export const CLIENT_DOCS_CLAUSE = 'הלקוח מצהיר כי כל המסמכים, הנתונים והמידע שהוא מוסר לחברה, בעצמו או באמצעות אחרים, נכונים, מלאים ומעודכנים, וכי האחריות למסירתם, לאמינותם ולתקינותם חלה עליו בלבד. ' +
+  'החברה פועלת על סמך החומרים כפי שנמסרו לה, אינה מאמתת את תוכנם, ולא תישא באחריות לכל תוצאה הנובעת ממסמך או ממידע שגוי, חסר או לא תקין.'
+export function withClientDocs(template: string): string {
+  const t = String(template ?? '')
+  if (t.includes(CLIENT_DOCS_TITLE)) return t
+  const sec = '# ' + CLIENT_DOCS_TITLE + '\n' + CLIENT_DOCS_CLAUSE
+  const pb = t.indexOf('\n' + PAGE_BREAK), head = pb >= 0 ? t.slice(0, pb) : t, tail = pb >= 0 ? t.slice(pb) : ''
+  const si = head.lastIndexOf(SIGN_HERE)
+  if (si >= 0 && !head.slice(si + SIGN_HERE.length).trim()) return head.slice(0, si).replace(/\s+$/, '') + '\n\n' + sec + '\n\n' + head.slice(si) + tail
+  return head.replace(/\s+$/, '') + '\n\n' + sec + (tail ? '\n' + tail : '')
+}
+
 /** טופס PDF: הטביעה של מה שהחותם רואה = הקובץ + השדות שלו + ההערות (אם יש). */
 export function pdfSignerHash(sha: (s: string) => string, fileHash: string, mine: unknown[], notes: string): string {
   return sha(fileHash + ':' + JSON.stringify(mine) + (notes ? ':notes:' + sha(notes) : ''))

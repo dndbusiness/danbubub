@@ -1016,6 +1016,11 @@ nav.tabs .badge.soft { background: var(--sunk); color: var(--text-2); box-shadow
   mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/></svg>") center / contain no-repeat; }
 .tbell.on::after { content: ""; position: absolute; top: 11px; inset-inline-end: 12px; width: 9px; height: 9px; border-radius: 50%; background: var(--open); box-shadow: 0 0 0 2px var(--surface); }
 .tbell[hidden] { display: none !important; }
+/* וואטסאפ קבוע (דן 5/12: "שהוואטסאפ יהיה ווב קבוע בתוך ה-CRM") — בועה; המספר = הודעות שלא נקראו */
+.twa::before { -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5Z'/></svg>") center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5Z'/></svg>") center / contain no-repeat; }
+.twa.on::after { content: none; }
+.twa .cnt { position: absolute; top: 4px; inset-inline-end: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--open); color: #fff; font: 700 11px/18px var(--font-body); text-align: center; font-variant-numeric: tabular-nums; }
 /* בקשת שינוי במערכת (דן, 20/10) — עיפרון במקום פעמון; נקודה = יש שינוי שמחכה לאישור שלך */
 .tdev::before { -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20h9'/><path d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/></svg>") center / contain no-repeat;
   mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 20h9'/><path d='M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/></svg>") center / contain no-repeat; }
@@ -1629,6 +1634,7 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
     <span class="push"></span>
     <button type="button" class="tclock" id="topClock" aria-label="שעון — לחיצה פותחת שעון עצר או טיימר" title="שעון עצר / טיימר"><span id="clockNow" class="num">--:--</span></button>
     <button type="button" class="tbell tdev" id="topDev" aria-label="בקשת שינוי במערכת" title="בקשת שינוי במערכת — Claude בונה, אתה מאשר" hidden></button>
+    <button type="button" class="tbell twa" id="topWa" data-tab="wa" aria-label="וואטסאפ" title="וואטסאפ — כל השיחות והמסמכים" hidden></button>
     <button type="button" class="tbell" id="topBell" data-go="tasks" aria-label="משימות פתוחות" title="משימות פתוחות"></button>
     <button type="button" class="tadd" id="topAdd" aria-label="הוספה מהירה">חדש</button>
     <span class="who" id="who"></span>
@@ -1639,6 +1645,7 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
     <button role="tab" data-tab="leads">לידים</button>
     <button role="tab" data-tab="clients">לקוחות</button>
     <button role="tab" data-tab="tasks">משימות</button>
+    <button role="tab" data-tab="wa" hidden>וואטסאפ</button>
     <button role="tab" data-tab="forms" hidden>טפסים</button>
     <button role="tab" data-tab="pdfedit" hidden>עורך PDF</button>
     <span class="navgrp" aria-hidden="true">כסף</span>
@@ -7005,6 +7012,8 @@ function signLibForm(x) {
 }
 /* ═════ ספריית ההסכמים (data/agreements בשרת) — טעינה כטיוטה ואישור נוסח ע״י הבעלים ═════ */
 const LIB_DRAFT = '[טיוטה — נוסח מספריית ההסכמים. לא נשלח ללקוח עד שדן מאשר בהגדרות ← "אשר נוסח"]'; /* זהה ל-lib/rules/agreements.ts */
+/* סעיף אחריות הלקוח למסמכים (דן 5/12) — זהה ל-lib/rules/sign.ts; השרת מוסיף אותו לכל הסכם שנשלח לחתימה */
+const CLIENT_DOCS_TITLE = 'אחריות הלקוח למסמכים ולמידע', CLIENT_DOCS_CLAUSE = 'הלקוח מצהיר כי כל המסמכים, הנתונים והמידע שהוא מוסר לחברה, בעצמו או באמצעות אחרים, נכונים, מלאים ומעודכנים, וכי האחריות למסירתם, לאמינותם ולתקינותם חלה עליו בלבד. החברה פועלת על סמך החומרים כפי שנמסרו לה, אינה מאמתת את תוכנם, ולא תישא באחריות לכל תוצאה הנובעת ממסמך או ממידע שגוי, חסר או לא תקין.';
 const MARK_CSS = 'background:var(--brand-soft);color:var(--brand-text);border-radius:4px;padding:0 3px'; /* שדה בנוסח — צבע המותג, לא צבע ודאות */
 const LOAD_ACT = { added: ['נוסף כטיוטה', 'expected'], updated: ['עודכן לגרסה חדשה', 'expected'], unchanged: ['ללא שינוי', 'muted'], conflict: ['דורש אישור לדריסה', 'open'], overwritten: ['נדרס', 'committed'] };
 /* הנוסח לקריאה — השדות מסומנים בשם שלהם, כמו שהלקוח יראה אותם ממולאים */
@@ -7022,6 +7031,7 @@ function signApproveForm(x) {
       '<p class="hint">שדות: ' + flds.map((k) => '<mark style="' + MARK_CSS + '">' + esc(SIGN_LABELS[k] || k) + '</mark>' + (req.includes(k) ? '' : ' (רשות)')).join(' · ') + '</p>' +
       (still ? '<div class="notice warn" style="display:block;margin:6px 0">בנוסח יש עוד סימון [טיוטה משלך — הוא יישאר וימשיך לחסום שליחה עד שתמחק אותו ב"ערוך".</div>' : '') +
       '<div style="border:1px solid var(--border);border-radius:var(--radius-card);padding:12px;max-height:60vh;overflow:auto;line-height:1.7" dir="rtl">' + signPreviewHtml(body) + '</div>' +
+      '<div class="notice" style="display:block;margin:8px 0" id="clientDocsClause"><b>נוסף אוטומטית לכל הסכם שנשלח, לפני החתימה — ' + esc(CLIENT_DOCS_TITLE) + ':</b> ' + esc(CLIENT_DOCS_CLAUSE) + '</div>' +
       '<p class="hint" style="margin-top:8px">באישור: הסימון "טיוטה" של הספרייה יורד, ונרשם מי אישר ומתי. מומלץ שעו״ד יעבור על הנוסח לפני האישור.</p></div>',
     async () => {
       const all = (S.settings.signLibrary || []).map((t) => t.key === x.key ? { ...t, body, approvedAt: stamp(), approvedBy: S.me.id, approvedVersion: t.libVersion ?? null, updatedAt: stamp(), by: S.me.id } : t);
@@ -8334,16 +8344,59 @@ function waCard(phone, ref) {
 }
 /* ═════ וואטסאפ — מסך אחד (דן 5/12: "בוואטסאפ אני לא רואה את שיוך הלידים, חימום, מסע לקוח, תפעול, ההתכתבויות, שמירת לקוח, שיוך לקוח")
    שיחות · לא משויכות (שיוך ידני ללקוח / ליד / גוף) · 🏦 גופים · מסע לקוח (הודעות לפי שלב בתיק — לאישור או אוטומטי) · 🔥 חימום · 📋 מנהל המשרד ═════ */
-const WA_TABS = [['chats', 'שיחות'], ['open', 'לא משויכות'], ['party', '🏦 גופים'], ['journey', 'מסע לקוח'], ['warm', '🔥 חימום'], ['office', '📋 מנהל המשרד']];
+const WA_TABS = [['chats', 'שיחות'], ['open', 'לא משויכות'], ['docs', '📎 מסמכים'], ['party', '🏦 גופים'], ['journey', 'מסע לקוח'], ['warm', '🔥 חימום'], ['office', '📋 מנהל המשרד']];
 const waOpenChat = (c) => { if (c.staff || c.party) return false; if (!c.clientId && !c.leadId) return true; const l = c.leadId && S.leads.get(c.leadId); return !!(l && !c.clientId && !l.clientId && l.source === 'whatsapp' && (l.stage || 'new') === 'new'); };
 function waHub() {
   const t = S.f.waTab || 'chats', C = live(S.waChats), nOpen = C.filter(waOpenChat).length, nJ = live(S.waJourneyQ).filter((q) => q.status === 'pending').length;
-  const seg = '<div class="seg" role="group" aria-label="וואטסאפ" style="margin:0 0 10px;flex-wrap:wrap">' + WA_TABS.map(([k, l]) => '<button data-watab="' + k + '" aria-pressed="' + (t === k) + '">' + l + (k === 'open' && nOpen ? ' (' + nOpen + ')' : k === 'journey' && nJ ? ' (' + nJ + ' לאישור)' : '') + '</button>').join('') + '</div>';
+  const nD = waDocsLoose().length;
+  const seg = '<div class="seg" role="group" aria-label="וואטסאפ" style="margin:0 0 10px;flex-wrap:wrap">' + WA_TABS.map(([k, l]) => '<button data-watab="' + k + '" aria-pressed="' + (t === k) + '">' + l + (k === 'open' && nOpen ? ' (' + nOpen + ')' : k === 'docs' && nD ? ' (' + nD + ' לשיוך)' : k === 'journey' && nJ ? ' (' + nJ + ' לאישור)' : '') + '</button>').join('') + '</div>';
+  if (t === 'docs') return seg + waDocsView();
   if (t === 'warm') return seg + vWarm();
   if (t === 'office') return seg + (waOfficeCard() || '<p class="empty">מנהל המשרד — לדן בלבד.</p>');
   if (t === 'journey') return seg + journeyView();
   if (t === 'party') return seg + waPartyView();
   return seg + vWa(t === 'open');
+}
+/* ═════ וואטסאפ — מסך קבוע (דן 5/12: "שהוואטסאפ יהיה ווב קבוע בתוך ה-CRM, שהכל יעבור דרכו, יסרוק את המסמכים שהוא מקבל וישייך אותם")
+   לשונית משלו בתפריט + בועה למעלה בכל מסך עם מספר ההודעות שלא נקראו. אותו מספר (Green-API) — אין מספר שני ═════ */
+const waOn = () => !!(window.__harelServer && S.canTask && (!S.can || S.can('leads') || S.can('clients')));
+function vWaTop() {
+  if (!waOn()) return '<p class="empty">וואטסאפ זמין במערכת בשרת, למי שמטפל בלידים או בלקוחות.</p>';
+  const u = waUnread(), nD = waDocsLoose().length;
+  return '<div class="pghead"><h1>💬 וואטסאפ</h1>' + (u ? '<span class="pill open">' + u + ' לא נקראו</span>' : '') + (nD ? '<button class="pill expected" data-watab="docs" style="border:0;cursor:pointer">' + nD + ' מסמכים לשיוך</button>' : '') +
+    '<span class="grow"></span><span class="hint">כל מה שנכנס למספר של העסק — שיחות, מסמכים, גופים ומסע לקוח</span></div>' + waHub();
+}
+const WA_MEDIA = ['image', 'document'];
+const waDocMsgs = (days = 30) => { const from = new Date(Date.now() - days * 864e5).toISOString(); return live(S.waMsgs).filter((m) => m.dir === 'in' && WA_MEDIA.includes(m.type) && String(m.at || '') >= from).sort((a, b) => String(b.at).localeCompare(String(a.at))); };
+/* מסמך שעוד לא נשמר בשום כרטיס — לא של איש צוות שממתין לתשובה שלו בוואטסאפ */
+const waDocsLoose = () => waDocMsgs().filter((m) => !(m.doc && m.doc.state === 'saved') && !(m.doc && m.doc.state === 'pending' && Date.now() - Date.parse(m.doc.at || m.at) < 30 * 60e3));
+const WA_DOC_ST = { saved: ['actual', 'נשמר בכרטיס'], pending: ['expected', 'ממתין לתשובה בוואטסאפ'], inbox: ['open', 'לשיוך'], error: ['open', 'לא נשמר'] };
+function waDocsView() {
+  const all = waDocMsgs(), f = S.f.waDocF || 'loose', L0 = f === 'loose' ? waDocsLoose() : all, w = S.canTask;
+  const who = (m) => { const ch = S.waChats.get(m.phone), k = m.clientId && S.clients.get(m.clientId), l = m.leadId && S.leads.get(m.leadId); return esc((k && k.name) || (l && l.name) || (ch && ch.name) || m.name || '') + ' <span class="hint num" dir="ltr">' + esc(m.phone || '') + '</span>' + (m.staff ? ' <span class="pill muted">צוות</span>' : ''); };
+  const file = (m) => { const u = m.doc && m.doc.url && /^(https:\/\/|\/api\/files\/)/.test(m.doc.url) ? m.doc.url : m.media && m.media.url && /^https:\/\//.test(m.media.url) ? m.media.url : m.media && m.media.id ? '/api/crm/whatsapp/media?id=' + encodeURIComponent(m.media.id) : '';
+    const nm = (m.doc && m.doc.name) || (m.media && (m.media.filename || m.media.caption)) || (m.type === 'image' ? 'תמונה' : 'מסמך'); return u ? '<a class="xlink" href="' + esc(u) + '" target="_blank" rel="noopener">' + (m.type === 'image' ? '📷 ' : '📄 ') + esc(String(nm).slice(0, 60)) + '</a>' : esc(nm); };
+  const st = (m) => { const d = m.doc || {}, s0 = WA_DOC_ST[d.state] || ['open', 'לשיוך'], k = d.clientId && S.clients.get(d.clientId), l = !k && d.leadId && S.leads.get(d.leadId);
+    return '<span class="pill ' + s0[0] + '">' + s0[1] + '</span>' + (d.state === 'saved' ? ' ' + (k ? '<button class="xlink" data-client="' + esc(k.id) + '">' + esc(k.name) + '</button>' : l ? '<button class="xlink" data-leadopen="' + esc(l.id) + '">' + esc(l.name || 'ליד') + '</button>' : '') + (d.where === 'drive' ? ' · בדרייב' : '') : d.error ? '<br><small class="hint">' + esc(d.error) + '</small>' : '') + waAiNote(d.ai); };
+  return '<section class="card" id="waDocsCard"><header><h2>📎 מסמכים שהתקבלו בוואטסאפ</h2><span class="grow"></span><div class="seg" role="group" aria-label="סינון"><button data-wadocf="loose" aria-pressed="' + (f === 'loose') + '">לשיוך (' + waDocsLoose().length + ')</button><button data-wadocf="all" aria-pressed="' + (f === 'all') + '">הכל — 30 יום (' + all.length + ')</button></div></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">מסמך מלקוח (הטלפון בכרטיס) נשמר לבד בכרטיס ובתיקייה שלו בדרייב, ו-Claude מציע איזה מסמך זה ולאיזה פריט ברשימת המסמכים — מאשרים בכרטיס. מסמך מאיש צוות הולך ללקוח שבכיתוב, או שנשאלת שאלה. כל מה שלא נשמר — כאן, עם "שמור בכרטיס".</p>' +
+    (L0.length ? '<div class="scroll"><table><thead><tr><th>מתי</th><th>ממי</th><th>הקובץ</th><th>מצב</th><th></th></tr></thead><tbody>' + L0.map((m) => '<tr data-wadocrow="' + esc(m.id) + '"><td class="num">' + dLabel(dayOf(m.at)) + ' ' + hm(m.at) + '</td><td>' + who(m) + '</td><td>' + file(m) + '</td><td>' + st(m) + '</td><td>' +
+      (w && !(m.doc && m.doc.state === 'saved') && m.media && m.media.url ? '<button class="btn small primary" data-wadocsave="' + esc(m.id) + '">שמור בכרטיס</button>' : '') + ' <button class="btn small ghost" data-wachatgo="' + esc(m.phone) + '">לשיחה</button></td></tr>').join('') + '</tbody></table></div>'
+      : '<p class="empty">' + (f === 'loose' ? 'כל המסמכים שהתקבלו נשמרו בכרטיסים ✓' : 'לא התקבלו מסמכים ב-30 הימים האחרונים.') + '</p>') + '</section>';
+}
+/* שמירה ידנית: בוחרים לקוח (או ליד) → השרת מוריד את הקובץ, שומר בכרטיס ובדרייב, ו-Claude מציע את הסוג */
+function waDocSave(id) {
+  const m = S.waMsgs.get(id); if (!m) return;
+  const ch = S.waChats.get(m.phone) || {}, cl = live(S.clients).filter((c) => (c.division || 'finance') === 'finance' || canSeeDiv(c.division)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'he'));
+  const ld = live(S.leads).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 300);
+  const guess = m.clientId || ch.clientId || (clientsInText((m.media && m.media.caption) || m.text || '')[0] || {}).id || '';
+  drawer('שמירת מסמך בכרטיס', '<p class="full hint" style="margin-top:0">' + esc((m.media && (m.media.filename || m.media.caption)) || (m.type === 'image' ? 'תמונה' : 'מסמך')) + ' · מ-<span dir="ltr">' + esc(m.phone || '') + '</span> · ' + dLabel(dayOf(m.at)) + '</p>' +
+    fs('cid', 'לקוח', [['', '—'], ...cl.map((c) => [c.id, c.name + (c.phone ? ' · ' + normPhone(c.phone) : '')])], guess, true) +
+    fs('lid', 'או ליד', [['', '—'], ...ld.map((l) => [l.id, (l.name || '') + (l.phone ? ' · ' + normPhone(l.phone) : '')])], !guess && (m.leadId || ch.leadId) || '', true),
+    async (d) => { if (!d.cid && !d.lid) return 'בחר לקוח או ליד';
+      const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'saveDoc', msgId: id, clientId: d.cid || null, leadId: d.cid ? null : d.lid }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור לשרת' }));
+      if (!r.ok) return r.error || 'לא נשמר';
+      toast('נשמר בכרטיס' + (r.where === 'drive' ? ' ובדרייב' : '') + (r.ai && r.ai.label ? ' · ✨ נראה כמו: ' + r.ai.label : ''), 6000); }, '', 'שמור');
 }
 function waPartyView() {
   const C = live(S.waChats).filter((c) => c.party).sort((a, b) => String(b.lastAt || '').localeCompare(String(a.lastAt || '')));
@@ -15621,7 +15674,7 @@ function render() {
   if (hideT.includes(S.view.tab) && !(['client', 'intake'].includes(S.view.tab) && S.can('clients')) && !(S.view.tab === 'lead' && S.can('leads'))) S.view.tab = 'day';
   applyBrand();
   document.body.classList.toggle('bn-money', S.can('money')); document.body.classList.toggle('bn-priv', S.can('private'));
-  const V = { day: () => approvalsCard() + myDecisionsCard() + vDay(), home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, forms: vForms, pdfedit: vPdfEdit, service: vService, reports: vReports, settings: vSettings };
+  const V = { day: () => approvalsCard() + myDecisionsCard() + vDay(), home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, service: vService, reports: vReports, settings: vSettings };
   const active = document.activeElement && document.activeElement.id, pos = active && document.activeElement.selectionStart;
   const KEEP = ['planNotes', 'planReq', 'planChatUrl'], keep = KEEP.map((id) => $(id) ? [id, $(id).value] : null).filter(Boolean); /* טיוטה שבהקלדה לא נדרסת ברינדור */
   const ikA = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ik, ikV = ikA && document.activeElement.value, ikP = ikA && (() => { try { return document.activeElement.selectionStart; } catch (e) { return null; } })();
@@ -15654,6 +15707,9 @@ function render() {
   const oc = S.can && S.can('clients') ? live(S.clients).filter((c) => c.status === 'open' && inDiv(c) && !isRejected(c)).length : 0;
   document.querySelector('#tabs [data-tab="clients"]').innerHTML = 'לקוחות<span class="lx"> ותיקים</span>' + (oc ? '<span class="badge soft">' + oc + '</span>' : '');
   shellChrome(mine);
+  { const on = waOn(), u = on ? waUnread() : 0, wt = document.querySelector('#tabs [data-tab="wa"]'), tw = $('topWa');
+    if (wt) { wt.hidden = !on; wt.innerHTML = 'וואטסאפ' + (u ? '<span class="badge">' + u + '</span>' : ''); }
+    if (tw) { tw.hidden = !on; tw.innerHTML = u ? '<span class="cnt">' + (u > 99 ? '99+' : u) + '</span>' : ''; tw.title = u ? u + ' הודעות וואטסאפ שלא נקראו' : 'וואטסאפ — כל השיחות והמסמכים'; tw.setAttribute('aria-label', tw.title); } }
   const tk = live(S.tickets).filter((x) => x.status !== 'closed').length;
   document.querySelector('#tabs [data-tab="service"]').innerHTML = 'פניות שירות' + (tk ? '<span class="badge">' + tk + '</span>' : '');
   $('who').innerHTML = S.me.id ? (S.me.avatarUrl ? '<img alt="" src="' + esc(S.me.avatarUrl) + '">' : '') + esc(S.me.name || '') + (S.loginAs && S.loginAs.label && S.loginAs.label !== S.me.name ? ' · ' + esc(S.loginAs.label) : '') +
@@ -15959,6 +16015,8 @@ document.addEventListener('click', async (e) => {
     if (d.wasendtpl) return waSend(d.wasendtpl, true);
     if (d.wachat) { S.f.waCur = d.wachat; return render(); }
     if (d.watab) { S.f.waTab = d.watab; return render(); }
+    if (d.wadocf) { S.f.waDocF = d.wadocf; return render(); }
+    if (d.wadocsave) return waDocSave(d.wadocsave);
     if (d.wachatgo) { S.f.waTab = 'chats'; S.f.waCur = d.wachatgo; return render(); }
     if (d.waassign) return waAssign(d.waassign);
     if (d.jmode) return jPatch((J) => { J.mode = d.jmode; });
