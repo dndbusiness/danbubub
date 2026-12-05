@@ -11484,10 +11484,139 @@ function vService() {
 
 /* ═════════════════════════ דוחות ═════════════════════════ */
 function vReports() {
-  const sub = S.f.rep;
-  const tabs = '<div class="seg" role="group" aria-label="דוחות">' + [['weekly', 'שבועי מפורט'], ['monthly', 'חודשי'], ['team', 'מדדי הצלחה לצוות'], ['units', 'רווחיות לפי פעילות'], ['comm', 'עמלות'], ['att', 'נוכחות'], ['outbox', 'יוצא — מיילים ויומן']].map(([k, v]) => '<button data-rep="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
-  const body = { weekly: vWeekly, monthly: vMonthly, team: vTeamRep, units: vUnits, comm: vComm, att: vAtt, outbox: vOutbox }[sub] || vWeekly;
+  const sub = S.f.rep || 'leads';
+  const tabs = '<div class="seg" role="group" aria-label="דוחות">' + [['leads', '📊 לידים ועסקאות'], ['weekly', 'שבועי מפורט'], ['monthly', 'חודשי'], ['team', 'מדדי הצלחה לצוות'], ['units', 'רווחיות לפי פעילות'], ['comm', 'עמלות'], ['att', 'נוכחות'], ['outbox', 'יוצא — מיילים ויומן']].map(([k, v]) => '<button data-rep="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
+  const body = { leads: vLeadReport, weekly: vWeekly, monthly: vMonthly, team: vTeamRep, units: vUnits, comm: vComm, att: vAtt, outbox: vOutbox }[sub] || vWeekly;
   return '<div class="row"><h1 class="grow">דוחות</h1>' + tabs + '</div>' + body();
+}
+/* ══ דוח לידים ועסקאות — פונקציות טהורות (דן 5/12: "דוח יומי / שבועי / חודשי: כמה לידים מכל פלטפורמה, עלות הלידים, כמה שולם וכמה יתרה,
+   כמה עסקאות נחתמו ובאיזה שווי, כמה בוצעו / שולמו מאותו משווק ביחס לכסף, כמה מהעסקאות במדף בוצעו וכמה נשאר בפוטנציאל, כמה מאושרות, יחס המרה") ══
+   בלי S ובלי today() — הכל בקלט. tests/crm-lead-report.test.ts */
+const LDR_EXEC = ['execution', 'post_execution', 'completed'], LDR_APPR = ['approved_in_principle', 'appraisal', 'lawyer_signing'];
+function ldrRange(kind, anchor) {
+  const iso = (t) => t.toISOString().slice(0, 10), d = new Date(anchor.slice(0, 10) + 'T12:00:00Z'), add = (k) => { const t = new Date(d); t.setUTCDate(t.getUTCDate() + k); return iso(t); };
+  if (kind === 'day') return { from: anchor.slice(0, 10), to: anchor.slice(0, 10) };
+  if (kind === 'week') { const w = d.getUTCDay(); return { from: add(-w), to: add(6 - w) }; }
+  return { from: anchor.slice(0, 8) + '01', to: iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0, 12))) };
+}
+function ldrShift(kind, anchor, k) {
+  const d = new Date(anchor.slice(0, 10) + 'T12:00:00Z');
+  if (kind === 'month') { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k, 1, 12)); return t.toISOString().slice(0, 10); }
+  d.setUTCDate(d.getUTCDate() + k * (kind === 'week' ? 7 : 1)); return d.toISOString().slice(0, 10);
+}
+const ldrPct = (a, b) => b ? Math.round(a / b * 1000) / 10 : null;
+const ldrR2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+/** P: { from, to, mFrom, upto, leads: [{ id, day, platform, credit, lv }], clients: [{ id, signDay, fee, collected, open, stage, status, sup }] }
+    עסקה = לקוח שחתם (signDay), לא בוטל / לא רלוונטי. בוצעה = שלב ביצוע ואילך או נסגרה בהצלחה. מאושרת = אישור עקרוני / שמאות / חתימה אצל עו״ד.
+    המדף = כל העסקאות הפעילות: פתוחות, או שנסגרו ועוד יש בהן כסף לגבות. פוטנציאל = שכ״ט שעוד לא נגבה */
+function ldrBuild(P) {
+  const inP = (d) => !!d && d >= P.from && d <= P.to, mtd = (d) => !!d && d >= P.mFrom && d <= P.upto;
+  const L = P.leads.filter((l) => inP(l.day)), plat = {};
+  for (const l of L) { const r = (plat[l.platform || 'לא ידוע'] = plat[l.platform || 'לא ידוע'] || { k: l.platform || 'לא ידוע', in: 0, credit: 0, ids: [], creditIds: [], closedIds: [] });
+    r.in++; r.ids.push(l.id); if (l.credit) { r.credit++; r.creditIds.push(l.id); } else if (l.lv === 3) r.closedIds.push(l.id); }
+  const valid = L.filter((l) => !l.credit), handled = valid.filter((l) => l.lv >= 1), closed = valid.filter((l) => l.lv === 3);
+  const conv = { in: L.length, credit: L.length - valid.length, valid: valid.length, handled: handled.length, closed: closed.length, ids: { in: L.map((l) => l.id), handled: handled.map((l) => l.id), closed: closed.map((l) => l.id) },
+    rateValid: ldrPct(closed.length, valid.length), rateHandled: ldrPct(closed.length, handled.length) };
+  const deals = P.clients.filter((c) => c.signDay && !['lost', 'cancelled'].includes(c.status) && c.stage !== 'prospect');
+  const isExec = (c) => LDR_EXEC.includes(c.stage) || c.status === 'won';
+  const sum = (A, k) => ldrR2(A.reduce((a, c) => a + (Number(c[k]) || 0), 0)), ids = (A) => A.map((c) => c.id);
+  const grp = (A) => ({ n: A.length, fee: sum(A, 'fee'), collected: sum(A, 'collected'), open: sum(A, 'open'), ids: ids(A) });
+  const signedP = deals.filter((c) => inP(c.signDay)), signedM = deals.filter((c) => mtd(c.signDay));
+  const sups = {}; for (const c of signedM) (sups[c.sup || 'בלי משווק'] = sups[c.sup || 'בלי משווק'] || []).push(c);
+  const bySup = Object.entries(sups).map(([k, A]) => { const ex = A.filter(isExec), paid = A.filter((c) => c.fee > 0 && c.collected >= c.fee), g = grp(A);
+    return { k, ...g, exec: grp(ex), paid: grp(paid), cashRate: ldrPct(g.collected, g.fee) }; }).sort((a, b) => b.fee - a.fee || b.n - a.n);
+  const shelf = deals.filter((c) => !['won', 'lost', 'cancelled'].includes(c.status) || c.open > 0), sEx = shelf.filter(isExec), sNot = shelf.filter((c) => !isExec(c));
+  const appr = shelf.filter((c) => LDR_APPR.includes(c.stage) && c.status !== 'won');
+  return { plat: Object.values(plat).sort((a, b) => b.in - a.in), conv, signedP: grp(signedP), signedM: grp(signedM), bySup,
+    shelf: { ...grp(shelf), exec: grp(sEx), notExec: grp(sNot), execPct: ldrPct(sEx.length, shelf.length) }, approved: grp(appr) };
+}
+/* ══ סוף דוח לידים ועסקאות — פונקציות טהורות ══ */
+/* הקלט מהנתונים: לידים (פלטפורמה, פסול, רמת התקדמות), לקוחות (חתימה, שכ״ט, נגבה, המשווק של הליד שלו). הכסף ללידים — מחשבון הלידים של החודש */
+function ldrData(kind, anchor) {
+  const t0 = today(), R = ldrRange(kind, anchor), mFrom = R.to.slice(0, 8) + '01', upto = R.to < t0 ? R.to : t0;
+  const div = S.division, inD = (d) => canSeeDiv(d) && (div === 'all' || d === div);
+  const LS = live(S.leads).filter((l) => inD(leadDiv(l)) && !l.dupOf), byClient = new Map(); LS.forEach((l) => { if (l.clientId) byClient.set(l.clientId, l); });
+  const leads = LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), platform: String(l.platform || leadChannel(l) || '').trim() || 'לא ידוע', credit: isCredit(l), lv: convLevel(l) }));
+  const clients = live(S.clients).filter((c) => inD(c.division || 'finance')).map((c) => { const m = clientMoney(c), l = (c.leadId && S.leads.get(c.leadId)) || byClient.get(c.id);
+    return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: m.open, stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '' }; });
+  const X = ldrBuild({ from: R.from, to: R.to, mFrom, upto, leads, clients });
+  /* עלות הלידים מתחילת החודש — לכל ספק: חיוב החודש (לפי ליד + חבילה חודשית כולל מע״מ) + חבילות; שולם; יתרה */
+  const m = mFrom.slice(0, 7), costs = [];
+  for (const d of (div === 'all' ? DIVS : [div]).filter(canSeeDiv)) { const B = leadBill(m, d);
+    for (const S1 of B.sup) { const pk = S1.pkgs || [], pkPaid = r2(pk.reduce((a, x) => a + n(x.paid), 0)), pkLeft = r2(pk.reduce((a, x) => a + n(x.M.advLeft) + n(x.M.finLeft), 0));
+      costs.push({ k: S1.name + (div === 'all' ? ' · ' + L.division[d] : ''), cost: r2(S1.charge + n(S1.pkgCost)), paid: r2(S1.paid + pkPaid), due: r2(Math.max(0, S1.due) + pkLeft), leads: S1.in, ids: Object.values(S1.cats).flatMap((r) => r.ids.in) }); }
+    for (const a of B.ads) costs.push({ k: 'פרסום · ' + a.cat + (div === 'all' ? ' · ' + L.division[d] : ''), cost: a.amount, paid: null, due: null, leads: null, ids: [], ads: true }); }
+  const ct = { cost: r2(costs.reduce((a, x) => a + n(x.cost), 0)), paid: r2(costs.reduce((a, x) => a + n(x.paid), 0)), due: r2(costs.reduce((a, x) => a + n(x.due), 0)) };
+  return { kind, anchor, R, m, mFrom, upto, X, costs, ct };
+}
+const LDR_KIND = { day: 'יומי', week: 'שבועי', month: 'חודשי' };
+const ldrLabel = (D) => D.kind === 'day' ? dLabel(D.R.from) : D.kind === 'week' ? dLabel(D.R.from) + ' – ' + dLabel(D.R.to) : mLabel(D.m);
+function vLeadReport() {
+  const kind = S.f.ldrKind || 'week', anchor = S.f.ldrAnchor || today(), D = ldrData(kind, anchor), X = D.X, own = S.isOwner && S.can('money');
+  const ids = (S._ldrIds = {}), dr = (key, title, list, kindOf = 'lead', label) => { ids[key] = { title, list, kind: kindOf }; return list.length ? '<button class="xlink num" data-ldrdrill="' + esc(key) + '">' + (label != null ? label : list.length) + '</button>' : '<span class="num">' + (label != null ? label : 0) + '</span>'; };
+  const pc = (v) => v == null ? '—' : v + '%', mtdL = 'מ-1 ב' + mLabel(D.m) + ' עד ' + dLabel(D.upto);
+  const seg = '<div class="seg" role="group" aria-label="תקופה">' + Object.entries(LDR_KIND).map(([k, v]) => '<button data-ldrkind="' + k + '" aria-pressed="' + (kind === k) + '">' + v + '</button>').join('') + '</div>';
+  const nav = '<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px">' + seg + '<button class="btn small ghost" data-ldrshift="-1" aria-label="תקופה קודמת">→</button><b class="num">' + esc(ldrLabel(D)) + '</b>' +
+    (D.R.to < today() ? '<button class="btn small ghost" data-ldrshift="1" aria-label="תקופה הבאה">←</button><button class="btn small ghost" data-ldrnow>היום</button>' : '') + '<span class="grow"></span>' +
+    (own && window.__harelServer ? '<button class="btn small" data-act="ldrWa">💬 שלח לי בוואטסאפ</button>' : '') + '</div>' +
+    (S.isDan && window.__harelServer ? '<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin:-4px 0 10px" id="ldrAuto"><span class="hint">שלח לי לוואטסאפ אוטומטית:</span>' + Object.entries(LDR_KIND).map(([k, v]) => '<label class="check" style="display:inline-flex;gap:4px"><input type="checkbox" data-ldrauto="' + k + '"' + ((S.settings.ldrAuto || {})[k] ? ' checked' : '') + '><span>' + v + '</span></label>').join('') +
+      '<span class="hint">— הדוח של התקופה שנגמרה (אתמול / השבוע שעבר / החודש שעבר), פעם אחת, כשהמערכת נפתחת אחרי שהתקופה נגמרה</span></div>' : '');
+  const C = X.conv, K = '<div class="grid4">' +
+    kpi('לידים נכנסו', dr('in', 'לידים שנכנסו · ' + ldrLabel(D), C.ids.in), C.credit ? C.credit + ' פסולים / לזיכוי' : 'בתקופה', null) +
+    kpi('עסקאות נחתמו', dr('sp', 'נחתמו · ' + ldrLabel(D), X.signedP.ids, 'client'), 'שווי ' + plain(X.signedP.fee) + ' · בתקופה', null) +
+    kpi('יחס המרה ליד ← חתימה', '<span class="num">' + pc(C.rateValid) + '</span>', dr('cl', 'לידים שחתמו · ' + ldrLabel(D), C.ids.closed) + ' חתמו מתוך ' + C.valid + ' תקינים · ' + pc(C.rateHandled) + ' מהמטופלים', null) +
+    (own ? kpi('עלות לידים מתחילת החודש', money(D.ct.cost), 'שולם ' + plain(D.ct.paid) + ' · יתרה ' + plain(D.ct.due), null, D.ct.due > 0 ? 'open' : null) : kpi('עסקאות מאושרות', dr('ap', 'מאושרות', X.approved.ids, 'client'), 'שווי ' + plain(X.approved.fee), null)) + '</div>';
+  const plat = '<section class="card" id="ldrPlat"><header><h2>לידים לפי פלטפורמה</h2><span class="hint">' + esc(ldrLabel(D)) + '</span></header>' + (X.plat.length ? '<div class="scroll"><table><thead><tr><th>פלטפורמה</th><th>נכנסו</th><th>פסולים</th><th>חתמו</th><th>יחס</th></tr></thead><tbody>' +
+    X.plat.map((r) => '<tr><td class="wide">' + esc(r.k) + '</td><td>' + dr('p|' + r.k, r.k + ' · נכנסו', r.ids) + '</td><td>' + dr('pc|' + r.k, r.k + ' · פסולים', r.creditIds) + '</td><td>' + dr('pd|' + r.k, r.k + ' · חתמו', r.closedIds) + '</td><td class="num">' + pc(ldrPct(r.closedIds.length, r.in - r.credit)) + '</td></tr>').join('') +
+    '<tr class="tot"><td>סה״כ</td><td class="num">' + C.in + '</td><td class="num">' + C.credit + '</td><td class="num">' + C.closed + '</td><td class="num">' + pc(C.rateValid) + '</td></tr></tbody></table></div>' : '<p class="empty">לא נכנסו לידים בתקופה.</p>') + '</section>';
+  const cost = own ? '<section class="card" id="ldrCost"><header><h2>עלות הלידים מתחילת החודש</h2><span class="hint">' + esc(mtdL) + '</span><span class="grow"></span><button class="btn small ghost" data-go="marketing" title="שיווק ← חשבון לידים">לחשבון הלידים</button></header>' +
+    (D.costs.length ? '<div class="scroll"><table><thead><tr><th>ספק / משווק</th><th>לידים</th><th>עלות</th><th>שולם</th><th>יתרה לתשלום</th></tr></thead><tbody>' +
+      D.costs.map((x, i) => '<tr><td class="wide">' + esc(x.k) + '</td><td>' + (x.leads == null ? '—' : dr('c' + i, x.k + ' · לידים', x.ids)) + '</td><td>' + money(x.cost) + '</td><td>' + (x.paid == null ? '<span class="hint">—</span>' : money(x.paid, { tone: 'actual' })) + '</td><td>' + (x.due == null ? '<span class="hint">—</span>' : money(x.due, { tone: x.due > 0 ? 'open' : 'actual' })) + '</td></tr>').join('') +
+      '<tr class="tot"><td>סה״כ</td><td></td><td>' + money(D.ct.cost) + '</td><td>' + money(D.ct.paid, { tone: 'actual' }) + '</td><td>' + money(D.ct.due, { tone: D.ct.due > 0 ? 'open' : 'actual' }) + '</td></tr></tbody></table></div>' +
+      '<p class="hint" style="margin:6px 0 0">עלות = החיוב של החודש בחשבון הלידים (לפי ליד, וחבילה חודשית כולל מע״מ) + חבילות לידים. בחבילה — "שולם" ו"יתרה" על כל החבילה. פרסום — מה שהוזן לחודש בקמפיינים (בלי מעקב תשלום).</p>' : '<p class="empty">אין עלויות לידים בחודש הזה.</p>') + '</section>' : '';
+  const deals = '<section class="card" id="ldrDeals"><header><h2>עסקאות מתחילת החודש</h2><span class="hint">' + esc(mtdL) + '</span></header>' +
+    '<div class="grid3">' + kpi('נחתמו', dr('sm', 'נחתמו מתחילת החודש', X.signedM.ids, 'client'), 'שווי לחברה ' + plain(X.signedM.fee), null) + kpi('נגבה מהן', money(X.signedM.collected, { tone: 'actual' }), pc(ldrPct(X.signedM.collected, X.signedM.fee)) + ' מהשווי', null) + kpi('נשאר לגבות מהן', money(X.signedM.open, { tone: X.signedM.open > 0 ? 'expected' : null }), '', null) + '</div>' +
+    (X.bySup.length ? '<h3 class="sec">לפי משווק — מה נחתם, מה בוצע ושולם, ביחס לכסף</h3><div class="scroll"><table><thead><tr><th>משווק</th><th>נחתמו</th><th>שווי</th><th>בוצעו</th><th>שולמו במלואן</th><th>נגבה</th><th>נגבה מהשווי</th></tr></thead><tbody>' +
+      X.bySup.map((r) => '<tr><td class="wide">' + esc(r.k) + '</td><td>' + dr('s|' + r.k, r.k + ' · נחתמו', r.ids, 'client') + '</td><td>' + money(r.fee) + '</td><td>' + dr('se|' + r.k, r.k + ' · בוצעו', r.exec.ids, 'client') + ' <small class="hint">' + plain(r.exec.fee) + '</small></td><td>' + dr('sq|' + r.k, r.k + ' · שולמו במלואן', r.paid.ids, 'client') + '</td><td>' + money(r.collected, { tone: 'actual' }) + '</td><td class="num"><b>' + pc(r.cashRate) + '</b></td></tr>').join('') +
+      '</tbody></table></div>' : '<p class="empty">לא נחתמו עסקאות מתחילת החודש.</p>') + '</section>';
+  const shelf = '<section class="card" id="ldrShelf"><header><h2>המדף — כל העסקאות הפעילות</h2><span class="pill committed">' + X.shelf.n + '</span></header>' +
+    '<div class="grid4">' + kpi('בוצעו בפועל', dr('xe', 'המדף · בוצעו', X.shelf.exec.ids, 'client'), pc(X.shelf.execPct) + ' מהמדף · שווי ' + plain(X.shelf.exec.fee), null) +
+      kpi('עוד לא בוצעו', dr('xn', 'המדף · עוד לא בוצעו', X.shelf.notExec.ids, 'client'), 'שווי ' + plain(X.shelf.notExec.fee), null) +
+      kpi('כסף שנשאר בפוטנציאל', money(X.shelf.notExec.open, { tone: 'expected' }), 'שכ״ט שעוד לא נגבה, בעסקאות שלא בוצעו', null) +
+      kpi('בוצעו ועוד לא נגבה', money(X.shelf.exec.open, { tone: X.shelf.exec.open > 0 ? 'open' : null }), 'לגבייה עכשיו', null) + '</div>' +
+    '<h3 class="sec">עסקאות מאושרות (אישור עקרוני / שמאות / חתימה אצל עו״ד)</h3><div class="grid3">' + kpi('מאושרות', dr('ap2', 'מאושרות', X.approved.ids, 'client'), '', null) + kpi('שווי לחברה', money(X.approved.fee, { tone: 'committed' }), '', null) + kpi('מזה עוד לא נגבה', money(X.approved.open, { tone: 'expected' }), '', null) + '</div>' +
+    '<p class="hint" style="margin:6px 0 0">המדף = עסקאות שנחתמו ולא בוטלו: פתוחות, או שנסגרו ועוד יש בהן כסף לגבות. בוצעו = שלב ביצוע ואילך. שווי = שכר הטרחה בתיק.</p></section>';
+  return nav + K + (own ? cost : '') + plat + deals + shelf;
+}
+/* שליחה אוטומטית (דן): לכל תקופה שסומנה — הדוח של התקופה שנגמרה, פעם אחת (סימון ב-settings.ldrSent + מפתח ייחודי בתיבת היוצא) */
+let _ldrAutoAt = 0;
+async function ldrAutoTick() {
+  if (!S.isDan || !window.__harelServer || !S.ready || Date.now() - _ldrAutoAt < 60e3) return; _ldrAutoAt = Date.now();
+  const A = S.settings.ldrAuto || {}, sent = { ...(S.settings.ldrSent || {}) }; let ch = false;
+  for (const kind of Object.keys(LDR_KIND).filter((k) => A[k])) {
+    const prevAnchor = ldrShift(kind, today(), -1), R = ldrRange(kind, prevAnchor); if (sent[kind] && sent[kind] >= R.from) continue;
+    sent[kind] = R.from; ch = true; await write('settings/main', { ldrSent: sent }, 'update').catch(() => {});
+    const D = ldrData(kind, prevAnchor);
+    await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'owner', text: ldrText(D), dedup: 'ldr-auto:' + kind + ':' + R.from }) }).catch(() => {});
+  }
+  return ch;
+}
+document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.dataset || t.dataset.ldrauto == null) return;
+  const A = { ...(S.settings.ldrAuto || {}), [t.dataset.ldrauto]: t.checked }, sent = { ...(S.settings.ldrSent || {}) };
+  /* סימון חדש — מתחיל מהתקופה הבאה (לא שולח עכשיו דוח של תקופה ישנה) */
+  if (t.checked) sent[t.dataset.ldrauto] = ldrRange(t.dataset.ldrauto, ldrShift(t.dataset.ldrauto, today(), -1)).from;
+  write('settings/main', { ldrAuto: A, ldrSent: sent }, 'update').then(() => toast(t.checked ? 'הדוח ה' + LDR_KIND[t.dataset.ldrauto] + ' יישלח אליך לוואטסאפ' : 'בוטל')); });
+/* הנוסח לוואטסאפ — אותם מספרים בדיוק (אותה פונקציה) */
+function ldrText(D) {
+  const X = D.X, C = X.conv, pc = (v) => v == null ? '—' : v + '%', lines = ['📊 דוח ' + LDR_KIND[D.kind] + ' — לידים ועסקאות · ' + ldrLabel(D), ''];
+  lines.push('*לידים:* ' + C.in + (C.credit ? ' (' + C.credit + ' פסולים)' : '')); X.plat.slice(0, 8).forEach((r) => lines.push('• ' + r.k + ': ' + r.in));
+  lines.push('*יחס המרה ליד ← חתימה:* ' + pc(C.rateValid) + ' (' + C.closed + ' מתוך ' + C.valid + ')');
+  lines.push('', '*עלות לידים מתחילת החודש:* ' + plain(D.ct.cost) + ' · שולם ' + plain(D.ct.paid) + ' · יתרה ' + plain(D.ct.due));
+  lines.push('', '*עסקאות נחתמו מתחילת החודש:* ' + X.signedM.n + ' · שווי ' + plain(X.signedM.fee) + ' · נגבה ' + plain(X.signedM.collected));
+  X.bySup.slice(0, 6).forEach((r) => lines.push('• ' + r.k + ': ' + r.n + ' נחתמו (' + plain(r.fee) + ') · ' + r.exec.n + ' בוצעו · ' + r.paid.n + ' שולמו · נגבה ' + pc(r.cashRate)));
+  lines.push('', '*המדף:* ' + X.shelf.n + ' עסקאות · ' + X.shelf.exec.n + ' בוצעו · בפוטנציאל ' + plain(X.shelf.notExec.open) + (X.shelf.exec.open ? ' · בוצעו ועוד לא נגבה ' + plain(X.shelf.exec.open) : ''));
+  lines.push('*מאושרות:* ' + X.approved.n + ' · שווי ' + plain(X.approved.fee));
+  return lines.join('\n');
 }
 function periodReport(from, to) {
   const inR = (d) => d && d >= from && d <= to;
@@ -15728,6 +15857,7 @@ function render() {
     if (Math.abs(window.scrollY - y0) > 1) window.scrollTo(0, y0);
   }
   setTimeout(attGateMaybe, 0);
+  if (S.isDan && S.settings.ldrAuto) setTimeout(() => { ldrAutoTick().catch(() => {}); }, 3000);
   if (window.__harelServer && S.canTask && S.waSt === undefined) setTimeout(waStatusLoad, 0); /* כפתורי הוואטסאפ שולחים מהמספר של העסק מהלחיצה הראשונה; אצל דן — גם מחבר את ה-webhook */
   if (view0 === view1) for (const [id, v] of Object.entries(drafts0)) { const el = $(id); if (el && el.value === el.defaultValue && el.value !== v) el.value = v; }
   if (active && $(active) && $(active).matches('input[type=search]')) { $(active).focus(); try { $(active).setSelectionRange(pos, pos); } catch (e) {} }
@@ -15902,6 +16032,10 @@ document.addEventListener('click', async (e) => {
     if (d.leadprice) return leadPriceForm(d.leadprice);
     if (d.leadmonthly !== undefined) return leadMonthlyForm(d.leadmonthly);
     if (d.billpaydel) { if (!S.canWrite || !confirm('למחוק את רישום התשלום?')) return; await write('leadBills/' + d.billpaydel, { deletedAt: stamp(), deletedBy: S.me.id }, 'update'); return toast('נמחק — מסומן, לא נמחק פיזית'); }
+    if (d.ldrkind) { S.f.ldrKind = d.ldrkind; return render(); }
+    if (d.ldrshift) { S.f.ldrAnchor = ldrShift(S.f.ldrKind || 'week', S.f.ldrAnchor || today(), +d.ldrshift); return render(); }
+    if (d.ldrnow !== undefined) { S.f.ldrAnchor = null; return render(); }
+    if (d.ldrdrill) { const x = (S._ldrIds || {})[d.ldrdrill]; if (!x) return; const get = x.kind === 'client' ? S.clients : S.leads; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => get.get(id)).filter(Boolean).map((v) => dashRowHtml(x.kind, v)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
     if (d.billdrill) { const x = (S._billIds || {})[d.billdrill]; if (!x) return; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => S.leads.get(id)).filter(Boolean).map((l) => dashRowHtml('lead', l)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
     if (d.dash !== undefined) { S.f.dash = d.dash || null; S.f.dashEdit = false; const x = dashCur(); if (x) S.f.dashRange = x.range || 'month'; return render(); }
     if (d.dashrange) { S.f.dashRange = d.dashrange; return render(); }
@@ -16274,6 +16408,9 @@ document.addEventListener('click', async (e) => {
           S._drNow = false; render();
           return toast(j.skipped ? 'לא נסקר: ' + j.skipped : 'נקראו ' + j.read + ' מסמכים חדשים' + (j.errors ? ' · ' + j.errors + ' לא נקראו' : '') + (j.analyzed ? ' · הניתוח והמסמך המסכם עודכנו' : '') + (j.budget ? ' · תקרת Claude היומית — ימשיך מחר' : '') + (j.credit ? ' · נמצא דוח אשראי' : ''), 8000); }
         case 'wtSend': el.disabled = true; return waTestsSend();
+        case 'ldrWa': { const D = ldrData(S.f.ldrKind || 'week', S.f.ldrAnchor || today()); el.disabled = true;
+          const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'owner', text: ldrText(D), dedup: 'ldr:' + D.kind + ':' + D.R.from + ':' + Date.now() }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור לשרת' }));
+          el.disabled = false; return toast(r.ok || r.status === 'queued' ? 'הדוח נשלח לוואטסאפ שלך' : (r.error || 'לא נשלח'), 6000); }
         case 'wtPhoneSave': { const ph = normPhone(($('wtPhone') || {}).value || ''); if (!/^05\d{8}$/.test(ph)) return toast('מספר נייד לא תקין — 05X ועוד 7 ספרות');
           await write('settings/main', { ownerPhone: ph }, 'update'); toast('נשמר — הבדיקות וההתראות יישלחו ל-' + ph); return waTestsLoad(); }
         case 'wtAll': { const T = waTestsAll(), allOn = T.every((t) => !(S.f.waTestOff || {})[t.key]); S.f.waTestOff = allOn ? Object.fromEntries(T.map((t) => [t.key, true])) : {}; return render(); }
