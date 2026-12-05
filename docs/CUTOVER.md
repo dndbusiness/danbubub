@@ -40,7 +40,7 @@
    - `APP_PASSWORD`, `SECRETS_KEY`, `JOBS_SECRET`, `APP_BASE_URL` (כתובת האתר).
    - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
    - לא חובה: `ANTHROPIC_API_KEY` (תקרה 15 ₪ ליום), `CHROMIUM_PACK_URL` (PDF), `LEADS_API_KEY`.
-   - `PROPERTY_VALUE_PAID=1` רק אם רוצים חיפוש שווי נכס בתשלום כשהתור לא חי. ברירת המחדל: לא להגדיר.
+   - `PROPERTY_VALUE_PAID=0` רק אם רוצים לכבות את חיפוש שווי הנכס דרך המפתח כשהתור לא חי. ברירת המחדל (דן 5/12): פעיל.
    - אחרי כל שינוי: Redeploy. פירוט מלא: `docs/DEPLOY.md` §2.
 4. פותחים `/crm` → סיסמה → **"הקמת מסד הנתונים"**.
 5. **ערב המעבר:** מוציאים מהדף ב-Claude קובץ גיבוי עדכני. יש שתי דרכים:

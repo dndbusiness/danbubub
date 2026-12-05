@@ -12,7 +12,7 @@ export const maxDuration = 240
  * הערכת שווי נכס — חיפוש נתוני שוק (docs/HAREL_VALUATION_SPEC.md §13).
  * GET → אילו דרכים פתוחות. POST {address, type, rooms, area, floor, kind, gush, helka}:
  *   · התור על המנוי חי → {job} (הדף מושך את הסטטוס ב-GET /api/crm/sample?job=). חינם, תוך דקות. ברירת המחדל (דן, 16/10).
- *   · התור לא חי, ו-PROPERTY_VALUE_PAID=1 + מפתח → API עם חיפוש, בתוך התקרה היומית המשותפת → {result}.
+ *   · התור לא חי + מפתח → API עם חיפוש (ברירת מחדל מ-5/12, PROPERTY_VALUE_PAID=0 מכבה), בתוך התקרה היומית המשותפת → {result}.
  *   · אחרת 503 — הדף מציע הזנה או הדבקה ידנית.
  * אף פעם לא דרך sample הכללי: שם אין חיפוש באינטרנט, ו-Claude היה ממציא עסקאות.
  */
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     const job = await enqueue(session, { turns: [{ role: 'user', content: valSearchPrompt(s) }], modelTier: 'default', json: true, images: [], label: 'שווי נכס — ' + s.address })
     return NextResponse.json({ ok: true, job: job.id })
   }
-  if (!paidEnabled() || !llmAvailable()) return NextResponse.json({ ok: false, code: 'not_granted', message: 'החיפוש עובד דרך התור של Claude על המנוי, והוא לא פעיל עכשיו. אפשר להזין או להדביק עסקאות ידנית.' }, { status: 503 })
+  if (!paidEnabled() || !llmAvailable()) return NextResponse.json({ ok: false, code: 'not_granted', message: llmAvailable() ? 'החיפוש כבוי בשרת (PROPERTY_VALUE_PAID=0). אפשר להזין או להדביק עסקאות ידנית.' : 'אין מפתח Claude בשרת (ANTHROPIC_API_KEY) והתור על המנוי לא פעיל. אפשר להזין או להדביק עסקאות ידנית.' }, { status: 503 })
   const rv = await reserve('property_value')
   if (!rv.ok) return NextResponse.json({ ok: false, code: 'resource_exhausted', message: rv.message }, { status: 429 })
   let text = '', cost = 0, err: string | null = null

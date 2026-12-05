@@ -1,7 +1,7 @@
 /**
  * הערכת שווי נכס — חיפוש עסקאות, מודעות, מחירי יזמים וגורמים משפיעים (docs/HAREL_VALUATION_SPEC.md §13).
  * ברירת המחדל: התור על המנוי (Claude Code עם חיפוש באינטרנט, תשובה תוך דקות) — החלטת דן 16/10.
- * חלופה בתשלום (API עם web_search) רק כש-PROPERTY_VALUE_PAID=1 והתור לא חי, בתוך התקרה המשותפת (lib/ai/budget.ts).
+ * כשהתור לא חי — API עם web_search דרך המפתח (ברירת מחדל מ-5/12; PROPERTY_VALUE_PAID=0 מכבה), בתוך התקרה המשותפת (lib/ai/budget.ts).
  * מה שחוזר הוא הצעה בלבד (הנחיה 17): הדף מציג, אדם מאשר כל שורה לפני שהיא נכנסת לחישוב.
  * valSearchPrompt ו-cleanPropertySearch זהים לאלה שבדף (crm/harel-crm.html) — נבדק ב-tests/crm-valuation.test.ts.
  */
@@ -74,8 +74,10 @@ export function parsePropertySearch(text: string): PropertySearch | null {
   try { return cleanPropertySearch(JSON.parse(raw)) } catch { return null }
 }
 
-/** החלופה בתשלום: Claude עם חיפוש באינטרנט. רק כש-PROPERTY_VALUE_PAID=1 */
-export const paidEnabled = (env: Record<string, string | undefined> = process.env) => env.PROPERTY_VALUE_PAID === '1'
+/** Claude עם חיפוש באינטרנט (רשות המסים / nadlan.gov.il, יד2, מדלן) דרך המפתח — כשהתור על המנוי לא חי.
+ *  דן 5/12: "שמאות בתוך המערכת שהוא מבצע הערכות שווי דרך רשות המיסים ויד שתיים" — החיפוש לא רץ כי ברירת המחדל הייתה כבוי.
+ *  מעכשיו פעיל כברירת מחדל (בתוך התקרה היומית, עד 2.5 ₪ לחיפוש); PROPERTY_VALUE_PAID=0 מכבה. */
+export const paidEnabled = (env: Record<string, string | undefined> = process.env) => env.PROPERTY_VALUE_PAID !== '0'
 
 export async function runPropertySearch(s: PropSubject, client: Pick<Anthropic, 'messages'> = new Anthropic()): Promise<{ text: string; usages: UsageLike[] }> {
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: valSearchPrompt(s) }]

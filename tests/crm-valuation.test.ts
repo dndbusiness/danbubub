@@ -137,3 +137,10 @@ describe('property search — same in the page and the server', () => {
     expect(parsePropertySearch(r.text)!.deals).toHaveLength(1)
   })
 })
+
+describe('דן 5/12: הערכת השווי רצה דרך המפתח כשהתור לא חי', () => {
+  it('פעיל כברירת מחדל; PROPERTY_VALUE_PAID=0 מכבה', async () => {
+    const { paidEnabled } = await import('@/lib/crm/property-value')
+    expect(paidEnabled({})).toBe(true); expect(paidEnabled({ PROPERTY_VALUE_PAID: '1' })).toBe(true); expect(paidEnabled({ PROPERTY_VALUE_PAID: '0' })).toBe(false)
+  })
+})

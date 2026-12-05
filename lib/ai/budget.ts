@@ -32,7 +32,7 @@ export const FEATURES = {
   wa_doc: { label: 'זיהוי סוג מסמך שהגיע בוואטסאפ (הצעה בלבד)', maxIls: 0.2 },
   mail_summary: { label: 'סיכום מייל של לקוח לכרטיס (haiku — הצעה בלבד)', maxIls: 0.1 },
   doc_review: { label: 'סקירת מסמך אוטומטית בתיק (Claude קורא כל מסמך חדש בתיקייה — הצעה בלבד)', maxIls: 0.8 },
-  property_value: { label: 'שווי נכס — חיפוש עסקאות ומודעות (רק כשהתור לא חי ו-PROPERTY_VALUE_PAID=1)', maxIls: 2.5 },
+  property_value: { label: 'שווי נכס — חיפוש עסקאות (רשות המסים) ומודעות (יד2) כשהתור לא חי', maxIls: 2.5 },
 } as const
 export type Feature = keyof typeof FEATURES
 
