@@ -2,7 +2,7 @@
  * וואטסאפ קבוע בתוך ה-CRM (דן 5/12: "שהוואטסאפ יהיה ווב קבוע בתוך ה-CRM, שהכל יעבור דרכו, יסרוק את המסמכים שהוא מקבל וישייך אותם")
  * + סעיף אחריות הלקוח למסמכים בכל הסכם. Green-API מדומה על 127.0.0.1:4597; השרת כמו ב-e2e-wa-green.
  * בועה למעלה עם מספר שלא נקראו (בכל מסך) → לשונית "וואטסאפ" בתפריט → מסמך מלקוח נשמר לבד → מסמך מגוף בלי שם לקוח = "לשיוך" →
- * "שמור בכרטיס" → בכרטיס + "נשמר" → נעלם מ"לשיוך" · 390px בלי גלילה לרוחב · אישור נוסח: הסעיף מוצג. נתונים סינתטיים; הכל חוזר בסוף.
+ * "שמור בכרטיס" → בכרטיס + "נשמר" → נעלם מ"לשיוך" · 🧪 בדיקות: 3 נבחרות → לנייד של דן בלבד, עם כותרת בדיקה, בנוסח האמיתי · 390px בלי גלילה לרוחב · אישור נוסח: הסעיף מוצג. נתונים סינתטיים; הכל חוזר בסוף.
  */
 import { chromium } from 'playwright'
 import { readFileSync, existsSync } from 'node:fs'
@@ -30,7 +30,8 @@ const msg = (id, wa, name, messageData) => ({ typeWebhook: 'incomingMessageRecei
 const img = (file, caption = '') => ({ typeMessage: 'imageMessage', fileMessageData: { downloadUrl: 'http://127.0.0.1:4597/media/' + file, caption, fileName: file, mimeType: 'image/jpeg' } })
 const txt = (t) => ({ typeMessage: 'textMessage', textMessageData: { textMessage: t } })
 const tail = String(Date.now()).slice(-5), PC = '05097' + tail, PF = '05098' + tail, W = (p) => '972' + p.slice(1)
-const CC = 'e2eweb-c-' + RUN, CT = 'e2eweb-ct-' + RUN
+const CC = 'e2eweb-c-' + RUN, CT = 'e2eweb-ct-' + RUN, PD = '05099' + tail
+let savedOwner
 
 const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {})
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'Asia/Jerusalem' })
@@ -90,17 +91,36 @@ try {
   assert(/האחריות למסירתם, לאמינותם ולתקינותם חלה עליו בלבד/.test(await page.textContent('#clientDocsClause')), 'בחלון האישור: "נוסף אוטומטית לכל הסכם…"')
   await page.keyboard.press('Escape'); await page.evaluate(() => { const l = $('layer'); if (l) l.innerHTML = '' })
 
+  step('🧪 בדיקות: שלח לי לוואטסאפ')
+  savedOwner = await page.evaluate(async (PD) => { const o = S.settings.ownerPhone || null; await write('settings/main', { ownerPhone: PD }, 'update'); return o }, PD)
+  await page.click('[data-watab="tests"]'); await page.waitForSelector('#waTestsCard')
+  await page.waitForFunction(() => S.wt && S.wt.ok && S.wt.tests.length > 5, null, { timeout: 15000 })
+  const keys = ['journey-conds', 'office-eod', 'warm-1']
+  await page.evaluate((keep) => { S.f.waTestOff = Object.fromEntries(waTestsAll().filter((t) => !keep.includes(t.key)).map((t) => [t.key, true])); render() }, keys)
+  assert(/שלח לי 3 הודעות בדיקה/.test(await page.textContent('[data-act="wtSend"]')), 'סומנו 3: מסע לקוח (אישור עקרוני), סיכום יום, חימום 1')
+  const before = got.length
+  await page.click('[data-act="wtSend"]'); await page.waitForFunction(() => S.wtLast && /נשלחו/.test(S.wtLast.msg), null, { timeout: 30000 })
+  const tests = got.slice(before).filter((g) => /sendMessage/.test(g.u)), toDan = tests.filter((g) => g.body.chatId === W(PD) + '@c.us').map((g) => g.body.message)
+  assert(tests.length === 3 && toDan.length === 3, 'נשלחו 3 — כולן לנייד של דן (' + tests.length + ')')
+  assert(/^🧪 בדיקה 1\/3 · מסע לקוח — אישור עקרוני/.test(toDan[0]) && /אישור עקרוני! 🎉/.test(toDan[0]) && toDan[0].includes('שלום ישראל'), 'מסע לקוח: כותרת בדיקה + הנוסח עם השם לדוגמה')
+  assert(/מנהל המשרד — סיכום יום/.test(toDan[1]) && /סיכום יום 📋/.test(toDan[1]), 'מנהל המשרד: סיכום יום בנוסח של השרת')
+  assert(/להסרה השב\/י "הסר"$/.test(toDan[2]), 'חימום: עם שורת ההסרה')
+  assert(/נשלחו 3/.test(await page.textContent('#waTestsCard')), 'במסך: "נשלחו 3 → ' + await page.evaluate(() => S.wtLast.msg) + '"')
+
   step('נייד 390px')
   await page.setViewportSize({ width: 390, height: 860 }); await page.evaluate(() => go('wa')); await page.waitForTimeout(400)
+  const to = await page.evaluate(() => { const e = document.querySelector('#waTestsCard bdi'); const r = document.createRange(); r.selectNodeContents(e); const rs = [...r.getClientRects()]; return { t: e.textContent, ltr: getComputedStyle(e).direction } })
+  assert(to.ltr === 'ltr' && /^05\d\*+\d{4}$/.test(to.t), 'הנייד המוסתר משמאל לימין: ' + to.t)
   assert(await page.isVisible('#topWa'), 'הבועה גם בנייד')
   const ov = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert(ov <= 1, 'ב-390px אין גלילה לרוחב (' + ov + ')')
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: false })
   assert(!errs.length, 'אין שגיאות בדף' + (errs.length ? ': ' + errs.join(' | ') : ''))
   console.log('\nוואטסאפ קבוע — הכל עבר ✓')
 } finally {
-  await page.evaluate(async ([ids, phones]) => {
+  await page.evaluate(async ([ids, phones, so]) => {
     for (const p of ids) await write(p, { deletedAt: stamp() }, 'update').catch(() => {})
     for (const ph of phones) for (const c of live(S.waChats).filter((c) => normPhone(c.phone) === normPhone(ph))) await write('waChats/' + c.id, { deletedAt: stamp() }, 'update').catch(() => {})
-  }, [['clients/' + CC, 'contacts/' + CT], [PC, PF]]).catch((e) => console.error('ניקוי:', e.message))
+    await write('settings/main', { ownerPhone: so }, 'update').catch(() => {})
+  }, [['clients/' + CC, 'contacts/' + CT], [PC, PF, PD], savedOwner ?? null]).catch((e) => console.error('ניקוי:', e.message))
   await b.close(); mock.close()
 }
