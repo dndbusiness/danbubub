@@ -170,6 +170,8 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
   const r = await outgoing(P.message, now); return { ok: true, dir: 'out', id: r.id, dup: r.dup }
 }
 
+/** מי ששולח לבד (לא איש צוות): הבוט, אישור קבלה, מנהל המשרד, חימום לידים */
+export const isAutoSender = (by: string) => /^(whatsapp|wa-|warm)/.test(String(by ?? ''))
 export interface WaSend { phone: string; leadId?: string | null; clientId?: string | null; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } | null; by: string; /** אותו מפתח = נשלח פעם אחת */ dedup?: string }
 export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string; dup?: boolean }> {
   /* Meta (ה-API הרשמי) כשמוגדר; אחרת Green-API — שם אין חלון 24 שעות ואין תבניות */
@@ -193,6 +195,8 @@ export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: 
   const [r] = await sql<{ status: string; last_error: string | null; payload: { messageId?: string } | null }[]>`select status, last_error, payload from outbox where id = ${ins.id}`
   const sent = r?.status === 'sent', st = sent ? 'sent' : r?.status === 'failed' ? 'failed' : 'queued'
   await writeDoc('waMsgs/' + local, 'update', { status: st, ...(sent ? { wamid: r?.payload?.messageId ?? null, sentAt: now.toISOString() } : {}), ...(r?.last_error ? { error: r.last_error } : {}), outboxId: ins.id })
-  await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, leadId, clientId, lastAt: now.toISOString(), lastText: shown.slice(0, 160), lastDir: 'out', unread: 0, updatedAt: now.toISOString() })
+  /* דן 5/12 (וואטסאפ קבוע): תשובה אוטומטית (הבוט, "קיבלנו", מנהל המשרד, חימום) לא מסמנת "נקרא" — רק תשובה של איש צוות */
+  const auto = isAutoSender(o.by)
+  await writeDoc('waChats/' + phone, 'set', { ...(chat || {}), id: phone, phone, leadId, clientId, lastAt: now.toISOString(), lastText: shown.slice(0, 160), lastDir: 'out', unread: auto ? Number(chat?.unread || 0) : 0, updatedAt: now.toISOString() })
   return sent ? { ok: true, id: local, status: st } : { ok: false, id: local, status: st, error: r?.last_error || (st === 'queued' ? 'ממתין בתור — ננסה שוב אוטומטית' : 'לא נשלח') }
 }

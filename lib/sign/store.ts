@@ -21,7 +21,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { sql } from '@/lib/db'
 import { normalizeIsraeliId, idVerifyCheck, ID_MAX_TRIES,
   canResendOtp, cleanNotes, cleanPrefill, expiryFrom, groupByDocument, identityCheck, isSignDraft, maskEmail, maskPhone, MAX_SIGN_EVENTS, OTP_MAX_ATTEMPTS, OTP_TTL_MS, otpChannel, otpState,
-  pdfSignerHash, renderAgreement, signEvent, signState, waTarget, withNotes,
+  pdfSignerHash, renderAgreement, signEvent, signState, waTarget, withClientDocs, withNotes,
   SIGN_CATEGORIES, validateSigners, validateSubmission, type FieldValue, type Prefill, type SignCategory, type SignerInput, type SignEvent, type SignState, type Submission,
 } from '@/lib/rules/sign'
 import { writeDoc } from '@/lib/crm/store'
@@ -149,7 +149,7 @@ export async function createEnvelope(input: EnvelopeInput, now: Date, baseUrl?: 
         missing: [], hash: pdfSignerHash(sha256, fileHash, mine, notes) }
     })
   } else {
-    bodies = input.signers.map((s) => renderAgreement(withNotes(input.template, notes, category === 'agreement'), input.perSigner
+    bodies = input.signers.map((s) => renderAgreement(withNotes(category === 'agreement' ? withClientDocs(input.template) : input.template, notes, category === 'agreement'), input.perSigner
       ? { ...input.fields, ...(s.fields ?? {}), signer_name: s.name ?? '', signer_label: s.label }
       : input.fields))
   }
