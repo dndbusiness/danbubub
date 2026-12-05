@@ -18,6 +18,7 @@ import { crmMirrorJob } from '@/lib/jobs/crm-mirror'
 import { attendanceWatchJob } from '@/lib/jobs/attendance-watch'
 import { waWarmJob } from '@/lib/jobs/wa-warm'
 import { waOfficeJob } from '@/lib/jobs/wa-office'
+import { docReviewJob } from '@/lib/jobs/doc-review'
 import { waSyncJob } from '@/lib/jobs/wa-sync'
 
 export const dynamic = 'force-dynamic'
@@ -53,6 +54,7 @@ const JOBS = {
   wa_warm: (d: string) => waWarmJob(d),
   wa_sync: (d: string) => waSyncJob(d),
   wa_office: (d: string) => waOfficeJob(d),
+  doc_review: (d: string) => docReviewJob(d),
 } as const
 
 /**

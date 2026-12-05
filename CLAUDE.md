@@ -150,10 +150,11 @@ node scripts/e2e-cannon.mjs       # 🎯 תותח שיחות (Click2Call מדו�
 node scripts/e2e-wa-warm.mjs      # 🔥 חימום לידים בוואטסאפ (אותו שרת כמו e2e-wa-green; JOBS_SECRET ב-.env.local; crm_mode=live זמני): הגדרות הרצף → מועמדים → הכנס לחימום → wa_warm שולח הודעה 1 (שם + "הסר") פעם אחת → ענה = נעצר + משימה לאחראי · "הסר" = הסרה
 node scripts/e2e-wa-sync.mjs      # 🔄 סנכרון וואטסאפ (אותו שרת כמו e2e-wa-green; JOBS_SECRET; crm_mode=live זמני): הודעה שה-webhook פספס → wa_sync מהיומן של Green → ליד + בתיבה · מה שכבר נקלט לא נכפל · יוצאת מהטלפון בהיסטוריה · ריצה שנייה = 0 · ה-webhook מתוקן במופע
 node scripts/e2e-wa-office.mjs    # 📋 וואטסאפ כמנהל המשרד (דן 5/12; אותו שרת כמו e2e-wa-green): הגדרות ← מה יישאל → "שלח לו עכשיו" → איש צוות עונה "1 בוצע / 2 השמאות ביום חמישי" → משימה נסגרה / הועברה + "עדכון אחרון מ… בוואטסאפ" בכרטיס · "תודה" לא נרשם · גבייה: דן עונה תאריך → הצפי בכרטיס עודכן
+node scripts/e2e-doc-auto.mjs     # 🤖 סקירת מסמכים ודוח אשראי אוטומטיים (דן 5/12; הג'וב doc_review עצמו — tests/doc-review.test.ts): בכרטיס "נסקר אוטומטית" + ממתינים + המסמך המסכם · דוח אשראי שנמצא בתיקייה נמשך לבד לסריקה, פעם אחת · "סקור עכשיו"
 node scripts/e2e-kv-import.mjs    # ייבוא מכוורת (קבצים סינתטיים): שיווק ← מאגר כוורת ← 3 קבצים יחד → סיכום → לידים kv-<כרטיס> לפי טלפון, סטטוס, מנהל תיק לפי מייל, יומן לפי שם/טלפון → "מכוורת" בכרטיס → ריצה שנייה = 0
 WORKBOOK=<הקובץ.xlsx> node scripts/e2e-workbook.mjs   # ייבוא הקובץ מהדפדפן (בלי שורת פקודה) + §11.9
-node scripts/jobs.mjs alerts_eval   # ג'וב מחלק ג' דרך POST /api/jobs/<name> (JOBS_SECRET ב-.env.local); 23 ג'ובים: day_close, alerts_eval, daily_summary, anchor_reminder, gmail_scan, drive_intake_scan,
-#                                   calendar_sync, weekly_report, pnl_draft, pnl_final, accountant_pack, deal_decay, db_backup, greeninvoice_import, wise_import, payroll_reminder, accountant_payroll_send, reports_to_drive, cold_backup, attendance_watch, wa_warm, wa_sync, wa_office
+node scripts/jobs.mjs alerts_eval   # ג'וב מחלק ג' דרך POST /api/jobs/<name> (JOBS_SECRET ב-.env.local); 24 ג'ובים: day_close, alerts_eval, daily_summary, anchor_reminder, gmail_scan, drive_intake_scan,
+#                                   calendar_sync, weekly_report, pnl_draft, pnl_final, accountant_pack, deal_decay, db_backup, greeninvoice_import, wise_import, payroll_reminder, accountant_payroll_send, reports_to_drive, cold_backup, attendance_watch, wa_warm, wa_sync, wa_office, doc_review
 # גוגל (ב.1): GOOGLE_CLIENT_ID/SECRET + SECRETS_KEY ב-.env.local → /settings → "חבר את גוגל"
 ```
 
