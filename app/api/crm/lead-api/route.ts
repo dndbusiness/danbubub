@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { sql } from '@/lib/db'
 import { effectiveSession } from '@/lib/crm/auth'
-import { createConn, ingestLead, listConns, reclassifyApiLeads, revokeConn, type ConnRec } from '@/lib/crm/lead-api'
+import { createConn, ingestLead, listConns, reclassifyApiLeads, renameConn, revokeConn, type ConnRec } from '@/lib/crm/lead-api'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic'
  *   POST { action: 'create', name, division, campaign, resp, ctype }   → { key } — המפתח מוצג פעם אחת בלבד
  *   POST { action: 'revoke', id }         המפתח מפסיק לעבוד מיד
  *   POST { action: 'test', id, lead }     בדיקה יבשה: איך הליד יישמר דרך החיבור — בלי לשמור
+ *   POST { action: 'rename', id, name }   שם המקור — גם על הלידים שכבר נכנסו מהחיבור
  *   POST { action: 'reclassify' }          הלידים שכבר נכנסו מה-API → נכס + סיווגים (lib/crm/lead-api.ts)
  */
 async function owner(req: Request) { const s = await effectiveSession(req); return s && s.r === 'owner' ? s : null }
@@ -28,6 +29,7 @@ export async function POST(req: Request) {
     const r = await createConn({ name: String(b.name ?? ''), division: b.division as string, campaign: b.campaign as string, resp: b.resp as string, ctype: b.ctype as string }, s.k)
     return 'error' in r ? NextResponse.json({ ok: false, error: r.error }, { status: 400 }) : NextResponse.json({ ok: true, ...r })
   }
+  if (b.action === 'rename') { const r = await renameConn(String(b.id ?? ''), String(b.name ?? '')); return NextResponse.json(r, { status: r.ok ? 200 : 400 }) }
   if (b.action === 'revoke') return NextResponse.json({ ok: await revokeConn(String(b.id ?? '')) })
   if (b.action === 'test') {
     const [r] = await sql<{ data: ConnRec }[]>`select data from crm_docs where coll = 'leadApis' and doc_id = ${String(b.id ?? '')} and deleted_at is null`
