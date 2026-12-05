@@ -9,7 +9,7 @@ import { writeDoc } from '@/lib/crm/store'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
 import {
-  ackText, collDue, collText, collVerdict, dmy, eodText, logText, officeCfg, parseAnswers, taskVerdict,
+  ackText, collDue, collText, collVerdict, dmy, eodText, isApprTask, logText, officeCfg, parseAnswers, parseTime, taskVerdict,
   type CollAsk, type OfficeCfg, type OfficeItem,
 } from '@/lib/rules/wa-office'
 
@@ -40,7 +40,7 @@ export async function eodItems(key: string, today: string): Promise<OfficeItem[]
   const nm = (t: Doc) => String((t.clientId && cl.get(String(t.clientId))?.name) || (t.leadId && ld.get(String(t.leadId))?.name) || '')
   const T = tasks.filter(({ data: t }) => t.status !== 'done' && t.resp === key && t.due && String(t.due) <= today && (t.clientId || t.leadId) && nm(t))
     .sort((a, b) => String(a.data.due).localeCompare(String(b.data.due)))
-  const out: OfficeItem[] = T.map(({ id, data: t }) => ({ n: 0, kind: 'task' as const, taskId: id, clientId: (t.clientId as string) || null, leadId: (t.leadId as string) || null, name: nm(t),
+  const out: OfficeItem[] = T.map(({ id, data: t }) => ({ n: 0, kind: 'task' as const, taskId: id, pk: (t.procKey as string) || null, clientId: (t.clientId as string) || null, leadId: (t.leadId as string) || null, name: nm(t),
     what: String(t.title ?? '').replace(/\s+—\s+[^—]+$/, '').slice(0, 90), date: String(t.due) }))
   const seen = new Set(out.map((x) => x.clientId).filter(Boolean))
   for (const { id, data: c } of clients) {
@@ -102,6 +102,27 @@ export async function sendColl(kind: 'week' | 'soon', now: Date, opts: { force?:
 }
 
 /**
+ * דן 5/12: "צריך עדכון מניסים עבור השמאות — האם היא מתבצעת. ניסים מתקן … שמאות תהיה במועד XYZ".
+ * תאריך בתשובה למשימת שמאות = מועד הביקור: נרשם בתיק (proc.appr.date / time), תיאום ושליחה נסגרים, ומשימת "ביקור שמאי" בתאריך הזה
+ * (אותם כללים כמו בכרטיס — apprBook ב-crm/harel-crm.html).
+ */
+async function apprBookServer(clientId: string, date: string, time: string | null, by: string, now: Date): Promise<string> {
+  const c = await docById('clients', clientId); if (!c) return ''
+  const at = now.toISOString(), proc = { ...((c.proc as Doc) ?? {}) }, appr: Doc = { ...((proc.appr as Doc) ?? {}), date, ...(time ? { time } : {}) }
+  await writeDoc('clients/' + clientId, 'update', { proc: { ...proc, appr }, updatedAt: at })
+  const open = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'tasks' and deleted_at is null and coalesce(data->>'status', '') <> 'done'
+    and data->>'procKey' = any(${[clientId + ':apprPre', clientId + ':apprGo', clientId + ':apprVisit']}::text[])`
+  for (const t of open.filter((x) => x.data.procKey !== clientId + ':apprVisit')) await writeDoc('tasks/' + t.doc_id, 'update', { status: 'done', doneAt: at, doneBy: by, doneNote: 'נקבע מועד לשמאי (וואטסאפ)', repeatDays: null })
+  const st = await settings(), owners = ((st.procOwners as Record<string, Record<string, string>>) ?? {}).mortgage ?? {}, who = owners.appraisal || 'nissim'
+  const title = 'ביקור שמאי' + (appr.appraiser ? ' (' + String(appr.appraiser) + (appr.phone ? ' ' + String(appr.phone) : '') + ')' : '') + ' — ' + String(c.name ?? '')
+  const visit = open.find((x) => x.data.procKey === clientId + ':apprVisit')
+  if (visit) await writeDoc('tasks/' + visit.doc_id, 'update', { due: date, time: time || visit.data.time || null, title, updatedAt: at })
+  else { const id = 'apv-' + clientId.replace(/[^\w.\-]/g, '_').slice(0, 100); await writeDoc('tasks/' + id, 'set', { id, title, resp: who, due: date, time, priority: 'high', status: 'open', clientId,
+    notes: 'אחרי הביקור: למלא "שווי שהתקבל" ולוודא שהדוח הגיע לקרן', procKey: clientId + ':apprVisit', createdAt: at, createdBy: 'wa-office', division: (c.division as string) || 'finance' }) }
+  return 'ביקור שמאי נקבע ל-' + dmy(date) + (time ? ' ' + time : '')
+}
+
+/**
  * התשובה של איש הצוות לסבב האחרון שנשלח אליו (36 שעות). null = זו לא תשובה לסבב — ההודעה ממשיכה לטיפול הרגיל.
  * notBefore — שאלה אחרת שנשאלה אחרי הסבב (למשל "לאיזה לקוח לשייך את המסמך") גוברת.
  */
@@ -128,7 +149,8 @@ export async function officeReply(staff: { key: string; label: string }, phone: 
       await writeDoc('clients/' + it.clientId, 'update', patch); ids.push(it.clientId)
     } else {
       const v = taskVerdict(x.text, today)
-      if (it.kind === 'task' && it.taskId) {
+      if (it.kind === 'task' && it.taskId && isApprTask(it.pk) && v.act === 'move' && it.clientId) note = await apprBookServer(it.clientId, v.date, parseTime(x.text), staff.key, now)
+      else if (it.kind === 'task' && it.taskId) {
         const t = await docById('tasks', it.taskId)
         if (t && v.act === 'done') { await writeDoc('tasks/' + it.taskId, 'update', { status: 'done', doneAt: at, doneBy: staff.key, updatedAt: at }); note = 'המשימה נסגרה' }
         else if (t && v.act === 'move') { await writeDoc('tasks/' + it.taskId, 'update', { due: v.date, updatedAt: at }); note = 'המשימה הועברה ל-' + dmy(v.date) }
