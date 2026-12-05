@@ -55,6 +55,18 @@ const cache = new Map<string, { token: string; expiresAt: number }>()
  */
 export async function googleAccessToken(): Promise<string> {
   const integ = await googleIntegration()
+  if (!integ) throw new Error('Google לא מחובר')
+  return googleAccessTokenFor(integ)
+}
+
+/** כל חשבונות הגוגל המחוברים (דן 5/12: המיילים — גם התיבה של דן וגם של הר-אל פיננס). החשבון הראשי לשאר השימושים — googleIntegration() */
+export async function googleIntegrations(): Promise<GoogleIntegration[]> {
+  return sql<GoogleIntegration[]>`select id, account_label, scopes, status, last_ok_at::text, last_error, connected_email, vault_secret_id
+    from integrations where provider = 'google' and deleted_at is null and status = 'connected' order by created_at`
+}
+
+/** access token של חשבון מסוים */
+export async function googleAccessTokenFor(integ: GoogleIntegration): Promise<string> {
   if (!integ || integ.status !== 'connected' || !integ.vault_secret_id) throw new Error('Google לא מחובר')
   const hit = cache.get(integ.id)
   if (hit && hit.expiresAt > Date.now() + 60_000) return hit.token

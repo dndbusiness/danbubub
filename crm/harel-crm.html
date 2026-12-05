@@ -3336,7 +3336,7 @@ function vClient(id) {
             : '<p class="empty">היומן ריק.</p>') + ((c.log || []).length > 5 ? '<button class="btn small ghost" data-logall="' + (S.f.logAll === c.id ? '' : esc(c.id)) + '">' + (S.f.logAll === c.id ? 'צמצם' : 'כל היומן (' + Math.min(60, c.log.length) + ')') + '</button>' : '') + '</section>' +
         (S.canTask ? '<div class="row"><button class="btn small danger ghost" data-act="archiveClient">' + (canApproveDel(c.division || 'finance') ? 'מחק / העבר לארכיון' : 'בקש מחיקה — לאישור ' + delApprover(c.division || 'finance')) + '</button>' + (delPending('clients', c.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') + '</div>' : '') +
       '</div>' +
-    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + signCard(c) + docsCard(c) + '</div>' : S.canTask ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + (c.phone ? waCard(c.phone, 'client:' + c.id) : '') + callsCard('clientId', c.id) + '</div>' : ''); /* דן 3/12: השיחות (תיאור, סיכום, הקלטה) בכרטיס הלקוח גם לניסים ולצוות */ /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
+    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + mailsCard(c) + signCard(c) + docsCard(c) + '</div>' : S.canTask ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + (c.phone ? waCard(c.phone, 'client:' + c.id) : '') + callsCard('clientId', c.id) + mailsCard(c) + '</div>' : ''); /* דן 3/12: השיחות (תיאור, סיכום, הקלטה) בכרטיס הלקוח גם לניסים ולצוות */ /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
 }
 /* ══ מוכנות להגשה — פונקציה טהורה (דן 22/11: "מוכנות להגשה להוסיף", כמו ב-WISE) ══
    inp = {poa:[{label,ok}], data:[{label,ok}], pti (0..1|null), ltv (0..1|null), ltvMax, regs:[{label,ok}], docs:[{label,ok}]}
@@ -8620,6 +8620,24 @@ function vcRow(c, withLead) {
       (c.record ? '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px"><audio controls preload="none" src="' + esc(c.record) + '" style="height:32px;width:min(340px, calc(100vw - 90px))"></audio><a class="hint" href="' + esc(c.record) + '" target="_blank" rel="noopener">פתח הקלטה ↗</a></div>' : '') +
       (c.aiTitle || c.aiSummary || c.notes ? '<div class="hint" style="white-space:pre-wrap;overflow-wrap:anywhere">' + [c.aiTitle ? '<b>' + esc(c.aiTitle) + '</b>' : '', c.aiSummary ? '🤖 סיכום: ' + esc(c.aiSummary) : '', c.notes ? '✎ הערות הנציג: ' + esc(c.notes) : ''].filter(Boolean).join('<br>') + '</div>' : '') + '</td></tr>' : '');
 }
+/* דן 5/12: "מיילים שנכנסים בשם לקוח — לשייך לכרטיס אוטומטית, התוכן, העדכונים, ש-Claude ינתח ויגיד איפה הדברים עומדים · עדכונים מהקרנות"
+   השרת (mail_clients) מוסיף כל מייל של הלקוח (לפי הכתובת, או השם המלא בנושא — עדכון מגוף) ל-mails של הכרטיס, עם סיכום של Claude */
+/* שם קובץ בתוך שורה בעברית: שם עברי — מימין לשמאל והסיומת בנפרד ("תלוש 11" ואז ".pdf"); שם באנגלית — כולו משמאל לימין */
+const fileBidi = (f) => { const t = String(f || ''), m = t.match(/^(.*?)(\.[A-Za-z0-9]{1,5})$/); return /[\u0590-\u05FF]/.test(t) && m ? '<bdi dir="rtl">' + esc(m[1]) + '</bdi><bdi dir="ltr">' + esc(m[2]) + '</bdi>' : '<bdi dir="ltr">' + esc(t) + '</bdi>'; };
+function mailsCard(x) {
+  if (!x || !window.__harelServer) return ''; const M = x.mails || []; if (!M.length) return '';
+  const st = M.filter((m) => m.dir === 'in' && m.update).slice(0, 3), P = { lender: ['committed', '🏦 גוף'], other: ['muted', 'על הלקוח'], client: ['actual', 'מהלקוח'], us: ['muted', 'נשלח'] };
+  return '<section class="card" id="clientMails"><header><h2>מיילים</h2><span class="pill muted">' + M.length + '</span><span class="hint">מ-Gmail — נרשם לבד, עם סיכום של Claude (הצעה)</span></header>' +
+    (st.length ? '<div class="notice info" style="display:block;margin:0 0 8px"><b>איפה הדברים עומדים — לפי המיילים:</b>' + st.map((m) => '<div>' + dLabel(dayOf(m.at)) + ' · ' + esc(m.update) + '</div>').join('') + '</div>' : '') +
+    M.slice(0, 15).map((m) => { const p = P[m.party] || P.client;
+      return '<div style="border-top:1px solid var(--border);padding:6px 0"><div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="num hint">' + dLabel(dayOf(m.at)) + ' ' + hm(m.at) + '</span>' +
+        '<span class="pill ' + p[0] + '">' + (m.dir === 'out' ? '↗ נשלח' : '↙ ' + p[1]) + '</span><b class="grow" style="overflow-wrap:anywhere"><bdi>' + esc(m.subject || '(בלי נושא)') + '</bdi></b>' +
+        '<a class="hint" href="' + esc(m.url) + '" target="_blank" rel="noopener">פתח ב-Gmail ↗</a></div>' +
+        '<div class="hint" style="overflow-wrap:anywhere"><span dir="ltr">' + esc(m.dir === 'out' ? m.to : m.from) + '</span></div>' +
+        (m.summary ? '<div style="white-space:pre-wrap">🤖 ' + esc(m.summary) + '</div>' : m.snippet ? '<div class="hint">' + esc(m.snippet) + '</div>' : '') +
+        (m.update ? '<div class="hint">מה זה אומר על התיק: <b>' + esc(m.update) + '</b></div>' : '') + (m.actions && m.actions.length ? '<div class="hint">לעשות: ' + m.actions.map(esc).join(' · ') + '</div>' : '') +
+        (m.files && m.files.length ? '<div class="hint">📎 ' + m.files.map(fileBidi).join(', ') + ' — בתיקייה ← מהמייל</div>' : '') + '</div>'; }).join('') + '</section>';
+}
 function callsCard(k, id) {
   const L2 = callsOf(k, id), rec = L2.filter((c) => c.record).length, ai = L2.filter((c) => c.aiSummary || c.aiTitle).length;
   /* דן 5/12: הכרטיס תמיד מופיע בכרטיס הלקוח — גם כשאין שיחות, עם הסיבה, כדי שיהיה ברור אם הבעיה בשיוך או בחיבור */
@@ -8671,7 +8689,7 @@ function vLead(id) {
         (!isRE && creditable(l) ? '<span class="pill ' + CREDIT_TONE[creditOf(l)] + '">זיכוי: ' + CREDIT_ST[creditOf(l)] + '</span>' : '') + '</div>' +
       (w ? '<div class="seg" style="margin-top:10px" role="group" aria-label="פעולה מהירה">' + quick.map(([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>').join('') + '</div>' : '') +
       (!c && S.canClient && l.stage === 'won' ? '<div class="row" style="margin-top:10px"><select class="f" data-linklead="' + esc(l.id) + '" aria-label="קשר ללקוח" style="max-width:240px"><option value="">או קשר ללקוח קיים…</option>' + live(S.clients).filter((k) => k.status !== 'cancelled').sort((a, b) => String(a.name).localeCompare(String(b.name), 'he')).map((k) => '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>').join('') + '</select></div>' : '') + '</section>' +
-    leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
+    leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + mailsCard(l) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
     '<div class="grid2"><section class="card"><header><h2>יומן והערות</h2><span class="pill muted">' + (l.log || []).length + '</span></header>' +
       (w ? '<div class="row"><textarea class="f grow" id="leadNote" rows="2" placeholder="מה היה בשיחה, מה הצעד הבא…"></textarea><button class="btn primary" data-leadnote="' + esc(l.id) + '">הוסף</button></div>' : '') +
       ((l.log || []).length ? '<ul class="log">' + l.log.map((e) => '<li><time>' + dLabel(dayOf(e.at)) + ' ' + esc(hm(e.at)) + '</time><span class="' + (e.auto ? 'auto' : '') + '">' + linkify(e.text) + ' <span class="hint">· ' + esc(e.who || nameOf(e.by)) + '</span></span></li>').join('') + '</ul>' : '<p class="empty">עוד אין הערות.</p>') +
