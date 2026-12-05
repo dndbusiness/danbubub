@@ -3256,6 +3256,7 @@ function caseSummaryCard(c) {
 function vClient(id) {
   const c = S.clients.get(id);
   if (!c || c.deletedAt || !canSeeDiv(c.division)) return '<p class="empty">הלקוח לא נמצא. <button class="xlink" data-go="clients">חזרה ללקוחות</button></p>';
+  repAutoMaybe(id);
   const m = clientMoney(c), w = S.canClient;
   const lead = c.leadId && S.leads.get(c.leadId);
   const tix = live(S.tickets).filter((x) => x.clientId === c.id);
@@ -9591,10 +9592,19 @@ async function docReviewToDrive(c, folderId, approvalId) {
   if (approvalId) await write('approvals/' + approvalId, { reviewPdf: { id, title: p.title || 'סקירת מסמכים.pdf', at: stamp() } }, 'update');
   toast('ה-PDF נשמר בתיקיית ההגשה');
 }
+/* דן 5/12: "כל מסמך שיהיה — יסקר אוטומטית, ישמור, וייתן לי בסוף מסמך מסכם". השרת (doc_review) קורא כל מסמך חדש בתיקייה */
+function docAutoLine(c, R, w) {
+  if (!window.__harelServer) return ''; const x = intakeDoc(c.id) || {}, sc = x.docReviewScan || {}, A = x.repAuto;
+  return '<div class="hint" style="margin:6px 0 0">🤖 ' + (R && R.auto ? 'נסקר אוטומטית' : 'סקירה אוטומטית') + ' — כל מסמך חדש בתיקיית הלקוח נקרא לבד (כל 15 דקות)' +
+    (sc.at ? ' · נבדק ' + dLabel(dayOf(sc.at)) + ' ' + hm(sc.at) + (sc.pending ? ' · <b>' + sc.pending + ' ממתינים לקריאה</b>' : ' · הכל נקרא') : '') + (sc.error ? ' · <span style="color:var(--open)">' + esc(sc.error) + '</span>' : '') +
+    (R && R.summaryDoc ? ' · <a href="' + esc(R.summaryDoc.url || ('https://docs.google.com/document/d/' + R.summaryDoc.id)) + '" target="_blank" rel="noopener">📑 המסמך המסכם בתיקייה ↗</a>' : '') +
+    (A ? ' · דוח אשראי ' + (A.done ? 'נסרק ✓' : A.failed ? 'לא נמשך — להעלות ידנית' : 'נמצא בתיקייה — נמשך לסריקה') : '') +
+    (w ? ' <button class="btn small ghost" data-act="docReviewNow"' + (S._drNow ? ' disabled' : '') + '>' + (S._drNow ? 'קורא…' : 'סקור עכשיו') + '</button>' : '') + '</div>';
+}
 function docReviewPanel(c, files, w) {
   const R = (intakeDoc(c.id) || {}).docReview, busy = S.revStatus && S.revStatus.cid === c.id, sel = [...(S.docSel || new Set())].filter((id) => files.some((f) => f.id === id));
-  return '<details class="ppanel" style="margin-top:10px"' + (busy ? ' open' : '') + '><summary><b>סקירת מסמכים וניתוח תיק</b> <span class="hint">' + (R ? 'עודכן ' + dLabel(dayOf(R.at)) + ' · ' + R.items.length + ' מסמכים' : 'Claude קורא כל מסמך, מסכם מה יש בו, ומנתח את התיק על בסיסם') + '</span></summary>' +
-    (busy ? '<p class="hint" data-revstatus>' + esc(S.revStatus.text) + '</p>' : '') +
+  return '<details class="ppanel" style="margin-top:10px"' + (busy ? ' open' : '') + '><summary><b>סקירת מסמכים וניתוח תיק</b> <span class="hint">' + (R ? 'עודכן ' + dLabel(dayOf(R.at)) + ' · ' + R.items.length + ' מסמכים' : 'Claude קורא כל מסמך, מסכם מה יש בו, ומנתח את התיק על בסיסם') + (window.__harelServer ? ' · 🤖 אוטומטי' + (((intakeDoc(c.id) || {}).docReviewScan || {}).pending ? ' · ' + intakeDoc(c.id).docReviewScan.pending + ' ממתינים' : '') : '') + '</span></summary>' +
+    (busy ? '<p class="hint" data-revstatus>' + esc(S.revStatus.text) + '</p>' : '') + docAutoLine(c, R, w) +
     '<div class="row" style="margin-top:6px">' + (w ? '<button class="btn small primary" data-act="docReview"' + (busy ? ' disabled' : '') + '>' + (sel.length ? 'סקור ' + sel.length + ' מסמכים מסומנים' : 'סקור את כל המסמכים') + '</button>' : '') +
       (R ? '<button class="btn small" data-act="docReviewPdf">הורד PDF</button>' : '') + '</div>' +
     (R ? '<div style="margin-top:8px">' + R.items.map((it) => '<div class="hint" style="margin:2px 0"><b>' + esc(it.title) + '</b> — ' + esc(it.error || [it.type, it.owner, it.period].filter(Boolean).join(' · ') || it.summary) + (it.issues && it.issues.length ? ' <span class="pill expected">' + esc(it.issues[0]) + '</span>' : '') + '</div>').join('') +
@@ -9870,6 +9880,17 @@ function repCard(x, w) {
           (repArr(d, 'negatives').length ? '<p class="hint" style="margin:2px 0;color:var(--open)">' + repArr(d, 'negatives').map((g) => esc([g.kind, g.bank, g.detail].filter(Boolean).join(' — '))).join(' · ') + '</p>' : '') + '</details>' +
         (w ? '<div class="row">' + (ok ? '' : '<button class="btn small primary" data-repact="verify:' + ri + '">אשר נתונים</button>') + '<button class="btn small" data-repact="view:' + ri + '">תמונת מצב</button><button class="btn small" data-repact="pdf:' + ri + '">תמצית PDF</button>' + (ok ? '<button class="btn small" data-repact="obl:' + ri + '">העבר להתחייבויות</button>' : '') + '<button class="btn small ghost danger" data-repact="del:' + ri + '">מחק</button></div>' : '') + '</div>'; }).join('') + '</section>';
 }
+/* דן 5/12: "סריקת דוח אשראי — גם אם יש במערכת דוח אשראי, הוא לא מושך אותו אוטומטית לסריקה". הסקירה האוטומטית (שרת, doc_review)
+   מוצאת דוח אשראי בתיקיית הלקוח → intakes.repAuto; כשנכנסים לכרטיס — הדוח נמשך מהדרייב לסריקת דוח האשראי, פעם אחת, בלי להעלות שוב */
+function repAutoMaybe(cid) {
+  const x = intakeDoc(cid), A = x && x.repAuto; if (!A || A.done || A.failed || S.repBusy || !S.canTask || !S.mcp || !window.__harelServer) return;
+  if (repsOf(x).some((r) => r.fileId === A.fileId)) return; S._repAuto = S._repAuto || {}; if (S._repAuto[cid] === A.fileId) return; S._repAuto[cid] = A.fileId;
+  setTimeout(async () => {
+    toast('נמצא דוח אשראי בתיקייה — סורק אוטומטית: ' + A.title, 7000);
+    try { const blob = await docBlob({ id: A.fileId, mimeType: A.mimeType }), f = new File([blob], A.title || 'דוח אשראי.pdf', { type: blob.type }); f.driveId = A.fileId; await repUpload(cid, f, 0); }
+    catch (e) { await write('intakes/' + cid, { repAuto: { ...A, failed: stamp(), error: String((e && e.message) || '').slice(0, 120) } }, 'update').catch(() => {}); toast('הדוח לא נמשך מהדרייב — אפשר להעלות אותו ידנית בכרטיס (ניתוחים ← דוח אשראי)', 9000); }
+  }, 400);
+}
 async function repUpload(cid, file, who, ri) {
   if (S.repBusy) return toast('כבר קורא דוח — חכה או עצור');
   const ctl = new AbortController(); S.repBusy = { cid, ctl };
@@ -9883,7 +9904,8 @@ async function repUpload(cid, file, who, ri) {
       r0.data = repBuild(repMerge([r0.data || {}, ...res.parts])); r0.read = { pages: res.pages, chunks: r0.read.chunks, missing: res.missing, at: stamp() };
       if (r0.status === 'verified') { r0.status = 'proposal'; r0.editedAfterVerify = stamp(); }
     } else if (r0) { r0.data = repBuild(repMerge(res.parts)); r0.file = file.name; r0.read = { pages: res.pages, chunks: res.chunks, missing: res.missing, at: stamp() }; r0.status = 'proposal'; }
-    else x.reports = [...(x.reports || []), { id: uid(), who: Number(who) || 0, file: file.name, at: stamp(), by: S.me.id, status: 'proposal', data: repBuild(repMerge(res.parts)), read: { pages: res.pages, chunks: res.chunks, missing: res.missing, at: stamp() } }];
+    else x.reports = [...(x.reports || []), { id: uid(), who: Number(who) || 0, file: file.name, ...(file.driveId ? { fileId: file.driveId } : {}), at: stamp(), by: S.me.id, status: 'proposal', data: repBuild(repMerge(res.parts)), read: { pages: res.pages, chunks: res.chunks, missing: res.missing, at: stamp() } }];
+    if (file.driveId && x.repAuto && x.repAuto.fileId === file.driveId) x.repAuto = { ...x.repAuto, done: stamp() };
     await write('intakes/' + cid, { ...x, id: cid, clientId: cid, updatedAt: stamp(), by: S.me.id });
     say(res.missing.length ? 'נקרא חלקית — לא נקראו עמודים ' + repRanges(res.missing) + (res.limited ? ' (הגעת למגבלת השימוש — נסה שוב מאוחר יותר)' : '') + '. אפשר "השלם עמודים חסרים".' : 'נקראו כל ' + res.pages + ' העמודים — בדוק מול התמצית ולחץ "אשר נתונים"');
   } catch (e) { say(e.code === 'cancelled' ? 'הקריאה נעצרה' : e.code === 'not_granted' ? 'לא אושרה גישה ל-Claude' : e.code === 'images_unavailable' ? 'הקובץ סרוק והתצוגה הזו לא שולחת תמונות — נסה PDF עם טקסט' : e.code === 'unavailable' ? 'Claude לא זמין בתצוגה הזו' : 'לא הצלחתי לקרוא את הדוח: ' + (e.message || e.code || '')); }
@@ -16030,6 +16052,10 @@ document.addEventListener('click', async (e) => {
         case 'reMortNew': return reMortForm();
         case 'cannon': return cannonOpen();
         case 'vcStatusReload': return vcStatusLoad();
+        case 'docReviewNow': { const cid = S.view.clientId; if (!cid || S._drNow) return; S._drNow = true; render();
+          const j = await fetch('/api/crm/doc-review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clientId: cid }) }).then((r) => r.json()).catch(() => ({ ok: false, skipped: 'השרת לא ענה' }));
+          S._drNow = false; render();
+          return toast(j.skipped ? 'לא נסקר: ' + j.skipped : 'נקראו ' + j.read + ' מסמכים חדשים' + (j.errors ? ' · ' + j.errors + ' לא נקראו' : '') + (j.analyzed ? ' · הניתוח והמסמך המסכם עודכנו' : '') + (j.budget ? ' · תקרת Claude היומית — ימשיך מחר' : '') + (j.credit ? ' · נמצא דוח אשראי' : ''), 8000); }
         case 'woReload': S.woMsg = null; return woLoad();
         case 'woSend': { el.disabled = true; S.woMsg = 'שולח…'; render();
           const j = await fetch('/api/crm/wa-office', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'send', what: el.dataset.what, only: el.dataset.only || '' }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
