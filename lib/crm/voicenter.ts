@@ -42,8 +42,9 @@ export async function leadsCountByPhone(phone: string): Promise<number> {
 }
 async function clientByPhone(phone: string): Promise<{ id: string; data: Doc } | null> {
   const v = phoneVariants(phone); if (!v.length) return null
-  const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'clients' and deleted_at is null
-    and regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${v}::text[]) order by updated_at desc limit 1`
+  const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'clients' and deleted_at is null and coalesce(data->>'deletedAt', '') = ''
+    and (regexp_replace(coalesce(data->>'phone', ''), '\\D', '', 'g') = any(${v}::text[]) or regexp_replace(coalesce(data->>'spousePhone', ''), '\\D', '', 'g') = any(${v}::text[]))
+    order by updated_at desc limit 1`
   return r ? { id: r.doc_id, data: r.data } : null
 }
 async function docById(coll: string, id: string): Promise<Doc | null> {
@@ -74,8 +75,12 @@ export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
   if (c.leadId) { const d = await docById('leads', c.leadId); if (d) lead = { id: c.leadId, data: d } }
   if (!lead && !c.hidden && c.dir !== 'internal' && c.customer) lead = await leadByPhone(c.customer)
   /* לקוח: לפי הטלפון, או הלקוח שנפתח מהליד (ליד שחתם) — כדי שהשיחה תופיע גם בכרטיס הלקוח (דן 3/12) */
-  let client = !lead && c.customer && c.dir !== 'internal' ? await clientByPhone(c.customer) : null
+  let client: { id: string; data: Doc } | null = null
+  /* חיוג מכרטיס הלקוח — var_clientId חוזר ב-CDR: הלקוח בוודאות */
+  if (c.clientId) { const d = await docById('clients', c.clientId); if (d) client = { id: c.clientId, data: d } }
   if (!client && lead?.data.clientId) { const d = await docById('clients', String(lead.data.clientId)); if (d) client = { id: String(lead.data.clientId), data: d } }
+  /* דן 5/12: גם כשיש ליד שלא קושר ללקוח (או ליד כפול) — הלקוח לפי הטלפון, כדי שההקלטה והסיכום יגיעו לכרטיס הלקוח */
+  if (!client && !c.hidden && c.customer && c.dir !== 'internal') client = await clientByPhone(c.customer)
 
   // שיחה נכנסת ממספר שלא מוכר (לא ליד ולא לקוח) → ליד חדש, "שיחה נכנסת" (או החברה לפי ה-DID בהגדרות)
   let createdLead = false

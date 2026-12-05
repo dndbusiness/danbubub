@@ -8600,20 +8600,33 @@ function vcCallDrawer(id) {
 const vcDur = (c) => { const x = c.talkSec || (c.answered ? c.durationSec : 0) || 0; return x ? Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0') : '—'; };
 const vcWho = (c) => (c.by && (L.resp[c.by] || ((S.settings.users || []).find((u) => userKey(u) === c.by) || {}).label)) || c.rep || '—';
 /* בכרטיס לקוח — גם השיחות מהליד שממנו נפתח (שיחות לפני החתימה, או ששויכו לליד) */
-const callsOf = (k, id) => { const cl = k === 'clientId' ? S.clients.get(id) : null, lids = new Set(cl ? [cl.leadId, ...live(S.leads).filter((l) => l.clientId === id).map((l) => l.id)].filter(Boolean) : []);
-  return live(S.calls).filter((c) => !c.hidden && (c[k] === id || (lids.size && lids.has(c.leadId)))).sort((a, b) => String(b.at).localeCompare(a.at)); };
+/* דן 5/12: "אני לא רואה הקלטות שיחה בכרטיסי הלקוח" — גם לפי הטלפון (של הלקוח, בן/בת הזוג והלידים שלו): שיחה ששויכה לליד אחר / כפול עם אותו מספר מופיעה בכרטיס */
+const vcPhonesOf = (k, id) => { const x = k === 'clientId' ? S.clients.get(id) : S.leads.get(id); if (!x) return new Set();
+  const ls = k === 'clientId' ? live(S.leads).filter((l) => l.clientId === id || l.id === x.leadId) : [];
+  return new Set([x.phone, x.spousePhone, ...ls.map((l) => l.phone)].map(normPhone).filter((p) => p.length >= 9)); };
+const callsOf = (k, id) => { const cl = k === 'clientId' ? S.clients.get(id) : null, lids = new Set(cl ? [cl.leadId, ...live(S.leads).filter((l) => l.clientId === id).map((l) => l.id)].filter(Boolean) : []), ph = vcPhonesOf(k, id);
+  return live(S.calls).filter((c) => !c.hidden && c.dir !== 'internal' && (c[k] === id || (lids.size && lids.has(c.leadId)) || (ph.size && ph.has(normPhone(c.customer))))).sort((a, b) => String(b.at).localeCompare(a.at)); };
 function vcRow(c, withLead) {
   const l = withLead && c.leadId ? S.leads.get(c.leadId) : null;
   return '<tr><td class="num">' + dLabel(dayOf(c.at)) + ' ' + hm(c.at) + '</td><td title="' + (c.dir === 'in' ? 'נכנסת' : 'יוצאת') + '">' + (c.dir === 'in' ? '↙ נכנסת' : c.dir === 'out' ? '↗ יוצאת' : 'פנימית') + '</td>' +
     (withLead ? '<td class="wide">' + (l ? '<button class="xlink" data-lead="' + esc(l.id) + '">' + esc(l.name || normPhone(l.phone)) + '</button>' : '<span class="num">' + esc(c.customer || '') + '</span>') + '</td>' : '') +
     '<td>' + esc(vcWho(c)) + '</td><td class="num">' + vcDur(c) + '</td><td><span class="pill ' + (c.answered ? 'actual' : 'open') + '">' + VC_ST(c) + '</span>' + (c.campaign ? ' <span class="pill muted">חייגן</span>' : '') + '</td>' +
-    '<td>' + (c.record ? '<audio controls preload="none" src="' + esc(c.record) + '" style="height:30px;max-width:200px"></audio> <a class="hint" href="' + esc(c.record) + '" target="_blank" rel="noopener">פתח הקלטה ↗</a>' : '') +
-      ' <button type="button" class="btn small ghost" data-vcinfo="' + esc(c.id) + '" title="הכל על השיחה: סיכום, תמלול, הקלטה, קישור ישיר">' + (vcTr(c).length ? '📝 תמלול' : 'פרטים') + '</button></td></tr>' +
-    (c.aiTitle || c.aiSummary || c.notes ? '<tr><td></td><td colspan="' + (withLead ? 6 : 5) + '" class="hint" style="white-space:pre-wrap">' + [c.aiTitle ? '<b>' + esc(c.aiTitle) + '</b>' : '', c.aiSummary ? '🤖 סיכום: ' + esc(c.aiSummary) : '', c.notes ? '✎ הערות הנציג: ' + esc(c.notes) : ''].filter(Boolean).join('<br>') + '</td></tr>' : '');
+    '<td><button type="button" class="btn small ghost" data-vcinfo="' + esc(c.id) + '" title="הכל על השיחה: סיכום, תמלול, הקלטה, קישור ישיר">' + (vcTr(c).length ? '📝 תמלול' : 'פרטים') + '</button></td></tr>' +
+    /* דן 5/12: ההקלטה והסיכום בשורה מלאה מתחת לשיחה — נראים גם בנייד בלי לגלול הצידה */
+    (c.record || c.aiTitle || c.aiSummary || c.notes ? '<tr class="vcsub"><td colspan="' + (withLead ? 7 : 6) + '" style="white-space:normal">' +
+      (c.record ? '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px"><audio controls preload="none" src="' + esc(c.record) + '" style="height:32px;width:min(340px, calc(100vw - 90px))"></audio><a class="hint" href="' + esc(c.record) + '" target="_blank" rel="noopener">פתח הקלטה ↗</a></div>' : '') +
+      (c.aiTitle || c.aiSummary || c.notes ? '<div class="hint" style="white-space:pre-wrap;overflow-wrap:anywhere">' + [c.aiTitle ? '<b>' + esc(c.aiTitle) + '</b>' : '', c.aiSummary ? '🤖 סיכום: ' + esc(c.aiSummary) : '', c.notes ? '✎ הערות הנציג: ' + esc(c.notes) : ''].filter(Boolean).join('<br>') + '</div>' : '') + '</td></tr>' : '');
 }
 function callsCard(k, id) {
-  const L2 = callsOf(k, id); if (!L2.length) return '';
-  return '<section class="card"><header><h2>שיחות</h2><span class="pill muted">' + L2.length + '</span><span class="hint">מהמרכזייה — נרשם לבד</span></header><div class="scroll"><table><tbody>' + L2.slice(0, 30).map((c) => vcRow(c, false)).join('') + '</tbody></table></div></section>';
+  const L2 = callsOf(k, id), rec = L2.filter((c) => c.record).length, ai = L2.filter((c) => c.aiSummary || c.aiTitle).length;
+  /* דן 5/12: הכרטיס תמיד מופיע בכרטיס הלקוח — גם כשאין שיחות, עם הסיבה, כדי שיהיה ברור אם הבעיה בשיוך או בחיבור */
+  if (!L2.length) { if (k !== 'clientId' || !window.__harelServer) return ''; const ph = [...vcPhonesOf(k, id)];
+    if (S.isDan && S.vcStatus === undefined) setTimeout(vcStatusLoad, 0); const V = S.vcStatus;
+    return '<section class="card" id="clientCalls"><header><h2>שיחות והקלטות</h2><span class="pill muted">0</span></header><p class="hint" style="margin:0">' +
+      (ph.length ? 'אין עדיין שיחות מהמרכזייה עם ' + ph.map((p) => '<span class="num" dir="ltr">' + esc(p) + '</span>').join(' / ') + '. כל שיחה שמסתיימת בוויאסנטר נרשמת כאן לבד — עם ההקלטה והסיכום.' : 'אין טלפון בכרטיס — אי אפשר לשייך שיחות. להוסיף טלפון ללקוח.') +
+      (S.isDan && V && V.ok ? '<br>' + (V.cdr && V.cdr.last ? 'שיחה אחרונה מהמרכזייה הגיעה ' + dLabel(dayOf(V.cdr.last)) + ' ' + hm(V.cdr.last) + '.' : '<b style="color:var(--open)">מהמרכזייה עוד לא הגיעה אף שיחה — החיבור לא הוגדר בוויאסנטר.</b> <button class="xlink" data-go="settings">הגדרות ← מרכזייה</button>') : '') + '</p></section>'; }
+  return '<section class="card" id="clientCalls"><header><h2>שיחות והקלטות</h2><span class="pill muted">' + L2.length + '</span><span class="hint">מהמרכזייה — נרשם לבד' + (L2.length ? ' · ' + rec + ' עם הקלטה · ' + ai + ' עם סיכום AI' : '') + '</span></header><div class="scroll"><table><tbody>' + L2.slice(0, 30).map((c) => vcRow(c, false)).join('') + '</tbody></table></div>' +
+    (!rec ? '<p class="hint" style="margin:6px 0 0">אף שיחה לא הגיעה עם הקלטה — בוויאסנטר צריך שהקלטת השיחות פעילה ושהקישור להקלטה נשלח ב-CDR. ' + (S.isDan ? '<button class="xlink" data-go="settings">הגדרות ← מרכזייה</button>' : '') + '</p>' : '') + '</section>';
 }
 function vCalls() {
   const f = S.f, t0 = today(), mine = S.isCenter ? (c) => c.by === S.myKey : () => true;
@@ -8626,7 +8639,7 @@ function vCalls() {
     (S.isCenter ? '' : '<label class="fl">נציג<select class="f" data-vcf="vcRep"><option value="">כולם</option>' + reps.map((k) => '<option value="' + esc(k) + '"' + (f.vcRep === k ? ' selected' : '') + '>' + esc(L.resp[k] || k) + '</option>').join('') + '</select></label>') +
     '<label class="fl">מצב<select class="f" data-vcf="vcSt"><option value="">הכל</option><option value="answered"' + (f.vcSt === 'answered' ? ' selected' : '') + '>נענו</option><option value="missed"' + (f.vcSt === 'missed' ? ' selected' : '') + '>נכנסות שלא נענו</option></select></label>' +
     '<label class="fl">מ-<input class="f" type="date" data-vcf="vcFrom" value="' + esc(f.vcFrom || '') + '"></label><label class="fl">עד<input class="f" type="date" data-vcf="vcTo" value="' + esc(f.vcTo || '') + '"></label></div></section>' +
-    '<section class="card"><header><h2>שיחות</h2><span class="pill muted">' + rows.length + '</span></header>' + (rows.length ? '<div class="scroll"><table><thead><tr><th>מתי</th><th>כיוון</th><th>לקוח</th><th>נציג</th><th>משך</th><th>סטטוס</th><th>הקלטה</th></tr></thead><tbody>' + rows.slice(0, 300).map((c) => vcRow(c, true)).join('') + '</tbody></table></div>' : '<p class="empty">אין שיחות בסינון הזה.</p>') + '</section>';
+    '<section class="card"><header><h2>שיחות</h2><span class="pill muted">' + rows.length + '</span></header>' + (rows.length ? '<div class="scroll"><table><thead><tr><th>מתי</th><th>כיוון</th><th>לקוח</th><th>נציג</th><th>משך</th><th>סטטוס</th><th></th></tr></thead><tbody>' + rows.slice(0, 300).map((c) => vcRow(c, true)).join('') + '</tbody></table></div>' : '<p class="empty">אין שיחות בסינון הזה.</p>') + '</section>';
 }
 document.addEventListener('change', (e) => { const k = e.target && e.target.dataset && e.target.dataset.vcf; if (!k) return; S.f[k] = e.target.value; render(); });
 function vLead(id) {
@@ -15364,6 +15377,9 @@ function vcStatusCard() {
         (V.cdr.last ? '' : '<div class="hint">זו כנראה הסיבה שהמערכת "לא מתממשקת": בפורטל של וויאסנטר ← הגדרות ← CDR / Webhook (או לבקש מהתמיכה של וויאסנטר) — כתובת:<br><code dir="ltr" style="word-break:break-all">' + esc(hook) + '&lt;המפתח מ-VOICENTER_WEBHOOK_SECRET&gt;</code><br>שיטה POST, פורמט JSON. בלי זה השיחות לא נרשמות בלידים, והתותח לא יודע מתי שיחה נגמרה.</div>') +
         (V.cdr.lastError ? '<div class="hint" style="color:var(--open)">שגיאה אחרונה (' + dLabel(dayOf(V.cdr.lastError.at)) + '): ' + esc(V.cdr.lastError.error) + '</div>' : '') + '</td></tr>' +
       '<tr><td>' + ok(reps.length) + '</td><td class="wide"><b>שלוחות</b> — ' + (reps.length ? reps.map(([e, k]) => '<span class="chip">' + esc(e) + ' ← ' + esc(L.resp[k] || k) + '</span>').join(' ') : 'אף שלוחה לא משויכת') + (mine ? '' : '<div class="hint">לך אין שלוחה — "השלוחה של דן במרכזייה" בכרטיס המשתמשים. לכל עובד: משתמשים ← שלוחה.</div>') + '</td></tr>' +
+      (V.mix7 ? '<tr><td>' + ok(V.mix7.rec) + '</td><td class="wide"><b>הקלטות וסיכום AI</b> — מתוך ' + V.mix7.n + ' שיחות בשבוע: <b>' + V.mix7.rec + '</b> עם הקלטה · <b>' + V.mix7.ai + '</b> עם סיכום AI · ' + V.mix7.linked + ' שויכו לליד / לקוח' +
+        (V.mix7.n && !V.mix7.rec ? '<div class="hint" style="color:var(--open)">ההקלטות לא מגיעות: בוויאסנטר — להפעיל הקלטת שיחות, ולבקש מהתמיכה שה-CDR יכלול את הקישור להקלטה (RecordURL).' + (V.lastKeys && V.lastKeys.length ? ' השדות שהגיעו ב-CDR האחרון: <span dir="ltr">' + V.lastKeys.map(esc).join(', ') + '</span>' : '') + '</div>' : '') +
+        (V.mix7.n && !V.mix7.ai ? '<div class="hint">סיכום AI: נשלח רק כשניתוח השיחות (AI) פעיל בחשבון וויאסנטר.</div>' : '') + '</td></tr>' : '') +
       '<tr><td>' + ok(V.popupLast) + '</td><td class="wide"><b>Pop-Up בשיחה נכנסת</b> — ' + (V.popupLast ? 'אחרון ' + dLabel(dayOf(V.popupLast)) : 'לא הוגדר (לא חובה)') + '</td></tr>' +
     '</tbody></table>' + (V.code && mine && S.settings.ownerPhone ? '<div class="row" style="margin-top:8px"><button class="btn small" data-vccall="' + esc(normPhone(S.settings.ownerPhone)) + '">📞 חייג אליי לבדיקה</button><span class="hint">השלוחה שלך מצלצלת, ואז הנייד שלך. אחרי השיחה — "רענן": אמורה להופיע שיחה חדשה ב-CDR.</span></div>' : '')) + '</section>';
 }
