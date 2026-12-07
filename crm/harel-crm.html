@@ -4947,8 +4947,51 @@ function leadDupCard(l, w) {
 }
 /* "בלי קפיצות" (דן, 15/10): ליד שטיפלת בו מהרשימה לא נעלם ממנה מיד — נשאר במקום עם הסטטוס החדש (מעומעם),
    עד שמשנים סינון או יוצאים מהלידים. רק הרשימה המוצגת — ספירות, תצוגות שמורות וייצוא לא מושפעים. */
-const leadKeepSig = () => JSON.stringify([S.division, S.f.leadSt, S.f.leadQ, S.f.leadType, S.f.leadChan, S.f.leadAd, S.f.leadResp, S.f.leadWhen, S.f.leadSort, S.f.leadReach, S.f.leadCost, S.f.leadFrom, S.f.leadTo]);
+const leadKeepSig = () => JSON.stringify([S.division, S.f.leadGrade, S.f.leadSt, S.f.leadQ, S.f.leadType, S.f.leadChan, S.f.leadAd, S.f.leadResp, S.f.leadWhen, S.f.leadSort, S.f.leadReach, S.f.leadCost, S.f.leadFrom, S.f.leadTo]);
 const leadKept = (l) => !!(S.leadKeep && S.leadKeep.has(l.id) && S._lkSig === leadKeepSig());
+/* ══ סיווג פנימי של לידים — פונקציות טהורות (דן 7/12) ══
+   1. לידים מאבינועם — ראשונים, תמיד.  2. A: סכום מבוקש מעל 150,000 + יש נכס + ריבוי אשראים (הוצל״פ / עיקולים / שיקים חוזרים — לא מורידים).
+   3. B: תקין (בלי הוצל״פ / עיקולים / שיקים חוזרים / מוגבל) + יש נכס או רכב + רוצה הלוואה.  4. C: כל השאר.
+   לא מסווגים לפי שם. נתון שחסר — נרשם ב"חסר לסיווג" כדי שהנציג ישלים בשיחה. tests/crm-lead-grade.test.ts */
+const GRADE_MIN = 150000, GRADE_PRI = { A: 1, B: 2, C: 3 };
+/** x: { avinoam, amount (null = לא ידוע), property, car (true / false / null), credits (מספר סוגי אשראי פעילים, null = לא ידוע), negatives (רשימה, null = לא ידוע), wantsLoan } */
+function leadGrade(x) {
+  const amt = x.amount == null ? null : Number(x.amount) || 0, neg = x.negatives || [], why = [], miss = [];
+  const isA = amt != null && amt > GRADE_MIN && x.property === true && (x.credits || 0) >= 2;
+  const isB = !isA && x.negatives != null && !neg.length && (x.property === true || x.car === true) && !!x.wantsLoan;
+  const g = isA ? 'A' : isB ? 'B' : 'C';
+  if (amt != null) why.push('סכום ' + Math.round(amt).toLocaleString('he-IL') + (amt > GRADE_MIN ? ' (מעל 150K)' : '')); else miss.push('סכום מבוקש');
+  if (x.property === true) why.push('יש נכס'); else if (x.car === true) why.push('יש רכב'); if (x.property == null && x.car == null) miss.push('נכס / רכב');
+  if (x.credits != null) why.push(x.credits >= 2 ? 'ריבוי אשראים (' + x.credits + ')' : x.credits === 1 ? 'אשראי אחד' : 'בלי אשראים'); else miss.push('אשראים קיימים');
+  if (x.negatives != null) why.push(neg.length ? neg.join(', ') : 'תקין — בלי הוצל״פ / עיקולים / חזרות'); else miss.push('הוצל״פ / עיקולים / שיקים');
+  return { g, pri: x.avinoam ? 0 : GRADE_PRI[g], avinoam: !!x.avinoam, why, miss };
+}
+/* ══ סוף סיווג פנימי של לידים ══ */
+/* הקלט מהליד: הספק, "הכר את הלקוח" של הליד (או של הלקוח שנפתח ממנו), מה יש לו (נכס / רכב) */
+const _grC = { at: 0, m: new Map() };
+function leadGradeOf(l) {
+  if (!l || leadDiv(l) === 'realestate') return null;
+  if (Date.now() - _grC.at > 2000) { _grC.at = Date.now(); _grC.m = new Map(); } if (_grC.m.has(l.id)) return _grC.m.get(l.id);
+  const x = S.intakes.get(l.id) || (l.clientId && S.intakes.get(l.clientId)) || {}, rq = x.request || {}, cr = x.credit || {}, pr = x.property || {}, car = x.car || {}, biz = x.biz || {};
+  const num = (v) => v == null || v === '' ? null : Number(String(v).replace(/[^\d.]/g, '')) || 0;
+  const amount = [rq.amount, car.amount, biz.amount, l.amount].map(num).find((v) => v != null) ?? null, as = leadAssetsOf(l);
+  const property = as.includes('property') || !!(pr.type || num(pr.value)) || biz.property === true ? true : (pr.type === '' || x.property) ? false : null;
+  const carHas = as.includes('car') || !!(car.maker || num(car.value)) ? true : x.car ? false : null;
+  const cs = [[x.balMortgage, x.oblMortgage], [x.balLoans, x.oblLoans], [x.balNonbank, x.oblNonbank], [x.balOverdraft], [car.lien]], known = cs.some((c) => c.some((v) => v != null && v !== ''));
+  const credits = known ? cs.filter((c) => c.some((v) => num(v) > 0)).length : null;
+  const crKnown = ['execution', 'restricted', 'checks', 'bankruptcy', 'mortReturns', 'bdi'].some((k) => cr[k] != null && cr[k] !== '');
+  const negatives = crKnown || /עיקול|הוצל|שיק/.test(String(cr.notes || '')) ? [cr.execution && 'הוצל״פ', /עיקול/.test(String(cr.notes || '')) && 'עיקולים', (cr.checks || num(cr.mortReturns) > 0) && 'חזרות שיקים / הוראות קבע', cr.restricted && 'חשבון מוגבל', cr.bankruptcy && 'פשיטת רגל', cr.bdi === 'bad' && 'BDI שלילי'].filter(Boolean) : null;
+  const r = leadGrade({ avinoam: leadSupOf(l) === 'אבינועם', amount, property, car: carHas, credits, negatives, wantsLoan: (amount || 0) > 0 || !!leadType(l) });
+  _grC.m.set(l.id, r); return r;
+}
+const gradeChip = (l) => { const r = leadGradeOf(l); if (!r) return ''; return '<span class="chip soft num" title="סיווג פנימי: ' + esc((r.avinoam ? 'אבינועם — ראשון בתור · ' : '') + r.g + ' · ' + r.why.join(' · ') + (r.miss.length ? ' · חסר: ' + r.miss.join(', ') : '')) + '" data-grade="' + r.g + '">' + (r.avinoam ? '⭐ ' : '') + r.g + '</span>'; };
+function leadGradeCard(l) {
+  const r = leadGradeOf(l); if (!r) return '';
+  return '<section class="card" id="leadGrade"><header><h2>סיווג פנימי</h2>' + gradeChip(l) + (r.avinoam ? '<span class="hint">ליד מאבינועם — ראשון בתור</span>' : '') + '</header>' +
+    '<p style="margin:0 0 4px"><b>' + ({ A: 'לקוח A', B: 'לקוח B', C: 'לקוח C' })[r.g] + '</b> · ' + esc(r.why.join(' · ') || '—') + '</p>' +
+    (r.miss.length ? '<p class="hint" style="margin:0;color:var(--open)">חסר לסיווג: ' + esc(r.miss.join(', ')) + ' — להשלים ב"הכר את הלקוח"</p>' : '') +
+    '<p class="hint" style="margin:6px 0 0">A — סכום מעל 150,000 + נכס + ריבוי אשראים (הוצל״פ / עיקולים / חזרות לא מורידים) · B — תקין, נכס או רכב, רוצה הלוואה · C — כל השאר. אבינועם תמיד ראשונים בתור.</p></section>';
+}
 function leadsFiltered(sticky = false) {
   if (sticky && S._lkSig !== leadKeepSig()) { S.leadKeep = new Set(); S._lkSig = leadKeepSig(); }
   const keep = sticky ? leadKept : () => false;
@@ -4968,8 +5011,10 @@ function leadsFiltered(sticky = false) {
   if (f.leadFrom) L2 = L2.filter((l) => dayOf(l.createdAt) >= f.leadFrom);
   if (f.leadTo) L2 = L2.filter((l) => dayOf(l.createdAt) <= f.leadTo);
   if (q) L2 = L2.filter((l) => [l.name, l.city, l.note, l.ad, l.campaign, l.platform, l.marketer, l.email, leadChannel(l), leadClass(l), l.cls, l.supplierStatus, l.supplierLeadId, leadLast(l)].some((v) => String(v || '').includes(q)) || (qd.length >= 3 && normPhone(l.phone).includes(qd)));
-  const sort = st === 'due' ? 'follow' : f.leadSort || 'new';
-  return L2.sort((a, b) => sort === 'follow' ? String(a.followUp || '9').localeCompare(String(b.followUp || '9')) || leadAt(b).localeCompare(leadAt(a)) : sort === 'old' ? leadAt(a).localeCompare(leadAt(b)) : leadAt(b).localeCompare(leadAt(a)));
+  if (f.leadGrade) L2 = L2.filter((l) => { const r = leadGradeOf(l); return r && (f.leadGrade === 'av' ? r.avinoam : r.g === f.leadGrade); });
+  const sort = st === 'due' ? 'follow' : f.leadSort || (S.division === 'realestate' ? 'new' : 'grade');
+  const gp = (l) => { const r = leadGradeOf(l); return r ? r.pri : 9; };
+  return L2.sort((a, b) => sort === 'grade' ? gp(a) - gp(b) || leadAt(b).localeCompare(leadAt(a)) : sort === 'follow' ? String(a.followUp || '9').localeCompare(String(b.followUp || '9')) || leadAt(b).localeCompare(leadAt(a)) : sort === 'old' ? leadAt(a).localeCompare(leadAt(b)) : leadAt(b).localeCompare(leadAt(a)));
 }
 /* ═════════════ מחזור משכנתאות: 3 חודשים לפני סוף בלון (דן, 09/10) ═════════════ */
 const MORTGAGE_PRODUCTS = ['nonbank_mortgage', 'refinance', 'new_mortgage', 'mortgage_declined', 'deal_escort', 'renovation_loan'];
@@ -8735,12 +8780,13 @@ function vLeadsList(seg) {
       '<details class="lfilt"' + (innerWidth > 700 || f.leadType || f.leadChan || f.leadAd || f.leadResp || f.leadWhen ? ' open' : '') + '><summary class="hint">סינון ומיון' + ([f.leadType, f.leadChan, f.leadAd, f.leadResp, f.leadWhen].filter(Boolean).length ? ' (' + [f.leadType, f.leadChan, f.leadAd, f.leadResp, f.leadWhen].filter(Boolean).length + ' פעילים)' : '') + '</summary><div class="row" style="align-items:flex-end">' +
         (S.division === 'realestate' ? '' : sel('fLeadType', 'סוג', [['', 'כל הסוגים'], ...LEAD_TYPES.map((c) => [c, c + ' (' + all.filter((l) => leadTypeIs(l, c)).length + ')']), ...(all.some((l) => leadAssetsOf(l).length >= 2) ? [['+', 'כמה סוגים — נכס + רכב / הכל (' + all.filter((l) => leadTypeIs(l, '+')).length + ')']] : [])], f.leadType)) + sel('fLeadChan', 'מקור / משווק', [['', 'כל המקורות'], ...chans.map((c) => [c, c + ' (' + all.filter((l) => leadChannel(l) === c).length + ')'])], f.leadChan) + sel('fLeadAd', 'מודעה', [['', 'כל המודעות'], ...ads.map((c) => [c, c])], f.leadAd) +
         (S.isCenter ? '' : sel('fLeadResp', 'אחראי', [['', 'כולם'], ['none', 'לא שויך'], ...respEntries(S.division)], f.leadResp)) + sel('fLeadWhen', 'נכנס', [['', 'כל הזמן'], ['d1', 'היום'], ['d7', '7 ימים'], ['dm', 'החודש'], ['d30', '30 ימים']], f.leadWhen) +
-        sel('fLeadSort', 'מיון', [['new', 'החדש ראשון'], ['old', 'הישן ראשון'], ['follow', 'לפי מעקב']], f.leadSort) + '</div></details></section>' +
+        (S.division === 'realestate' ? '' : sel('fLeadGrade', 'סיווג', [['', 'הכל'], ['av', '⭐ אבינועם'], ['A', 'A'], ['B', 'B'], ['C', 'C']], f.leadGrade)) +
+        sel('fLeadSort', 'מיון', [...(S.division === 'realestate' ? [] : [['grade', 'לפי סיווג — אבינועם, A, B, C']]), ['new', 'החדש ראשון'], ['old', 'הישן ראשון'], ['follow', 'לפי מעקב']], f.leadSort || (S.division === 'realestate' ? 'new' : 'grade')) + '</div></details></section>' +
     '<section class="card"><header><h2>' + (f.leadCost ? esc(f.leadCost.k) + ' · ' + ({ all: 'כל הלידים', rel: 'רלוונטיים', signed: 'נחתמו', exec: 'בוצעו' }[f.leadCost.b]) + '</h2><button class="btn small ghost" data-act="costClear">✕ נקה</button><h2 hidden>' : '') + esc(f.leadReach ? ({ 1: 'פגישות זום', 2: 'הגיעו לפגישת זום', 3: 'המשיכו לפרונטלי', 4: 'המשיכו לפרונטלי — הגיעו בפועל' })[f.leadReach] || '' : (chips.find((c) => c[0] === st) || [])[1] || '') + '</h2>' + (f.leadReach ? '<button class="btn small ghost" data-leadst="todo">✕ נקה</button>' : '') + '<span class="pill muted">' + rows.length + '</span></header>' +
       (canAlloc && rows.length ? allocBar(rows) : '') +
       (rows.length ? '<div class="lclegend" aria-label="מקרא צבעים">' + LEAD_ROW_LEGEND.map(([k, v]) => '<span class="lc-' + k + '" style="display:inline-flex;align-items:center"><span class="lcdot"></span>' + v + '</span>').join('') + '<span>לבן — חדש</span></div>' : '') +
       (rows.length ? '' + leadColsPick() + '<div class="scroll"><table class="leads' + leadColsCls() + '"><thead><tr>' + (canAlloc ? '<th style="width:28px"><input type="checkbox" class="cb" data-lselall aria-label="בחר את כל המוצגים"' + (shown.length && shown.every((l) => SEL.has(l.id)) ? ' checked' : '') + '></th>' : '') + '<th>ליד</th><th class="hide-m c-src">מקור</th><th class="hide-m c-st">סטטוס</th><th class="hide-m c-days">בסטטוס</th><th class="hide-m c-resp">אחראי</th><th class="hide-m c-fu">מעקב</th><th class="hide-m c-last">אחרון</th><th class="c-act"><span class="sr">פעולות</span></th></tr></thead><tbody>' +
-        shown.map((l) => '<tr class="clickable' + (leadRowTone(l) ? ' lc-' + leadRowTone(l) : '') + (leadKept(l) && !isLeadOpen(l) ? ' kept' : '') + '" data-lead="' + esc(l.id) + '"' + (leadKept(l) && !isLeadOpen(l) ? ' title="טופל — יירד מהרשימה כשתשנה סינון"' : '') + '>' + (canAlloc ? '<td><input type="checkbox" class="cb" data-lsel="' + esc(l.id) + '"' + (SEL.has(l.id) ? ' checked' : '') + ' aria-label="בחר"></td>' : '') + '<td class="wide c-lead"><div class="lwho">' + avaOf(l.name) + '<div class="lnm"><b>' + esc(l.name || '—') + '</b> ' + (leadAssetsOf(l).length >= 2 ? '<span class="hint" title="מה יש ללקוח">· ' + esc(leadClass(l)) + '</span> ' : '') + (l.supplierStatus ? '<span class="hint" title="הסיווג אצל הספק">· אצל הספק: ' + esc(l.supplierStatus) + '</span> ' : '') + ' <span class="show-m lpill">' + leadPill(l) + '</span>' +
+        shown.map((l) => '<tr class="clickable' + (leadRowTone(l) ? ' lc-' + leadRowTone(l) : '') + (leadKept(l) && !isLeadOpen(l) ? ' kept' : '') + '" data-lead="' + esc(l.id) + '"' + (leadKept(l) && !isLeadOpen(l) ? ' title="טופל — יירד מהרשימה כשתשנה סינון"' : '') + '>' + (canAlloc ? '<td><input type="checkbox" class="cb" data-lsel="' + esc(l.id) + '"' + (SEL.has(l.id) ? ' checked' : '') + ' aria-label="בחר"></td>' : '') + '<td class="wide c-lead"><div class="lwho">' + avaOf(l.name) + '<div class="lnm"><b>' + esc(l.name || '—') + '</b> ' + gradeChip(l) + ' ' + (leadAssetsOf(l).length >= 2 ? '<span class="hint" title="מה יש ללקוח">· ' + esc(leadClass(l)) + '</span> ' : '') + (l.supplierStatus ? '<span class="hint" title="הסיווג אצל הספק">· אצל הספק: ' + esc(l.supplierStatus) + '</span> ' : '') + ' <span class="show-m lpill">' + leadPill(l) + '</span>' +
             '<div class="hint num">' + [l.city ? esc(l.city) : '', dLabel(dayOf(l.createdAt)) + (leadTime(l) ? ' ' + esc(leadTime(l)) : '')].filter(Boolean).join(' · ') + '<span class="show-mid">' + esc(' · ' + leadChannel(l)) + '</span>' + (l.followUp ? '<span class="show-narrow">' + esc(' · מעקב ' + dLabel(l.followUp).slice(0, 5)) + '</span>' : '') + '<span class="show-m">' + esc(' · ' + leadChannel(l)) + (l.followUp ? ' · מעקב ' + dLabel(l.followUp).slice(0, 5) : '') + '</span></div>' +
             (l.clientId || (l.returns || []).length ? '<div>' + (l.clientId ? '<span class="pill actual">לקוח</span> ' : '') + ((l.returns || []).length ? '<span class="pill open" title="אותו טלפון נכנס שוב כליד">נכנס שוב ×' + l.returns.length + '</span>' : '') + '</div>' : '') + '</div></div></td>' +
           '<td class="hide-m c-src">' + esc(leadChannel(l)) + (l.ad ? '<div class="hint">' + esc(l.ad) + '</div>' : '') + '</td><td class="hide-m c-st">' + stSel(l) + (daysIn(l) == null ? '' : '<div class="st-days ' + (daysIn(l) >= 7 && isLeadOpen(l) ? 'lt-open' : 'hint') + '">' + daysIn(l) + ' ימים בסטטוס</div>') + '</td><td class="hide-m num c-days">' + (daysIn(l) == null ? '<span class="hint">—</span>' : '<span class="' + (daysIn(l) >= 7 && isLeadOpen(l) ? 'pill open' : 'hint') + '" title="מאז ' + dLabel(dayOf(stSince(l))) + '">' + daysIn(l) + ' ימים</span>') + '</td><td class="hide-m c-resp">' + respSel(l) + '</td>' +
@@ -8860,7 +8906,7 @@ function vLead(id) {
         (!isRE && creditable(l) ? '<span class="pill ' + CREDIT_TONE[creditOf(l)] + '">זיכוי: ' + CREDIT_ST[creditOf(l)] + '</span>' : '') + '</div>' +
       (w ? '<div class="seg" style="margin-top:10px" role="group" aria-label="פעולה מהירה">' + quick.map(([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>').join('') + '</div>' : '') +
       (!c && S.canClient && l.stage === 'won' ? '<div class="row" style="margin-top:10px"><select class="f" data-linklead="' + esc(l.id) + '" aria-label="קשר ללקוח" style="max-width:240px"><option value="">או קשר ללקוח קיים…</option>' + live(S.clients).filter((k) => k.status !== 'cancelled').sort((a, b) => String(a.name).localeCompare(String(b.name), 'he')).map((k) => '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>').join('') + '</select></div>' : '') + '</section>' +
-    leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + mailsCard(l) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
+    leadGradeCard(l) + leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + mailsCard(l) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
     '<div class="grid2"><section class="card"><header><h2>יומן והערות</h2><span class="pill muted">' + (l.log || []).length + '</span></header>' +
       (w ? '<div class="row"><textarea class="f grow" id="leadNote" rows="2" placeholder="מה היה בשיחה, מה הצעד הבא…"></textarea><button class="btn primary" data-leadnote="' + esc(l.id) + '">הוסף</button></div>' : '') +
       ((l.log || []).length ? '<ul class="log">' + l.log.map((e) => '<li><time>' + dLabel(dayOf(e.at)) + ' ' + esc(hm(e.at)) + '</time><span class="' + (e.auto ? 'auto' : '') + '">' + linkify(e.text) + ' <span class="hint">· ' + esc(e.who || nameOf(e.by)) + '</span></span></li>').join('') + '</ul>' : '<p class="empty">עוד אין הערות.</p>') +
@@ -16988,7 +17034,7 @@ document.addEventListener('change', async (e) => {
     if (el.dataset.leadf && S.view.tab === 'lead') { const l = S.leads.get(S.view.clientId), k = el.dataset.leadf, v = el.value.trim(); if (!l || (l[k] || '') === v) return; return leadPatch(l.id, { [k]: v }, ({ name: 'שם', phone: 'טלפון', email: 'מייל', city: 'עיר' })[k] + ' עודכן: ' + v, true); }
     if (el.dataset.tstatus) { const x = S.tickets.get(el.dataset.tstatus); return write('tickets/' + x.id, { status: el.value, updatedAt: stamp(), closedAt: el.value === 'closed' ? (x.closedAt || stamp()) : null }, 'update'); }
     if (el.id === 'nissimPct') { await write('settings/main', { nissimPct: Number(el.value) }, 'update'); return toast('חלקו של ניסים עודכן'); }
-    const map = { fLeadType: 'leadType', fLeadChan: 'leadChan', fLeadAd: 'leadAd', fLeadResp: 'leadResp', fLeadWhen: 'leadWhen', fLeadSort: 'leadSort', fClientStatus: 'clientStatus', fClientTag: 'clientTag', fClientStage: 'clientStage', fClientOwner: 'clientOwner', fClientAppr: 'clientAppr', fClientResp: 'clientResp', fClientMgr: 'clientMgr', fTxNature: 'txNature', fTxMonth: 'txMonth' };
+    const map = { fLeadType: 'leadType', fLeadChan: 'leadChan', fLeadAd: 'leadAd', fLeadResp: 'leadResp', fLeadWhen: 'leadWhen', fLeadSort: 'leadSort', fLeadGrade: 'leadGrade', fClientStatus: 'clientStatus', fClientTag: 'clientTag', fClientStage: 'clientStage', fClientOwner: 'clientOwner', fClientAppr: 'clientAppr', fClientResp: 'clientResp', fClientMgr: 'clientMgr', fTxNature: 'txNature', fTxMonth: 'txMonth' };
     if (map[el.id]) { S.f[map[el.id]] = el.value; if (['fLeadType', 'fLeadChan'].includes(el.id)) S.f.leadAd = ''; S.f.leadLim = 120; render(); }
   } catch (err) { /* write() כבר הציג הודעה */ }
 });
