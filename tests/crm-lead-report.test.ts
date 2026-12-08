@@ -21,8 +21,8 @@ describe('תקופות', () => {
 })
 
 const lead = (id: string, day: string, platform: string, lv: number, credit = false) => ({ id, day, platform, lv, credit })
-const cl = (id: string, signDay: string | null, fee: number, collected: number, stage: string, status = 'open', sup = 'אבינועם') =>
-  ({ id, signDay, fee, collected, open: ['lost', 'cancelled'].includes(status) ? 0 : Math.max(0, fee - collected), stage, status, sup })
+const cl = (id: string, signDay: string | null, fee: number, collected: number, stage: string, status = 'open', sup = 'אבינועם', shelf = false) =>
+  ({ id, signDay, fee, collected, open: ['lost', 'cancelled'].includes(status) ? 0 : Math.max(0, fee - collected), stage, status, sup, shelf })
 
 describe('הדוח', () => {
   const P = {
@@ -30,9 +30,10 @@ describe('הדוח', () => {
     leads: [lead('l1', '2026-12-06', 'פייסבוק', 3), lead('l2', '2026-12-07', 'פייסבוק', 1), lead('l3', '2026-12-07', 'פייסבוק', 0, true), lead('l4', '2026-12-08', 'גוגל', 0), lead('old', '2026-11-30', 'גוגל', 3)],
     clients: [
       cl('c1', '2026-12-02', 10000, 10000, 'completed', 'won'),          /* החודש, בוצע ושולם */
-      cl('c2', '2026-12-07', 8000, 2000, 'execution'),                    /* השבוע, בוצע, נגבה חלק */
+      cl('c2', '2026-12-07', 8000, 2000, 'execution', 'open', 'אבינועם', true), /* השבוע, היה במדף ובוצע, נגבה חלק */
       cl('c3', '2026-12-08', 6000, 0, 'approved_in_principle', 'open', 'אפטר יו'), /* השבוע, מאושר */
-      cl('c4', '2026-11-20', 5000, 0, 'submitted'),                        /* חודש קודם — במדף */
+      cl('c4', '2026-11-20', 5000, 0, 'submitted', 'hold'),                /* חודש קודם — במדף עכשיו */
+      cl('c7', '2026-10-10', 7000, 0, 'submitted', 'open', 'אבינועם', true), /* היה במדף, חזר לטיפול */
       cl('c5', '2026-12-03', 9000, 0, 'submitted', 'cancelled'),           /* בוטל — לא נספר */
       cl('c6', '2026-10-01', 4000, 4000, 'completed', 'won'),              /* נסגר ושולם — לא במדף */
       cl('p1', null, 0, 0, 'prospect'),                                    /* לא חתם */
@@ -52,10 +53,11 @@ describe('הדוח', () => {
     expect(av).toMatchObject({ n: 2, fee: 18000, collected: 12000, cashRate: 66.7 }); expect(av.exec.n).toBe(2); expect(av.paid.ids).toEqual(['c1'])
     expect(au).toMatchObject({ n: 1, fee: 6000, cashRate: 0 }); expect(au.exec.n).toBe(0)
   })
-  it('המדף: בוצעו מול פוטנציאל; מאושרות', () => {
-    expect(X.shelf.ids.sort()).toEqual(['c2', 'c3', 'c4']) /* c1 נסגר ושולם — יצא מהמדף */
-    expect(X.shelf.exec).toMatchObject({ n: 1, open: 6000 })
-    expect(X.shelf.notExec).toMatchObject({ n: 2, fee: 11000, open: 11000 })
+  it('המדף (דן 8/12 — מה שבהשעיה): בוצעו בפועל · עדיין במדף + הכסף בפוטנציאל · חזרו לטיפול; מאושרות — מהפעילות', () => {
+    expect(X.shelf.ids.sort()).toEqual(['c2', 'c4', 'c7'])
+    expect(X.shelf.exec).toMatchObject({ n: 1, ids: ['c2'], open: 6000 })
+    expect(X.shelf.still).toMatchObject({ n: 1, ids: ['c4'], fee: 5000, open: 5000 })
+    expect(X.shelf.back).toMatchObject({ n: 1, ids: ['c7'], fee: 7000 })
     expect(X.shelf.execPct).toBe(33.3)
     expect(X.approved).toMatchObject({ n: 1, fee: 6000, ids: ['c3'] })
   })
