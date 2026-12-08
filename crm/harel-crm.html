@@ -3110,9 +3110,9 @@ function vClientsInner() {
     const GROUPS = CLIENT_STAGE_GROUPS;
     const byOpen = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(L.product[a.product] || a.service || '').localeCompare(String(L.product[b.product] || b.service || ''), 'he');
     const keys = [...GROUPS, ...new Set(rows.map((c) => c.stage || '').filter((k) => !GROUPS.includes(k)))], held = rows.filter((c) => c.status === 'hold');
-    /* דן 8/12: מה שבמדף (היה "בהשהייה") — לא בתוך השלבים, אלא ברובריקה משלו בסוף */
+    /* דן 8/12: מה שבמדף (היה "בהשהייה") — לא בתוך השלבים ולא מתחתם: רק בלחיצה על "מדף (N)" ("לקוחות שאין לי כרגע מה לעשות איתם") */
     body = keys.map((k) => { const g = rows.filter((c) => (c.stage || '') === k && c.status !== 'hold').sort(byOpen); return g.length ? '<section class="card"><header><h2>' + esc(L.stage[k] || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' +
-      (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') + shelfSection(held) || '<section class="card"><p class="empty">אין לקוחות להצגה</p></section>';
+      (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') + (held.length ? '<p class="hint" style="margin:8px 0 0">' + held.length + ' תיקים במדף לא מוצגים כאן — <button class="xlink" data-cview="shelf">מדף (' + held.length + ')</button></p>' : '') || '<section class="card"><p class="empty">אין לקוחות להצגה</p></section>';
   }
   return '<div class="row"><div class="grow"><h1>לקוחות</h1><p class="hint">' + all.length + ' לקוחות · לחיצה על שורה פותחת את כרטיס הלקוח' + (f.clientView === 'table' && f.clientStatus ? ' · <b>מוצגים רק "' + esc(L.status[f.clientStatus]) + '"</b> — סגורים ב"הסתיימו"' : '') + '</p></div>' +
     (S.canTask ? '<button class="btn primary" data-act="newCall">+ שיחת מכירה</button>' : '') + (S.canClient ? '<button class="btn" data-act="newClient">+ לקוח חדש</button>' : '') + '<button class="btn" data-act="clientsPdf">PDF לטיפול</button>' + (S.isOwner ? '<button class="btn" data-act="exportClients">ייצוא ל-CSV</button>' : '') + '</div>' +
@@ -3186,8 +3186,8 @@ function doneBoard(mineC, who) {
     (list.length ? '<div class="scroll"><table><tbody>' + list.slice(0, 12).map((c) => { const m = clientMoney(c);
       return '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide"><b>' + esc(c.name) + '</b><div class="hint">' + esc(c.service || L.product[c.product] || '') + ((c.closedAt || c.updatedAt) && key !== 'hold' ? ' · ' + dLabel(dayOf(c.closedAt || c.updatedAt)) : '') + (key === 'hold' && c.holdReason ? ' · ' + esc(c.holdReason) : '') + '</div></td><td>' + respChip(c.resp) + '</td>' +
         (S.isOwner ? '<td>' + (key === 'owe' ? money(m.open, { tone: 'expected' }) : key === 'paid' ? money(m.collected, { tone: 'actual' }) : money(m.fee)) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' + (list.length > 12 ? '<p class="hint">ועוד ' + (list.length - 12) + '</p>' : '') : '<p class="empty">אין</p>') + '</section>';
-  return (hold.length ? '<section style="margin-top:16px" id="shelfBoard"><div class="row"><h2 class="grow">מדף' + (who ? ' · ' + esc(L.resp[who] || who) : '') + '</h2><span class="hint">תיקים שהועברו למדף — לא בטיפול שוטף, עם הסיבה</span></div><div style="margin-top:8px">' + card('במדף', hold, 'locked', 'hold', S.isOwner ? 'שכ״ט ' + plain(hold.reduce((a, c) => a + clientMoney(c).fee, 0)) : '') + '</div></section>' : '') +
-    '<section style="margin-top:16px"><div class="row"><h2 class="grow">הסתיימו' + (who ? ' · ' + esc(L.resp[who] || who) : '') + '</h2><span class="hint">לקוחות שכבר קיבלו את הכסף</span></div><div class="grid2" style="margin-top:8px">' +
+  /* המדף — רק בלחיצה (לשונית "מדף (N)"), לא בלוח */
+  return '<section style="margin-top:16px"><div class="row"><h2 class="grow">הסתיימו' + (who ? ' · ' + esc(L.resp[who] || who) : '') + '</h2><span class="hint">לקוחות שכבר קיבלו את הכסף</span></div><div class="grid2" style="margin-top:8px">' +
     card('קיבלו — עוד לא נגבה הכל', owe, 'expected', 'owe', 'פתוח ' + plain(owe.reduce((a, c) => a + clientMoney(c).open, 0))) +
     card('קיבלו ונגבה במלואו', paid, 'actual', 'paid', 'נגבה ' + plain(paid.reduce((a, c) => a + clientMoney(c).collected, 0))) + '</div></section>';
 }
@@ -11654,7 +11654,7 @@ async function ldrAutoTick() {
     const prevAnchor = ldrShift(kind, today(), -1), R = ldrRange(kind, prevAnchor); if (sent[kind] && sent[kind] >= R.from) continue;
     sent[kind] = R.from; ch = true; await write('settings/main', { ldrSent: sent }, 'update').catch(() => {});
     const D = ldrData(kind, prevAnchor);
-    await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'owner', text: ldrText(D), dedup: 'ldr-auto:' + kind + ':' + R.from }) }).catch(() => {});
+    await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'owner', text: ldrText(D), dedup: 'ldr-auto:' + kind + ':' + R.from + ':' + normPhone(S.settings.ownerPhone || '') }) }).catch(() => {});
   }
   return ch;
 }

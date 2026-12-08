@@ -70,11 +70,11 @@ try {
   assert(/בוצעו בפועל/.test(await page.textContent('#ldrShelf')) && /כסף שנשאר בפוטנציאל/.test(await page.textContent('#ldrShelf')) && /עדיין במדף/.test(await page.textContent('#ldrShelf')), 'כרטיס המדף: בוצעו בפועל / עדיין במדף / פוטנציאל / חזרו לטיפול')
   assert(await page.isVisible('#ldrCost'), 'עלות הלידים מתחילת החודש (לבעלים): עלות · שולם · יתרה')
 
-  step('לקוחות: "מדף" במקום "השעיה" — רובריקה משלו')
+  step('לקוחות: "מדף" במקום "השעיה" — רק בלחיצה על "מדף (N)"')
   await page.evaluate(() => { S.f.clientView = 'table'; S.f.clientStatus = ''; go('clients') }); await page.waitForTimeout(400)
   const c3 = 'עסקה e2eldr-c3-' + RUN
-  assert(await page.locator('#shelfSection', { hasText: c3 }).count() === 1, 'לפי שלב: התיק במדף ברובריקת "מדף" בסוף, לא בתוך השלב')
-  assert(await page.locator('section.card:not(#shelfSection)', { hasText: c3 }).count() === 0, 'ולא בשלב "הוגש לגוף מממן"')
+  assert(await page.locator('#main', { hasText: c3 }).count() === 0, 'לפי שלב: התיק במדף לא מוצג — לא בשלב ולא מתחת (דן: "מדף רק בלחיצת כפתור")')
+  assert(/תיקים במדף לא מוצגים כאן/.test(await page.textContent('#main')), 'רק שורה: "N תיקים במדף לא מוצגים כאן — מדף (N)"')
   await page.click('[data-cview="shelf"]'); await page.waitForSelector('#shelfSection')
   assert(/מדף \(\d+\)/.test(await page.textContent('[data-cview="shelf"]')) && (await page.textContent('#shelfSection')).includes(c3), 'לשונית "מדף (N)"')
   await page.evaluate((id) => go('client', id), 'e2eldr-c3-' + RUN); await page.waitForTimeout(400)
