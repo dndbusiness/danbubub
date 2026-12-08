@@ -3,6 +3,7 @@
  * כדי שיומן השינויים (audit_log) יידע מי כתב.
  */
 import { sql, withActor } from '@/lib/db'
+import { ensureCrmIndexes } from '@/lib/crm/perf'
 import { applySet, applyUpdate, docsFromDump, parsePath, type BackupDump, type CrmDoc } from '@/lib/crm/docs.js'
 import { isOwnerSession, memberId, pickMember, type CrmSession } from '@/lib/crm/auth'
 
@@ -15,6 +16,7 @@ export interface Change { coll: string; id: string; seq: number; data: CrmDoc | 
  * האחרונות (הדף מתעלם ממה שלא השתנה).
  */
 export async function changesSince(after: number, colls: string[] | null, limit = 5000): Promise<Change[]> {
+  void ensureCrmIndexes() /* פעם אחת לשרת — אינדקס על updated_at, בלעדיו המשיכה סורקת את כל הטבלה */
   const rows = await sql<{ coll: string; doc_id: string; seq: string; data: CrmDoc; deleted: boolean }[]>`
     select coll, doc_id, seq::text, data, deleted_at is not null as deleted
     from crm_docs

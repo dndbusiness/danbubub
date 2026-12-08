@@ -21,7 +21,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { sql } from '@/lib/db'
 import { normalizeIsraeliId, idVerifyCheck, ID_MAX_TRIES,
   canResendOtp, cleanNotes, cleanPrefill, expiryFrom, groupByDocument, identityCheck, isSignDraft, maskEmail, maskPhone, MAX_SIGN_EVENTS, OTP_MAX_ATTEMPTS, OTP_TTL_MS, otpChannel, otpState,
-  pdfSignerHash, renderAgreement, signEvent, signState, waTarget, withClientDocs, withNotes,
+  pdfSignerHash, renderAgreement, signEvent, signState, waTarget, withAuditPage, withClientDocs, withNotes,
   SIGN_CATEGORIES, validateSigners, validateSubmission, type FieldValue, type Prefill, type SignCategory, type SignerInput, type SignEvent, type SignState, type Submission,
 } from '@/lib/rules/sign'
 import { writeDoc } from '@/lib/crm/store'
@@ -490,15 +490,15 @@ export async function finalizeEnvelope(id: string, now: Date, justSigned?: strin
   if (!fileId) {
     try {
       if (env.source_file_id && env.pdf_fields) {
-        // טופס PDF: החתימות על המסמך המקורי + עמוד התיעוד בסוף
+        // טופס PDF: החתימות על המסמך המקורי + עמוד התיעוד בסוף — רק בהסכם התקשרות (withAuditPage)
         const src = await readStoredFile(env.source_file_id)
         if (!src) throw new Error('המסמך המקורי לא נמצא במסד')
         const stamped = await stampPdf(src.bytes, env.pdf_fields, signed.map((r) => ({
           order: r.signer_order, name: String(r.signer_name ?? ''), idNumber: String(r.signer_id_number ?? ''), signedAt: new Date(r.signed_at!),
           signaturePng: String(r.signature_png ?? ''), values: r.field_values ?? {},
         })))
-        const auditPath = await renderPdf(`${internalBaseUrl()}/s/print/${env.id}?k=${printKey(env.id)}&audit=1`, `sign-${env.id}-audit.pdf`)
-        fileId = await storeFile(await appendPdf(stamped, await readFile(auditPath)), fileName, 'application/pdf', 'sign')
+        const out = withAuditPage(env.category) ? await appendPdf(stamped, await readFile(await renderPdf(`${internalBaseUrl()}/s/print/${env.id}?k=${printKey(env.id)}&audit=1`, `sign-${env.id}-audit.pdf`))) : stamped
+        fileId = await storeFile(out, fileName, 'application/pdf', 'sign')
       } else {
         const path = await renderPdf(`${internalBaseUrl()}/s/print/${env.id}?k=${printKey(env.id)}`, `sign-${env.id}.pdf`)
         fileId = await storeLocalFile(path, fileName, 'application/pdf', 'sign')

@@ -113,6 +113,17 @@ try {
   assert(/להסרה השב\/י "הסר"$/.test(toDan[2]), 'חימום: עם שורת ההסרה')
   assert(/נשלחו 3/.test(await page.textContent('#waTestsCard')), 'במסך: "נשלחו 3 → ' + await page.evaluate(() => S.wtLast.msg) + '"')
 
+  step('🗑 מחיקת שיחה — דן בלבד')
+  await page.evaluate((PF) => { S.f.waTab = 'chats'; S.f.waCur = normPhone(PF); go('wa') }, PF); await page.waitForSelector('[data-wadel]')
+  const nMsg = await page.evaluate((PF) => live(S.waMsgs).filter((m) => normPhone(m.phone) === normPhone(PF)).length, PF)
+  page.once('dialog', (d) => d.accept()); await page.click('[data-wadel]')
+  await page.waitForFunction((PF) => !S.waChats.get(normPhone(PF)) || S.waChats.get(normPhone(PF)).deletedAt || !live(S.waChats).some((c) => normPhone(c.phone) === normPhone(PF)), PF, { timeout: 20000 })
+  await page.waitForFunction((PF) => !live(S.waMsgs).some((m) => normPhone(m.phone) === normPhone(PF)), PF, { timeout: 20000 })
+  assert(nMsg > 0, 'השיחה עם הגוף ו-' + nMsg + ' ההודעות שלה נמחקו מהמערכת')
+  const notDan = await page.evaluate(async (PF) => { const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'deleteChat', phone: PF }) }); return r.status }, PF)
+  assert(notDan === 200, 'דן — מותר (' + notDan + ')')
+  await page.evaluate(() => { S.f.waTab = 'tests' })
+
   step('נייד 390px')
   await page.setViewportSize({ width: 390, height: 860 }); await page.evaluate(() => go('wa')); await page.waitForTimeout(400)
   const to = await page.evaluate(() => { const e = document.querySelector('#waTestsCard bdi'); const r = document.createRange(); r.selectNodeContents(e); const rs = [...r.getClientRects()]; return { t: e.textContent, ltr: getComputedStyle(e).direction } })

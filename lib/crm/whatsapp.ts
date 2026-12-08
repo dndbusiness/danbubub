@@ -172,6 +172,15 @@ export async function handleGreenWebhook(body: unknown, now: Date) {
 
 /** מי ששולח לבד (לא איש צוות): הבוט, אישור קבלה, מנהל המשרד, חימום לידים */
 export const isAutoSender = (by: string) => /^(whatsapp|wa-|warm)/.test(String(by ?? ''))
+/** מחיקת שיחה (דן 8/12 — לדן בלבד): השיחה וכל ההודעות של המספר — מחיקה רכה (deleted_at), כמו כל מחיקה במערכת.
+    הודעה חדשה מאותו מספר פותחת שיחה חדשה; ההודעות שנמחקו לא חוזרות. מחזיר כמה הודעות נמחקו */
+export async function deleteChat(phone0: string): Promise<{ ok: boolean; messages: number; error?: string }> {
+  const phone = fromWa(phone0); if (!/^0\d{8,9}$/.test(phone)) return { ok: false, messages: 0, error: 'מספר לא תקין' }
+  const msgs = await sql<{ doc_id: string }[]>`update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq')
+    where coll = 'waMsgs' and deleted_at is null and data->>'phone' = ${phone} returning doc_id`
+  await sql`update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq') where coll in ('waChats', 'waPending') and doc_id = ${phone} and deleted_at is null`
+  return { ok: true, messages: msgs.length }
+}
 export interface WaSend { phone: string; leadId?: string | null; clientId?: string | null; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } | null; by: string; /** אותו מפתח = נשלח פעם אחת */ dedup?: string }
 export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string; dup?: boolean }> {
   /* Meta (ה-API הרשמי) כשמוגדר; אחרת Green-API — שם אין חלון 24 שעות ואין תבניות */

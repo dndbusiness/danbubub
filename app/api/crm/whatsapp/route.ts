@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
-import { sendWa } from '@/lib/crm/whatsapp'
+import { deleteChat, sendWa } from '@/lib/crm/whatsapp'
 import { saveWaDoc } from '@/lib/crm/wa-docs'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
 import { cleanTests, serverTests, testWrap } from '@/lib/rules/wa-tests'
@@ -78,6 +78,11 @@ export async function POST(req: Request) {
     const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
     const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
     return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
+  }
+  /* מחיקת שיחה — לדן בלבד (דן 8/12) */
+  if (b && b.action === 'deleteChat') {
+    if (s.r !== 'owner' || s.k !== 'dan') return NextResponse.json({ ok: false, error: 'רק דן יכול למחוק שיחות' }, { status: 403 })
+    const r = await deleteChat(String(b.phone ?? '')); return NextResponse.json(r, { status: r.ok ? 200 : 400 })
   }
   /* הודעות בדיקה: לנייד של דן בלבד, אחת אחרי השנייה, דרך תיבת היוצא. לא ללקוח ולא לכרטיס */
   if (b && b.action === 'test') {

@@ -8563,7 +8563,7 @@ function vWa(onlyOpen) {
   const ch = cur && S.waChats.get(cur), l = ch && ch.leadId && S.leads.get(ch.leadId), k = ch && ch.clientId && S.clients.get(ch.clientId);
   return head + '<div class="wagrid"><section class="card walist"><header><h2>שיחות</h2>' + (waUnread() ? '<span class="pill open">' + waUnread() + '</span>' : '') + '</header><input class="f search" type="search" id="fWaQ" value="' + esc(S.f.waQ || '') + '" placeholder="חיפוש שם / טלפון / הודעה" style="width:100%;margin-bottom:8px">' +
       (C.length ? C.map((c) => '<button class="wachat' + (c.id === cur ? ' on' : '') + '" data-wachat="' + esc(c.id) + '"><span class="grow"><b>' + esc(who(c)) + '</b><br><small class="hint">' + (c.lastDir === 'out' ? 'את/ה: ' : '') + esc(String(c.lastText || '').slice(0, 60)) + '</small></span><span class="hint num" style="text-align:end">' + (c.lastAt ? (dayOf(c.lastAt) === today() ? hm(c.lastAt) : dLabel(dayOf(c.lastAt)).slice(0, 5)) : '') + (n(c.unread) ? '<br><span class="pill open">' + n(c.unread) + '</span>' : '') + '</span></button>').join('') : '<p class="empty">עוד אין שיחות.</p>') + '</section>' +
-    '<section class="card wamain">' + (ch ? '<header><h2>' + esc(who(ch)) + '</h2><span class="hint num" dir="ltr">' + esc(ch.phone) + '</span>' + (ch.party ? '<span class="pill committed">🏦 ' + esc(ch.party.org || 'גוף') + '</span>' : '') + '<span class="grow"></span>' + (S.canTask && !ch.staff ? '<button class="btn small" data-waassign="' + esc(ch.id) + '" title="לאיזה כרטיס ההודעות מהמספר הזה הולכות">שייך</button>' : '') + (l ? '<button class="btn small ghost" data-leadopen="' + esc(l.id) + '">לכרטיס הליד ←</button>' : k ? '<button class="btn small ghost" data-client="' + esc(k.id) + '">לכרטיס הלקוח ←</button>' : '') + '</header>' + waThread(ch.phone, (k ? 'client:' + k.id : l ? 'lead:' + l.id : ''), 0)
+    '<section class="card wamain">' + (ch ? '<header><h2>' + esc(who(ch)) + '</h2><span class="hint num" dir="ltr">' + esc(ch.phone) + '</span>' + (ch.party ? '<span class="pill committed">🏦 ' + esc(ch.party.org || 'גוף') + '</span>' : '') + '<span class="grow"></span>' + (S.canTask && !ch.staff ? '<button class="btn small" data-waassign="' + esc(ch.id) + '" title="לאיזה כרטיס ההודעות מהמספר הזה הולכות">שייך</button>' : '') + (S.isDan ? '<button class="btn small ghost" data-wadel="' + esc(ch.id) + '" title="מחיקת השיחה וכל ההודעות שלה (דן בלבד)">🗑 מחק</button>' : '') + (l ? '<button class="btn small ghost" data-leadopen="' + esc(l.id) + '">לכרטיס הליד ←</button>' : k ? '<button class="btn small ghost" data-client="' + esc(k.id) + '">לכרטיס הלקוח ←</button>' : '') + '</header>' + waThread(ch.phone, (k ? 'client:' + k.id : l ? 'lead:' + l.id : ''), 0)
       : '<p class="empty">בחר שיחה.</p>') + '</section></div>';
 }
 /* דן 30/11: "שהכל ישלח מהוואטסאפ הזה" — כל כפתור וואטסאפ במערכת (קישור wa.me) שולח מהמספר של העסק דרך השרת:
@@ -15736,8 +15736,15 @@ function devDrawer() {
 }
 /* וויאסנטר: "חייג מהמרכזייה" — המרכזייה מצלצלת לשלוחה שלך ואז ללקוח (app/api/crm/call). מופיע רק כשיש קוד בשרת ושלוחה לך */
 /* ref = 'lead:<id>' / 'client:<id>' — חוזר ב-CDR (var_leadId) כך שהשיחה נרשמת בוודאות בליד הנכון */
-const vcBtn = (phone, big, ref) => !phone || !window.__harelServer ? '' : S.vcOn ? '<button type="button" class="btn small' + (big ? '' : ' ghost') + '" data-vccall="' + esc(normPhone(phone)) + '"' + (ref ? ' data-vcref="' + esc(ref) + '"' : '') + ' title="המרכזייה מצלצלת לשלוחה שלך, וכשאתה עונה — מחייגת ללקוח">☎ מהמרכזייה</button>'
+/* דן 8/12 ("עבד עד אתמול"): כשהבדיקה בטעינה לא חזרה (השרת איטי) — הכפתור מופיע בכל זאת, והשרת אומר בחיוג מה חסר. מוסתר רק כשהשרת ענה שאין */
+const vcBtn = (phone, big, ref) => !phone || !window.__harelServer ? '' : S.vcOn !== false ? '<button type="button" class="btn small' + (big ? '' : ' ghost') + '" data-vccall="' + esc(normPhone(phone)) + '"' + (ref ? ' data-vcref="' + esc(ref) + '"' : '') + ' title="המרכזייה מצלצלת לשלוחה שלך, וכשאתה עונה — מחייגת ללקוח">☎ מהמרכזייה</button>'
   : big && S.vcWhy === 'ext' ? '<button type="button" class="btn small ghost" disabled title="בהגדרות ← משתמשים ← שלוחה במרכזייה">☎ לא הוגדרה שלוחה</button>' : '';
+/* האם החיוג מהמרכזייה פעיל למי שנכנס. תשובה שלא הגיעה (שרת איטי / ניתוק) — מנסים שוב, עד 6 פעמים; בינתיים הכפתור מוצג */
+function vcOnLoad(n = 0) {
+  fetch('/api/voicenter/call', { cache: 'no-store', signal: AbortSignal.timeout(15000) }).then((r) => r.ok || r.status === 401 ? r.json() : Promise.reject(new Error(String(r.status))))
+    .then((j) => { S.vcOn = !!j.enabled; S.vcWhy = j.reason || null; if (j.reason === 'login' && n < 6) { S.vcOn = undefined; setTimeout(() => vcOnLoad(n + 1), 20000); } render(); })
+    .catch(() => { if (n < 6) setTimeout(() => vcOnLoad(n + 1), 20000); });
+}
 async function vcCall(phone, ref) {
   if (S._vcLock && Date.now() < S._vcLock) return toast('רגע — החיוג הקודם עוד יוצא'); S._vcLock = Date.now() + 5000;
   const [k, id] = String(ref || '').split(':'), body = k === 'lead' ? { leadId: id, phone } : k === 'client' ? { clientId: id, phone } : { phone };
@@ -15763,7 +15770,7 @@ function cannonQueue(withNA) {
     .sort((a, b) => Number((b.stage || 'new') === 'new') - Number((a.stage || 'new') === 'new') || leadAt(b).localeCompare(leadAt(a)));
 }
 function cannonOpen() {
-  if (!S.vcOn) return toast(S.vcWhy === 'ext' ? 'לא הוגדרה לך שלוחה במרכזייה (הגדרות ← משתמשים)' : 'המרכזייה לא מחוברת — הגדרות ← "מרכזייה — מצב החיבור"');
+  if (S.vcOn === false) return toast(S.vcWhy === 'ext' ? 'לא הוגדרה לך שלוחה במרכזייה (הגדרות ← משתמשים)' : 'המרכזייה לא מחוברת — הגדרות ← "מרכזייה — מצב החיבור"');
   S.cannon = { on: false, cur: null, skip: [], withNA: false, done: 0, log: [] }; cannonPaint();
 }
 function cannonClose() { if (S.cannon) S.cannon.on = false; clearTimeout(S._cannonT); S.cannon = null; const el = document.getElementById('cannon'); if (el) el.remove(); render(); }
@@ -16234,6 +16241,9 @@ document.addEventListener('click', async (e) => {
     if (d.wasendtpl) return waSend(d.wasendtpl, true);
     if (d.wachat) { S.f.waCur = d.wachat; return render(); }
     if (d.watab) { S.f.waTab = d.watab; return render(); }
+    if (d.wadel) { if (!S.isDan) return; const ch = S.waChats.get(d.wadel) || { phone: d.wadel }; if (!confirm('למחוק את השיחה עם ' + (ch.name || ch.phone) + ' וכל ההודעות שלה? (נמחק מהמערכת, לא מהטלפון של הלקוח)')) return;
+      const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'deleteChat', phone: ch.phone || d.wadel }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור לשרת' }));
+      if (!r.ok) return toast(r.error || 'לא נמחק'); S.f.waCur = null; toast('השיחה נמחקה · ' + r.messages + ' הודעות'); return render(); }
     if (d.wadocf) { S.f.waDocF = d.wadocf; return render(); }
     if (d.wadocsave) return waDocSave(d.wadocsave);
     if (d.wachatgo) { S.f.waTab = 'chats'; S.f.waCur = d.wachatgo; return render(); }
@@ -17161,7 +17171,7 @@ async function boot() {
   /* ניתוחי Claude (sample) — בשרת רק כשמוגדר מפתח; אחרת הכפתורים מוסתרים במקום להופיע ולהיכשל */
   S.ai = !!(await claude.use('sample').catch(() => null)); document.body.classList.toggle('noai', !S.ai);
   if (window.__harelServer && S.isDan) fetch('/api/crm/meta', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.metaOn = !!j.enabled; if (!S.metaOn) setTimeout(fbWeeklyTask, 5000); }).catch(() => {});
-  if (window.__harelServer) fetch('/api/voicenter/call', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.vcOn = !!j.enabled; S.vcWhy = j.reason || null; render(); }).catch(() => {});
+  if (window.__harelServer) vcOnLoad();
   /* כל מי ששותף בהרשאת עריכה טוען את כל הנתונים; מה שמוצג נקבע לפי מי שנכנס במסך הכניסה */
   const colls = ['owner', 'admin'].includes(S.level) ? COLL : COLL.filter((c) => !OWNER_READ.includes(c));
   let pending = colls.length + 1;

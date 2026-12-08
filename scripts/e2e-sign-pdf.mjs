@@ -2,7 +2,7 @@
  * בדיקת קצה-לקצה — טפסים מ-PDF (מפרט "מערכת טפסים" של WISE, 019):
  *   העלאה (איחוד 2 קבצים, דחיית קובץ שאינו PDF) → תבנית בספרייה (שדות לשני לווים) →
  *   שליחה מתבנית ללקוח → לווה 1 ממלא וחותם בדף (pdf.js, מילוי חי, שדה חובה) → לווה 2 →
- *   PDF חתום = המקור + החתימות והטקסט במקומם + עמוד תיעוד → מסמך מזדמן למתעניין → מחיקה.
+ *   PDF חתום = המקור + החתימות והטקסט במקומם (בלי עמוד תיעוד — רק בהסכם התקשרות) → מסמך מזדמן למתעניין → מחיקה.
  * נתונים סינתטיים בלבד (לקוח/ליד "בדיקה E2E", מיילים ב-example.com). מנקה אחריו.
  *
  *   BASE_URL=http://localhost:3000 DATABASE_URL=… node scripts/e2e-sign-pdf.mjs
@@ -128,18 +128,18 @@ try {
   const [done] = await sql`select status, pdf_file_id, finalize_error from sign_envelopes where id = ${sent.body.envelopeId}`
   assert(done.status === 'completed' && done.pdf_file_id, 'הושלם, ה-PDF החתום במסד' + (done.finalize_error ? ` (הערה: ${done.finalize_error})` : ''))
 
-  step('ה-PDF החתום: המקור + החתימות והטקסט במקומם + עמוד תיעוד')
+  step('ה-PDF החתום: המקור + החתימות והטקסט במקומם — טופס בנק, לא הסכם: בלי עמוד תיעוד (דן 8/12)')
   const r = await page.request.get(`${BASE}/api/files/${done.pdf_file_id}`)
   const bytes = Buffer.from(await r.body())
   if (OUT) writeFileSync(path.join(OUT, 'signed.pdf'), bytes)
   const doc = await PDFDocument.load(bytes)
-  assert(doc.getPageCount() >= 3 && doc.getPageCount() <= 4, `2 עמודי הטופס + עמודי תיעוד (עם ציר הזמן — 1-2 עמודים): ${doc.getPageCount()}`)
+  assert(doc.getPageCount() === 2, `רק 2 עמודי הטופס — בלי עמוד תיעוד: ${doc.getPageCount()}`)
   const parsed = await new PDFParse({ data: bytes }).getText()
   const text = parsed.text
   assert(text.includes('Bank form A') && text.includes('Bank form B'), 'הטקסט המקורי של הטופס נשמר (לא תמונה)')
   assert(text.includes('000000018') && text.includes('123-456789') && text.includes('Avi Levi'), 'ת"ז, מספר החשבון ושם הלווה השני — טקסט על הטופס')
   assert(text.includes('ןהכ הנד') || text.includes('דנה כהן'), 'השם העברי על הטופס')
-  assert(text.includes('עמוד תיעוד חתימה') || text.includes('הדימעת דומע'), 'עמוד התיעוד בסוף')
+  assert(!text.includes('עמוד תיעוד חתימה') && !text.includes('הדימעת דומע'), 'אין עמוד תיעוד (התיעוד נשמר במערכת)')
   const [rowLock] = await sql`select field_values from sign_requests where envelope_id = ${sent.body.envelopeId} and signer_order = 1`
   assert(rowLock.field_values.acc === '123-456789' && rowLock.field_values.ok === '1', 'מה שלווה 1 מילא נשמר (ונעול)')
   const again = await sp.request.post(sent.body.links[0].url.replace('/s/', '/api/s/'), { data: { name: 'x', idNumber: '000000018', signature: 'data:image/png;base64,AA', agree: true } })
