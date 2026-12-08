@@ -42,3 +42,11 @@ it('הנוסח בדף זהה לשרת', () => {
   expect(page).toContain("CLIENT_DOCS_TITLE = '" + CLIENT_DOCS_TITLE + "'")
   expect(page).toContain("CLIENT_DOCS_CLAUSE = '" + CLIENT_DOCS_CLAUSE + "'")
 })
+
+describe('עמוד תיעוד החתימה — רק בהסכם התקשרות (דן 8/12)', () => {
+  it('הסכם — כן; טפסי בנק / קרן / ייפוי כוח / כללי — לא', async () => {
+    const { withAuditPage } = await import('../lib/rules/sign.js')
+    expect(withAuditPage('agreement')).toBe(true); expect(withAuditPage(null)).toBe(true)
+    for (const c of ['bank', 'fund', 'insurance', 'poa', 'general']) expect(withAuditPage(c), c).toBe(false)
+  })
+})

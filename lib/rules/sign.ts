@@ -127,6 +127,9 @@ export const SIGN_CATEGORIES = {
   agreement: 'הסכם התקשרות', bank: 'טפסי בנק', fund: 'טפסי קרן', insurance: 'ביטוח', poa: 'ייפוי כוח', general: 'כללי',
 } as const
 export type SignCategory = keyof typeof SIGN_CATEGORIES
+/** עמוד תיעוד החתימה ב-PDF — רק בהסכם ההתקשרות עם הלקוח (דן 8/12: "בהחתמה על מסמך שהוא לא הסכם — אין צורך בדף פירוט ההחתמות").
+    התיעוד נשמר במערכת בכל מקרה (אירועים, טביעות) — רק לא נכנס לקובץ */
+export const withAuditPage = (category: string | null | undefined) => (category ?? 'agreement') === 'agreement'
 
 export interface SignerInput { label: string; name?: string | null; email?: string | null; phone?: string | null; requireOtp?: boolean; verifyId?: boolean; fields?: Record<string, FieldValue>; prefill?: unknown }
 

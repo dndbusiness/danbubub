@@ -1,6 +1,6 @@
 -- ══════════════════════════════════════════════════════════════════════════
 -- מערכת הכספים של הר-אל — סכימה מלאה בקובץ אחד.
--- נוצר אוטומטית מ-30 קבצים ע"י scripts/build-sql-bundle.mjs. אין לערוך כאן.
+-- נוצר אוטומטית מ-31 קבצים ע"י scripts/build-sql-bundle.mjs. אין לערוך כאן.
 -- להדביק ב-SQL editor של בסיס הנתונים ולהריץ פעם אחת, על מסד ריק (או מהדפדפן: /crm → "הקמת מסד הנתונים").
 -- ריצה שנייה נכשלת על טיפוסים וטבלאות שכבר קיימים — שינויי סכימה אחר כך: migration עם גיבוי (הנחיה 10).
 -- ══════════════════════════════════════════════════════════════════════════
@@ -2117,6 +2117,18 @@ comment on table sign_templates is 'תבנית PDF לחתימה: קובץ + שד
 alter table outbox drop constraint if exists outbox_channel_check;
 alter table outbox add constraint outbox_channel_check
   check (channel in ('email', 'whatsapp', 'calendar', 'drive', 'sheets', 'gmail_forward', 'sms'));
+
+-- ─── db/schema/021_crm_docs_perf.sql ───────────────────────────────────
+-- ════════════════════════════════════════════════════════════════════════════
+-- 021 — אינדקסים לביצועים של crm_docs (דן 8/12: השרת נתקע — "canceling statement due to statement timeout"
+-- ב-/api/crm/sync ובוואטסאפ). לא הרסני: רק אינדקסים, בלי שינוי בנתונים. נוצר גם אוטומטית מהשרת (lib/crm/perf.ts).
+--   updated_at — משיכת השינויים (seq > X או עודכן בשתי הדקות האחרונות) הייתה סורקת את כל הטבלה בכל משיכה של כל משתמש.
+--   phone / wamid — חיפוש הודעות וואטסאפ לפי מספר / מזהה הודעה (webhook, בוט, מנהל המשרד) — בלי לסרוק את כל ההודעות.
+-- כאן בלי CONCURRENTLY (רץ גם בתוך טרנזקציה — db/bundle.sql); השרת עצמו יוצר אותם CONCURRENTLY כשחסרים.
+-- ════════════════════════════════════════════════════════════════════════════
+create index if not exists crm_docs_updated_idx on crm_docs (updated_at);
+create index if not exists crm_docs_wa_phone_idx on crm_docs ((data->>'phone')) where coll in ('waMsgs', 'waAsks');
+create index if not exists crm_docs_wa_wamid_idx on crm_docs ((data->>'wamid')) where coll = 'waMsgs';
 
 -- ─── db/views/001_base.sql ─────────────────────────────────────────────
 -- ════════════════════════════════════════════════════════════════════════════

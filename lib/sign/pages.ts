@@ -1,12 +1,12 @@
 /**
  * העמודים של החתימה — HTML שלם בלי ה-layout של המערכת (הלקוח לא רואה תפריטים פנימיים).
  *   signPage   — מה שהלקוח פותח בטלפון: הנוסח, שם + ת"ז, חתימת אצבע, אישור.
- *   printPage  — ההסכם החתום + עמוד תיעוד. ממנו נוצר ה-PDF (lib/pdf.ts, Playwright).
+ *   printPage  — ההסכם החתום + עמוד תיעוד (רק בהסכם התקשרות — withAuditPage). ממנו נוצר ה-PDF (lib/pdf.ts, Playwright).
  *                בטופס PDF — רק עמוד התיעוד (auditOnly); החתימות נכתבות על המקור (lib/sign/pdf.ts).
  * טופס PDF בדף החותם: העמודים מוצגים עם pdf.js, השדות של החותם מסומנים וממולאים בזמן אמת
  * (חתימה, שם, ת"ז, תאריך), ושדות הטקסט / הסימון שלו מופיעים בטופס.
  */
-import { deviceLabel, groupByDocument, identityCheck, maskEmail, maskPhone, otpChannels, otpState, SIGN_CATEGORIES, SIGN_EVENT_LABELS, SIGN_HERE_HTML, type SignState } from '@/lib/rules/sign'
+import { deviceLabel, groupByDocument, identityCheck, maskEmail, maskPhone, otpChannels, otpState, SIGN_CATEGORIES, SIGN_EVENT_LABELS, SIGN_HERE_HTML, withAuditPage, type SignState } from '@/lib/rules/sign'
 import { FIELD_KINDS, fieldsOf, senderFilled, signerInputs, type PdfField } from '@/lib/rules/sign-pdf'
 import type { EnvelopeRow, SignRow } from './store'
 
@@ -231,8 +231,8 @@ export function printPage(env: EnvelopeRow, rows: SignRow[], opts: { auditOnly?:
   const body = `<div class="wrap">
   <div class="hint">${esc(company)} · ${esc(SIGN_CATEGORIES[env.category] ?? '')}</div><h1>${esc(env.title)}</h1><div class="hint">עבור ${esc(env.client_name)}${env.lender ? ' · ' + esc(env.lender) : ''}</div>
   ${docs}
-  <div class="audit"><h2>עמוד תיעוד חתימה</h2><table><tr><td>מסמך</td><td>${esc(env.title)}</td></tr><tr><td>מזהה מסמך</td><td class="mono">${esc(env.id)}</td></tr><tr><td>הושלם</td><td>${esc(il(env.completed_at))} · ${signed.length} חותמים</td></tr></table>
+  ${withAuditPage(env.category) ? `<div class="audit"><h2>עמוד תיעוד חתימה</h2><table><tr><td>מסמך</td><td>${esc(env.title)}</td></tr><tr><td>מזהה מסמך</td><td class="mono">${esc(env.id)}</td></tr><tr><td>הושלם</td><td>${esc(il(env.completed_at))} · ${signed.length} חותמים</td></tr></table>
   ${signed.map(auditRows).join('')}
-  <p class="hint" style="margin-top:12px">כל חותם חתם דרך קישור אישי שנשלח אליו בלבד. הנוסח שהוצג לכל חותם נשמר כפי שנשלח וטביעתו מופיעה למעלה; כל שינוי בנוסח משנה את הטביעה. השעות לפי שעון ישראל.</p></div></div>`
+  <p class="hint" style="margin-top:12px">כל חותם חתם דרך קישור אישי שנשלח אליו בלבד. הנוסח שהוצג לכל חותם נשמר כפי שנשלח וטביעתו מופיעה למעלה; כל שינוי בנוסח משנה את הטביעה. השעות לפי שעון ישראל.</p></div>` : ''}</div>`
   return shell(env.title, body, css)
 }
