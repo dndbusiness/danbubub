@@ -1850,8 +1850,11 @@ function clientMoney(c) {
   /* כמו v_collections: תיק שנסגר בהצלחה ועוד לא שולם — עדיין פתוח לגביה. */
   const gap = ['lost', 'cancelled'].includes(c.status) ? 0 : Math.max(0, r2(fee - collected));
   /* דן 22/11: "לסגור תיק גם אם יש פער קטן בכסף" — תיק שנסגר בהצלחה וסומן settledAt: היתרה נמחלת (writeOff), לא פתוחה לגביה ולא בתזרים */
-  const writeOff = c.status === 'won' && c.settledAt ? gap : 0, open = r2(gap - writeOff);
-  return { fee, collected, direct, open, writeOff, net: r2(collected + direct), txs };
+  const writeOff = c.status === 'won' && c.settledAt ? gap : 0, rest = r2(gap - writeOff);
+  /* דן 8/12: "במדף גם לא לבנות בשכ״ט בגבייה פתוחה" — תיק במדף: היתרה לא פתוחה לגביה (לא בלוחות, בסיכומים, בצפי ובתזרים);
+     היא נשמרת ב-shelf — "פוטנציאל במדף" (בכרטיס ובדוח הלידים). חוזר לטיפול → חוזר לגביה */
+  const shelf = c.status === 'hold' ? rest : 0, open = c.status === 'hold' ? 0 : rest;
+  return { fee, collected, direct, open, shelf, writeOff, net: r2(collected + direct), txs };
 }
 function attributedMonth(clientId) {
   const c = S.clients.get(clientId);
@@ -3159,7 +3162,7 @@ function vCollDash(list) {
 /* מדף — רובריקה משלו (דן 8/12: "כל מה שבסטטוס השעיה — לרובריקת מדף; במקום השעיה שיהיה רשום מדף") */
 function shelfSection(list, always) {
   if (!list.length && !always) return '';
-  return '<section class="card" id="shelfSection" style="border-inline-start:4px solid var(--locked)"><header><h2>מדף</h2><span class="pill locked">' + list.length + '</span>' + (S.isOwner && list.length ? '<span class="hint">שכ״ט ' + plain(list.reduce((a, c) => a + clientMoney(c).fee, 0)) + '</span>' : '') + '<span class="grow"></span><span class="hint">לא בטיפול שוטף — הסיבה בכרטיס</span></header>' +
+  return '<section class="card" id="shelfSection" style="border-inline-start:4px solid var(--locked)"><header><h2>מדף</h2><span class="pill locked">' + list.length + '</span>' + (S.isOwner && list.length ? '<span class="hint">שכ״ט ' + plain(list.reduce((a, c) => a + clientMoney(c).fee, 0)) + ' · לא נגבה ' + plain(list.reduce((a, c) => a + clientMoney(c).shelf, 0)) + ' — לא בגבייה הפתוחה</span>' : '') + '<span class="grow"></span><span class="hint">לא בטיפול שוטף — הסיבה בכרטיס</span></header>' +
     (list.length ? clientTable(list.slice().sort((a, b) => String(b.shelvedAt || b.updatedAt || '').localeCompare(String(a.shelvedAt || a.updatedAt || ''))), false) : '<p class="empty">אין תיקים במדף</p>') + '</section>';
 }
 function vClientBoard(all) {
@@ -3305,7 +3308,7 @@ function vClient(id) {
       '</div></div>';
   /* אריחי כסף — אותו clientMoney; "פתוח לגביה" כולל את "מתי ייכנס הכסף" (אותם שדות data-paydate / data-payamt / data-payconf) */
   const mt = (ic, t, v, sub, cls) => '<div class="card mtile' + (cls ? ' ' + cls : '') + '"><span class="mth"><span>' + t + '</span>' + IC(ic) + '</span><b class="v">' + v + '</b>' + sub + '</div>';
-  const pw = !['lost', 'cancelled'].includes(c.status), ph0 = m.open > 0 ? r2(m.open * (c.vatExempt ? 1 : 1 + VATR())) : '';
+  const pw = !['lost', 'cancelled', 'hold'].includes(c.status), ph0 = m.open > 0 ? r2(m.open * (c.vatExempt ? 1 : 1 + VATR())) : '';
   const payWhen = !pw ? '' : '<div class="pwhen"><label class="fl">צפי<input class="f" type="date" data-paydate="' + esc(c.id) + '" value="' + esc(c.expectedPayDate || '') + '"' + (w ? '' : ' disabled') + '></label>' +
       '<label class="fl">סכום לבנק<input class="f num" type="number" min="0" step="500" data-payamt="' + esc(c.id) + '" value="' + esc(c.expectedPayAmount ?? '') + '" placeholder="' + esc(ph0 ? fmt0.format(ph0) : 'סכום') + '"' + (w ? '' : ' disabled') + '></label>' +
       '<div class="seg pconf" role="group" aria-label="כמה לבנות">' + Object.entries(PAY_CONF).map(([k, v]) => '<button type="button" data-payconfset="' + esc(c.id) + '|' + k + '" aria-pressed="' + (c.payConf === k) + '"' + (w ? '' : ' disabled') + '>' + (k === 'low' ? 'לא לבנות' : v) + '</button>').join('') + '</div>' +
@@ -3314,7 +3317,7 @@ function vClient(id) {
   const tiles = !S.isOwner ? '' : '<div class="mtiles">' +
       mt('wallet', 'שכר טרחה', money(m.fee), '<small>הוצאות ישירות ' + plain(m.direct) + '</small>') +
       mt('check', 'נגבה', money(m.collected, { tone: 'actual' }), '<small>' + (m.open > 0 ? 'עוד ' + plain(m.open) + ' לא נגבה' : m.writeOff ? 'התיק נסגר עם פער של ' + plain(m.writeOff) + (w ? ' <button class="btn small ghost" data-unsettle="' + esc(c.id) + '">פתח מחדש</button>' : '') : 'אין יתרה פתוחה') + (fullCollOk(c, m) ? ' <button class="btn small" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</small>', 't-actual') +
-      mt('clock', 'פתוח לגביה', money(m.open, { tone: m.open ? 'expected' : 'muted' }), payWhen, 't-expected wide') +
+      mt('clock', 'פתוח לגביה', money(m.open, { tone: m.open ? 'expected' : 'muted' }), m.shelf > 0 ? '<small class="hint" id="shelfMoney">במדף — ' + plain(m.shelf) + ' לא נספרים בגבייה הפתוחה ולא בתזרים (חוזרים כשהתיק חוזר לטיפול)</small>' : payWhen, 't-expected wide') +
       mt('trend', 'תרומה נטו', money(m.net, { tone: m.net < 0 ? 'open' : 'committed' }), '<small>אחרי הוצאות ישירות</small>', 't-net') + '</div>';
   /* דן, 21/10: "תמיד יופיעו משימות פתוחות ללקוח במסך גדול יותר" — לרוחב, מתחת לציר */
   const tasksCard = '<section class="card ctasks"><header><h2>משימות פתוחות על התיק</h2>' + (ctasks.length ? '<span class="pill expected">' + ctasks.length + '</span>' : '') + '</header>' +
@@ -11669,7 +11672,7 @@ function ldrData(kind, anchor) {
   const LS = live(S.leads).filter((l) => inD(leadDiv(l)) && !l.dupOf), byClient = new Map(); LS.forEach((l) => { if (l.clientId) byClient.set(l.clientId, l); });
   const leads = LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), platform: String(l.platform || leadChannel(l) || '').trim() || 'לא ידוע', credit: isCredit(l), lv: convLevel(l) }));
   const clients = live(S.clients).filter((c) => inD(c.division || 'finance')).map((c) => { const m = clientMoney(c), l = (c.leadId && S.leads.get(c.leadId)) || byClient.get(c.id);
-    return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: m.open, stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '', shelf: wasShelf(c) }; });
+    return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: r2(m.open + m.shelf), stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '', shelf: wasShelf(c) }; });
   const X = ldrBuild({ from: R.from, to: R.to, mFrom, upto, leads, clients });
   /* עלות הלידים מתחילת החודש — לכל ספק: חיוב החודש (לפי ליד + חבילה חודשית כולל מע״מ) + חבילות; שולם; יתרה */
   const m = mFrom.slice(0, 7), costs = [];
