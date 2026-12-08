@@ -16,7 +16,7 @@ export async function warmSettings(): Promise<WarmCfg> {
 
 /** עצירה + רישום ביומן הליד. ענה → משימה "לחזור" לאחראי על החימום */
 export async function stopWarm(leadId: string, lead: Doc, why: 'replied' | 'optout' | 'stage' | 'done', now: Date, cfg?: WarmCfg, text?: string): Promise<void> {
-  const w = lead.warm as WarmState | undefined; if (!w || !w.on) return
+  const w = lead.warm as WarmState | undefined; if (!w || !(w.on || (why === 'replied' || why === 'optout') && recentDone(w, now))) return
   const at = now.toISOString(), log = Array.isArray(lead.log) ? lead.log : []
   const patch: Doc = { warm: { ...w, on: false, stopWhy: why, stoppedAt: at }, updatedAt: at,
     log: [...log, { at, by: 'whatsapp', who: 'חימום', text: '🔥 חימום נעצר — ' + WHY[why] + (text ? ': "' + text.slice(0, 120) + '"' : ''), auto: true }] }
@@ -29,10 +29,12 @@ export async function stopWarm(leadId: string, lead: Doc, why: 'replied' | 'opto
     notes: text ? 'כתב: ' + text.slice(0, 300) : '', resp: c.owner || (lead.resp as string) || 'dan', due: at.slice(0, 10), priority: 'high', status: 'open', createdAt: at, createdBy: 'whatsapp', division: (lead.division as string) || 'finance' })
 }
 
-/** הודעה נכנסת מליד (webhook): אם הוא בחימום — עוצרים */
+/** נשלחה ההודעה האחרונה ברצף (או הודעת "אין מענה" היחידה) לפני פחות מ-7 ימים — תשובה עדיין נחשבת "ענה לחימום" (דן 8/12) */
+const recentDone = (w: WarmState, now: Date) => !w.on && w.stopWhy === 'done' && !!w.stoppedAt && now.getTime() - Date.parse(w.stoppedAt) < 7 * 864e5
+/** הודעה נכנסת מליד (webhook): אם הוא בחימום (או סיים אותו בשבוע האחרון) — עוצרים / פותחים משימה */
 export async function warmInbound(leadId: string, text: string, now: Date): Promise<string | null> {
   const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'leads' and doc_id = ${leadId} and deleted_at is null`
-  const w = r?.data?.warm as WarmState | undefined; if (!r || !w || !w.on) return null
+  const w = r?.data?.warm as WarmState | undefined; if (!r || !w || !(w.on || recentDone(w, now))) return null
   const why = isOptOut(text) ? 'optout' : 'replied'
   await stopWarm(leadId, r.data, why, now, undefined, text); return why
 }

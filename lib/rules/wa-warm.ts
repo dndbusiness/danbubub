@@ -58,3 +58,27 @@ export function warmCandidate(l: { stage?: string; phone?: string; warm?: WarmSt
   const last = [l.updatedAt, l.lastCallAt, l.createdAt].filter(Boolean).sort().pop() || ''
   return !!last && last.slice(0, 10) <= addDays(today, -idleDays)
 }
+
+/* ── 📵 "אין מענה" — 50 ביום (דן 8/12: "כל יום 50 וואצפים חימום ללידים הטובים ביותר של אין מענה, מהחדש לישן") ──
+   הודעה אחת (לא רצף) לליד בסטטוס "אין מענה". אותו מנגנון כמו החימום: lead.warm = { …, seq: 'na' } — נשלח מהשרת בשעות הפעילות,
+   תשובה עוצרת ופותחת משימה, "הסר" = הסרה. הבחירה היומית: הסיווג הפנימי קודם (⭐ אבינועם → A → B → C), ובתוך כל סיווג — מהחדש לישן.
+   ההגדרות: settings.waNa = { on, perDay, text, lastDay } */
+export const NA_TEXT = 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה. ניסינו להשיג אותך, אך לא הצלחנו.\nמתי יהיה לך נוח שנחזור אליך לשיחה?\n\nהר-אל פתרונות מימון'
+export interface NaCfg { on: boolean; perDay: number; text: string; lastDay: string | null }
+export function naCfg(s: Partial<NaCfg> | null | undefined): NaCfg {
+  const x = s || {}
+  return { on: x.on === true, perDay: Math.min(200, Math.max(1, Math.round(Number(x.perDay) || 50))), text: String(x.text || '').trim() || NA_TEXT, lastDay: x.lastDay ? String(x.lastDay) : null }
+}
+export const naSteps = (c: NaCfg): WarmStep[] => [{ day: 0, text: c.text }]
+export const isNaSeq = (w: WarmState | null | undefined) => !!w && (w as WarmState & { seq?: string }).seq === 'na'
+/** מועמד: "אין מענה", נייד, לא בחימום עכשיו, לא קיבל כבר את ההודעה הזו, לא ביקש הסרה, לא נדל״ן (ההודעה על הלוואה) */
+export function naCandidate(l: { stage?: string; phone?: string; warm?: WarmState | null; waOptOut?: boolean; dupOf?: string | null; deletedAt?: string | null; division?: string | null }): boolean {
+  if (!l || l.deletedAt || l.dupOf || l.waOptOut || (l.stage || 'new') !== 'noanswer' || l.division === 'realestate') return false
+  if (l.warm && (l.warm.on || isNaSeq(l.warm))) return false
+  return /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone ?? '').replace(/\D/g, ''))
+}
+/** הסדר: pri (0 = אבינועם, 1 = A, 2 = B, 3 = C; לא ידוע = 9) ואז מהחדש לישן */
+export function naPick<T extends { id: string; createdAt?: string }>(leads: T[], n: number, pri: (l: T) => number = () => 9): T[] {
+  return leads.slice().sort((a, b) => pri(a) - pri(b) || String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, Math.max(0, n))
+}
+export const naStart = (today: string): WarmState & { seq: 'na' } => ({ on: true, startedAt: today, step: 0, nextAt: today, sent: [], stopWhy: null, stoppedAt: null, seq: 'na' })
