@@ -8557,7 +8557,7 @@ document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.da
   if (t.dataset.jsteptext) return jPatch((J) => { J.steps[t.dataset.jsteptext] = { ...(J.steps[t.dataset.jsteptext] || {}), text: t.value }; });
 });
 function vWa(onlyOpen) {
-  waStatusLoad(); const q = String(S.f.waQ || '').trim(), C = live(S.waChats).filter((c) => (!onlyOpen || waOpenChat(c)) && (!q || [c.name, c.phone, c.lastText].some((v) => String(v || '').includes(q)))).sort((a, b) => String(b.lastAt || '').localeCompare(String(a.lastAt || ''))), cur = S.f.waCur && S.waChats.get(S.f.waCur) ? S.f.waCur : (C[0] || {}).id;
+  waStatusLoad(); const q = String(S.f.waQ || '').trim(), C = live(S.waChats).filter((c) => (!onlyOpen || waOpenChat(c)) && (!q || [c.name, c.phone, c.lastText].some((v) => String(v || '').includes(q)))).sort((a, b) => String(b.lastAt || '').localeCompare(String(a.lastAt || ''))), cur = S.f.waCur && (S.waChats.get(S.f.waCur) || (!onlyOpen && S.f.waCur === S.f.waNew)) ? S.f.waCur : (C[0] || {}).id;
   const who = (c) => { const l = c.leadId && S.leads.get(c.leadId), k = c.clientId && S.clients.get(c.clientId); return (k && k.name) || (l && l.name) || c.name || c.phone; };
   const st = S.waSt;
   const head = st && st.enabled === false ? '<div class="notice warn" style="display:block;margin-bottom:10px"><b>וואטסאפ עוד לא מחובר בשרת</b><br>החיבור דרך ה-API הרשמי של Meta — אותו מספר שחובר ב-WISE ממשיך לעבוד שם. צריך 5 משתנים ב-Vercel (טוקן, מספר, חשבון, אימות, סוד) והרשמה ל-webhook — המדריך: docs/WHATSAPP.md.</div>'
@@ -8568,11 +8568,30 @@ function vWa(onlyOpen) {
       '<span class="hint">מופע ' + esc(st.instance || '') + ' · ' + esc(st.host || '') + '</span></div>'
     : st && st.enabled ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:10px;align-items:center"><span class="pill actual">✓ שליחה מחוברת</span>' + (st.webhook ? '<span class="pill actual">✓ קבלת הודעות (webhook)</span>' : '<span class="pill open">חסר WA_APP_SECRET — הודעות נכנסות לא יתקבלו</span>') + (st.templates ? '<span class="pill actual">✓ תבניות</span>' : '<span class="pill expected">חסר WA_WABA_ID — בלי תבניות</span>') +
       (S.isDan && st.templates ? '<button class="btn small ghost" data-act="waSubscribe" title="פעם אחת אחרי ההגדרה — כך ההודעות הנכנסות מגיעות גם ל-CRM (ולא רק ל-WISE)">רשום את ה-CRM לקבלת הודעות</button>' : '') + '</div>' : '';
-  const ch = cur && S.waChats.get(cur), l = ch && ch.leadId && S.leads.get(ch.leadId), k = ch && ch.clientId && S.clients.get(ch.clientId);
-  return head + '<div class="wagrid"><section class="card walist"><header><h2>שיחות</h2>' + (waUnread() ? '<span class="pill open">' + waUnread() + '</span>' : '') + '</header><input class="f search" type="search" id="fWaQ" value="' + esc(S.f.waQ || '') + '" placeholder="חיפוש שם / טלפון / הודעה" style="width:100%;margin-bottom:8px">' +
+  const ch = cur && S.waChats.get(cur), l = ch && ch.leadId && S.leads.get(ch.leadId), k = ch && ch.clientId && S.clients.get(ch.clientId), nw = !ch && cur && cur === S.f.waNew ? cur : '';
+  return head + '<div class="wagrid"><section class="card walist"><header><h2>שיחות</h2>' + (waUnread() ? '<span class="pill open">' + waUnread() + '</span>' : '') + '</header>' +
+      (!onlyOpen && S.canTask ? '<div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:nowrap" id="waNewRow"><input class="f grow" type="tel" inputmode="tel" dir="ltr" id="waNewPh" value="' + esc(S.f.waNewPh || '') + '" placeholder="מספר נייד — הדבק או הקלד" aria-label="מספר נייד לשיחה חדשה" style="min-width:0"><button class="btn small primary" data-act="waNew">💬 שיחה חדשה</button></div>' : '') + '<input class="f search" type="search" id="fWaQ" value="' + esc(S.f.waQ || '') + '" placeholder="חיפוש שם / טלפון / הודעה" style="width:100%;margin-bottom:8px">' +
       (C.length ? C.map((c) => '<button class="wachat' + (c.id === cur ? ' on' : '') + '" data-wachat="' + esc(c.id) + '"><span class="grow"><b>' + esc(who(c)) + '</b><br><small class="hint">' + (c.lastDir === 'out' ? 'את/ה: ' : '') + esc(String(c.lastText || '').slice(0, 60)) + '</small></span><span class="hint num" style="text-align:end">' + (c.lastAt ? (dayOf(c.lastAt) === today() ? hm(c.lastAt) : dLabel(dayOf(c.lastAt)).slice(0, 5)) : '') + (n(c.unread) ? '<br><span class="pill open">' + n(c.unread) + '</span>' : '') + '</span></button>').join('') : '<p class="empty">עוד אין שיחות.</p>') + '</section>' +
     '<section class="card wamain">' + (ch ? '<header><h2>' + esc(who(ch)) + '</h2><span class="hint num" dir="ltr">' + esc(ch.phone) + '</span>' + (ch.party ? '<span class="pill committed">🏦 ' + esc(ch.party.org || 'גוף') + '</span>' : '') + '<span class="grow"></span>' + (S.canTask && !ch.staff ? '<button class="btn small" data-waassign="' + esc(ch.id) + '" title="לאיזה כרטיס ההודעות מהמספר הזה הולכות">שייך</button>' : '') + (S.isDan ? '<button class="btn small ghost" data-wadel="' + esc(ch.id) + '" title="מחיקת השיחה וכל ההודעות שלה (דן בלבד)">🗑 מחק</button>' : '') + (l ? '<button class="btn small ghost" data-leadopen="' + esc(l.id) + '">לכרטיס הליד ←</button>' : k ? '<button class="btn small ghost" data-client="' + esc(k.id) + '">לכרטיס הלקוח ←</button>' : '') + '</header>' + waThread(ch.phone, (k ? 'client:' + k.id : l ? 'lead:' + l.id : ''), 0)
-      : '<p class="empty">בחר שיחה.</p>') + '</section></div>';
+      : nw ? waNewPane(nw) : '<p class="empty">בחר שיחה.</p>') + '</section></div>';
+}
+/* דן 8/12: "בוואטסאפ — לשלוח ללקוח לפי הדבקה / רישום מספר נייד ולפתוח שיחה". מספר שיש לו שיחה — נפתחת השיחה;
+   מספר חדש — חלון שיחה ריק עם תיבת הכתיבה. ההודעה הראשונה יוצרת את השיחה (והולכת לכרטיס הליד / הלקוח של המספר, אם יש) */
+/** "+972 54-123-4567" / "054 1234567" / "00972541234567" → "0541234567"; מספר לא תקין → '' (כמו בשרת: sendWa) */
+const waNewPhone = (raw) => { const p = normPhone(String(raw || '').replace(/\D/g, '').replace(/^00(?=972)/, '')); return /^0\d{8,9}$/.test(p) ? p : ''; };
+function waNewOpen() {
+  const el = $('waNewPh'), raw = el ? el.value : '', ph = waNewPhone(raw);
+  if (!ph) { toast(String(raw).trim() ? 'המספר לא תקין — נייד ישראלי, למשל 050-1234567' : 'הקלד או הדבק מספר נייד'); if (el) el.focus(); return; }
+  S.f.waNewPh = ''; S.f.waTab = 'chats'; S.f.waQ = ''; S.f.waCur = ph; S.f.waNew = S.waChats.get(ph) ? null : ph; render();
+  const e2 = $('waNewPh'); if (e2) e2.value = '';
+  const ta = $('waTxt'); if (ta) ta.focus();
+}
+function waNewPane(ph) {
+  const W = waWhoByPhone(ph), ref = W.client ? 'client:' + W.client.id : W.lead ? 'lead:' + W.lead.id : '';
+  return '<header><h2>' + esc(W.name || 'שיחה חדשה') + '</h2><span class="hint num" dir="ltr">' + esc(ph) + '</span><span class="pill expected">שיחה חדשה</span><span class="grow"></span>' +
+    (W.lead ? '<button class="btn small ghost" data-leadopen="' + esc(W.lead.id) + '">לכרטיס הליד ←</button>' : W.client ? '<button class="btn small ghost" data-client="' + esc(W.client.id) + '">לכרטיס הלקוח ←</button>' : '') +
+    '<a class="btn small ghost" data-waown="1" href="https://wa.me/972' + esc(ph.replace(/^0/, '')) + '" target="_blank" rel="noopener">בוואטסאפ שלי</a></header>' +
+    '<p class="hint" style="margin:0 0 6px">' + (W.name ? 'המספר שייך ל' + esc(W.name) + ' — ההודעה תירשם בכרטיס.' : 'מספר שלא מוכר במערכת — ההודעה נשמרת בשיחה; אפשר לשייך ללקוח אחרי השליחה.') + '</p>' + waThread(ph, ref, 0);
 }
 /* דן 30/11: "שהכל ישלח מהוואטסאפ הזה" — כל כפתור וואטסאפ במערכת (קישור wa.me) שולח מהמספר של העסק דרך השרת:
    חלון קצר עם הנוסח (אפשר לערוך) → שלח → נשמר בהיסטוריית השיחה בכרטיס הליד / הלקוח. בלי חיבור בשרת — נפתח כמו קודם. Ctrl/⌘+לחיצה — הוואטסאפ שלי */
@@ -8653,9 +8672,9 @@ async function waSend(k, tpl) {
   catch (e) { toast('אין חיבור — לא נשלח'); }
   if (btn) { btn.disabled = false; btn.textContent = tpl ? 'שלח תבנית' : 'שלח'; }
 }
-document.addEventListener('keydown', (e) => { if (e.target && e.target.id === 'waTxt' && e.key === 'Enter' && !e.shiftKey && e.target.dataset.wak) { e.preventDefault(); waSend(e.target.dataset.wak, false); } });
+document.addEventListener('keydown', (e) => { if (e.target && e.target.id === 'waNewPh' && e.key === 'Enter') { e.preventDefault(); return waNewOpen(); } if (e.target && e.target.id === 'waTxt' && e.key === 'Enter' && !e.shiftKey && e.target.dataset.wak) { e.preventDefault(); waSend(e.target.dataset.wak, false); } });
 document.addEventListener('change', (e) => { const el = e.target; if (el && el.dataset && el.dataset.watpl !== undefined) { S.f.waTpl = { ...(S.f.waTpl || {}), [el.dataset.watpl]: el.value }; render(); } });
-document.addEventListener('input', (e) => { if (e.target && e.target.id === 'fWaQ') { S.f.waQ = e.target.value; const pos = e.target.selectionStart; render(); const q = $('fWaQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
+document.addEventListener('input', (e) => { if (e.target && e.target.id === 'waNewPh') S.f.waNewPh = e.target.value; if (e.target && e.target.id === 'fWaQ') { S.f.waQ = e.target.value; const pos = e.target.selectionStart; render(); const q = $('fWaQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
 function vLeads() {
   const fin = S.division !== 'realestate' && canSeeDiv('finance'), v0 = S.isCenter ? (['list', 'wa'].includes(S.f.leadView) ? S.f.leadView : 'board') : S.f.leadView || 'board', v = v0 === 'credit' && !fin ? 'list' : v0;
   const nc = fin ? live(S.leads).filter((l) => leadDiv(l) === 'finance' && creditable(l) && creditOf(l) === 'pending').length : 0;
@@ -16305,14 +16324,14 @@ document.addEventListener('click', async (e) => {
       await write('settings/main', { waQuick: L0 }, 'update'); el.previousElementSibling && el.previousElementSibling.remove(); el.remove(); return toast('הנוסח הוסר'); }
     if (d.wasend) return waSend(d.wasend, false);
     if (d.wasendtpl) return waSend(d.wasendtpl, true);
-    if (d.wachat) { S.f.waCur = d.wachat; return render(); }
+    if (d.wachat) { S.f.waCur = d.wachat; S.f.waNew = null; return render(); }
     if (d.watab) { S.f.waTab = d.watab; return render(); }
     if (d.wadel) { if (!S.isDan) return; const ch = S.waChats.get(d.wadel) || { phone: d.wadel }; if (!confirm('למחוק את השיחה עם ' + (ch.name || ch.phone) + ' וכל ההודעות שלה? (נמחק מהמערכת, לא מהטלפון של הלקוח)')) return;
       const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'deleteChat', phone: ch.phone || d.wadel }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור לשרת' }));
       if (!r.ok) return toast(r.error || 'לא נמחק'); S.f.waCur = null; toast('השיחה נמחקה · ' + r.messages + ' הודעות'); return render(); }
     if (d.wadocf) { S.f.waDocF = d.wadocf; return render(); }
     if (d.wadocsave) return waDocSave(d.wadocsave);
-    if (d.wachatgo) { S.f.waTab = 'chats'; S.f.waCur = d.wachatgo; return render(); }
+    if (d.wachatgo) { S.f.waTab = 'chats'; S.f.waCur = d.wachatgo; S.f.waNew = null; return render(); }
     if (d.waassign) return waAssign(d.waassign);
     if (d.jmode) return jPatch((J) => { J.mode = d.jmode; });
     if (d.jqsend) { const q = S.waJourneyQ.get(d.jqsend); if (!q) return; const ta = document.querySelector('[data-jqtext="' + CSS.escape(q.id) + '"]'), t = String(ta ? ta.value : q.text).trim(); if (!t) return toast('ההודעה ריקה');
@@ -16820,6 +16839,7 @@ document.addEventListener('click', async (e) => {
           for (const t of D.unconfirmed) await write('transactions/' + t.id, { confirmed: true, confirmedAt: stamp(), confirmedBy: S.me.id, updatedAt: stamp() }, 'update');
           return toast(D.unconfirmed.length + ' תקבולים אושרו'); }
         case 'payPdf': return payPdf(S.f.payMonth || payMonthDefault());
+        case 'waNew': return waNewOpen();
         case 'waSubscribe': { const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'subscribe' }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור' }));
           return toast(r.ok ? 'נרשם — הודעות נכנסות יגיעו גם ל-CRM' : 'לא נרשם: ' + (r.error || ''), 8000); }
         case 'supAdd': { const nm = String(($('supName') || {}).value || '').trim(); if (!nm) return toast('צריך שם'); await write('settings/main', { suppliers: [...(S.settings.suppliers || []), { id: uid(), name: nm, day: n(($('supDay') || {}).value) || null, by: 'bank', createdAt: stamp() }] }, 'update'); return toast('נוסף ' + nm); }
