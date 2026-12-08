@@ -31,7 +31,9 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { phone?: string; leadId?: string; clientId?: string; action?: string } | null
   if (!body) return NextResponse.json({ code: 'invalid_argument', message: 'גוף הבקשה לא JSON' }, { status: 400 })
   const ext = extOf(await crmSettings() as never, s.k)
-  if (!ext) return NextResponse.json({ code: 'failed_precondition', message: 'לא הוגדרה לך שלוחה (הגדרות ← משתמשים ← שלוחה במרכזייה)' }, { status: 412 })
+  /* דן 8/12 ("לא מחייג מניסים"): כל ניסיון חיוג נרשם ביומן השרת — מי, איזו שלוחה, מה המרכזייה ענתה. בלי מספר הלקוח */
+  const trace = (o: Record<string, unknown>) => console.info(JSON.stringify({ vc: 'click2call', user: s.k, ext, ...o }))
+  if (!ext) { trace({ ok: false, why: 'no_ext' }); return NextResponse.json({ code: 'failed_precondition', message: 'לא הוגדרה לך שלוחה (הגדרות ← משתמשים ← שלוחה במרכזייה)' }, { status: 412 }) }
   const post = async (payload: Record<string, string>) => {
     /* VOICENTER_C2C_URL — רק לבדיקות (שרת מדומה מקומי); בייצור תמיד הכתובת של וויאסנטר */
     const url = /^http:\/\/127\.0\.0\.1:\d+\//.test(process.env.VOICENTER_C2C_URL ?? '') ? process.env.VOICENTER_C2C_URL! : CLICK2CALL_URL
@@ -47,8 +49,10 @@ export async function POST(req: Request) {
     const target = dialable(body.phone ?? (body.leadId ? await phoneOf('leads', body.leadId) : body.clientId ? await phoneOf('clients', body.clientId) : null))
     if (!target) return NextResponse.json({ code: 'invalid_argument', message: 'אין מספר טלפון תקין' }, { status: 400 })
     const r = await post(click2callBody(code, ext, target, { leadId: body.leadId ?? '', clientId: body.clientId ?? '', userId: s.k }))
+    trace({ ok: r.ok, vcCode: r.code, message: r.message })
     return r.ok ? NextResponse.json({ ok: true, ext, callId: r.callId, message: r.message }) : NextResponse.json({ code: 'upstream_error', message: r.message, vcCode: r.code }, { status: 502 })
   } catch (e) {
+    console.error(JSON.stringify({ vc: 'click2call', user: s.k, ext, ok: false, error: (e as Error).message }))
     return NextResponse.json({ code: 'unavailable', message: 'המרכזייה לא ענתה: ' + (e as Error).message }, { status: 503 })
   }
 }

@@ -31,7 +31,8 @@ describe('A / B / C', () => {
 
 describe('אבינועם ראשונים, ומה חסר', () => {
   it('אבינועם — עדיפות 0, לפני כל A; אחריהם A=1, B=2, C=3', () => {
-    expect(leadGrade({ ...base, avinoam: true, amount: 1000, property: false, car: false })).toMatchObject({ g: 'C', pri: 0, avinoam: true })
+    expect(leadGrade({ ...base, avinoam: true, amount: 1000, property: false, car: false })).toMatchObject({ g: 'A', pri: 0, avinoam: true }) /* דן 8/12: אבינועם תמיד A */
+    expect(leadGrade({ avinoam: true, amount: null, property: null, car: null, credits: null, negatives: null, wantsLoan: false }).g).toBe('A')
     expect([leadGrade(base).pri, leadGrade({ ...base, amount: 80000 }).pri, leadGrade({ ...base, property: false, car: false }).pri]).toEqual([1, 2, 3])
   })
   it('חסר לסיווג: מה שלא ידוע; הסיבות בעברית', () => {

@@ -39,12 +39,12 @@ try {
   const order = await page.$$eval('table.leads tr[data-lead]', (trs) => trs.map((t) => t.dataset.lead))
   assert(JSON.stringify(order) === JSON.stringify([ids.av, ids.a, ids.b, ids.c]), 'הסדר: אבינועם → A → B → C (ה-C נכנס אחרון ועדיין אחרון)')
   const chip = (id) => page.locator('tr[data-lead="' + id + '"] [data-grade]').innerText()
-  assert((await chip(ids.av)).includes('⭐') && (await chip(ids.a)) === 'A' && (await chip(ids.b)) === 'B' && (await chip(ids.c)) === 'C', 'התוויות: ⭐ · A · B · C')
+  assert((await chip(ids.av)) === '⭐ A' && (await chip(ids.a)) === 'A' && (await chip(ids.b)) === 'B' && (await chip(ids.c)) === 'C', 'התוויות: ⭐ A (אבינועם — תמיד A, גם בלי נתונים) · A · B · C')
   assert(/מיון/.test(await page.textContent('.lfilt')) && await page.locator('#fLeadSort option[value="grade"]:checked').count() === 1, 'במיון: "לפי סיווג — אבינועם, A, B, C" נבחר')
 
   step('סינון לפי סיווג')
   await page.selectOption('#fLeadGrade', 'A'); await page.waitForTimeout(300)
-  assert(JSON.stringify(await page.$$eval('table.leads tr[data-lead]', (trs) => trs.map((t) => t.dataset.lead))) === JSON.stringify([ids.a]), 'סיווג A — רק ה-A')
+  assert(JSON.stringify(await page.$$eval('table.leads tr[data-lead]', (trs) => trs.map((t) => t.dataset.lead))) === JSON.stringify([ids.av, ids.a]), 'סיווג A — אבינועם (ראשון) וה-A של אפטר יו')
   await page.selectOption('#fLeadGrade', 'av'); await page.waitForTimeout(300)
   assert(JSON.stringify(await page.$$eval('table.leads tr[data-lead]', (trs) => trs.map((t) => t.dataset.lead))) === JSON.stringify([ids.av]), '⭐ אבינועם — רק הוא')
   await page.selectOption('#fLeadGrade', '')
@@ -55,7 +55,7 @@ try {
   assert(/לקוח A/.test(ga) && /300,000 \(מעל 150K\)/.test(ga) && /ריבוי אשראים \(2\)/.test(ga) && /הוצל״פ/.test(ga), 'A: סכום 300,000 · נכס · ריבוי אשראים (2) · הוצל״פ לא הוריד')
   await page.evaluate((id) => go('lead', id), ids.av); await page.waitForSelector('#leadGrade')
   const gv = await page.textContent('#leadGrade')
-  assert(/ראשון בתור/.test(gv) && /חסר לסיווג: סכום מבוקש/.test(gv), 'אבינועם: "ראשון בתור" + "חסר לסיווג: סכום מבוקש…"')
+  assert(/לקוח A/.test(gv) && /תמיד A, ראשון בתור/.test(gv), 'אבינועם: "לקוח A" · "תמיד A, ראשון בתור"')
 
   step('נייד 390px')
   await page.setViewportSize({ width: 390, height: 860 }); await page.evaluate(() => go('leads')); await page.waitForTimeout(300)
