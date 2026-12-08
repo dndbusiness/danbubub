@@ -35,7 +35,7 @@ const ids = { leads: [], clients: [] }; let saved = null
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   saved = await page.evaluate(() => ({ ownerPhone: S.settings.ownerPhone || null, ldrAuto: S.settings.ldrAuto || null, ldrSent: S.settings.ldrSent || null }))
-  const base = await page.evaluate(() => { S.division = 'finance'; const D = ldrData('month', today()); return { shelf: D.X.shelf.n, appr: D.X.approved.n, apprFee: D.X.approved.fee, pot: D.X.shelf.notExec.open } })
+  const base = await page.evaluate(() => { S.division = 'finance'; const D = ldrData('month', today()); return { shelf: D.X.shelf.n, appr: D.X.approved.n, apprFee: D.X.approved.fee, pot: D.X.shelf.still.open } })
 
   step('נתונים סינתטיים: 4 לידים מפלטפורמה אחת (1 פסול, 1 חתם), 3 עסקאות של משווק אחד')
   await page.evaluate(async ([RUN, PLAT, SUP, PD]) => {
@@ -44,7 +44,7 @@ try {
       .then(() => paid ? write('transactions/tx-' + id, { id: 'tx-' + id, clientId: id, nature: 'income', net: paid, date: t, division: 'finance', createdAt: at }) : null)
     await C('e2eldr-c1-' + RUN, 10000, 'execution', 'open', 10000)
     await C('e2eldr-c2-' + RUN, 8000, 'approved_in_principle', 'open', 0)
-    await C('e2eldr-c3-' + RUN, 6000, 'submitted', 'open', 1000)
+    await C('e2eldr-c3-' + RUN, 6000, 'submitted', 'hold', 1000)
     await L('e2eldr-l1-' + RUN, 'won', { clientId: 'e2eldr-c1-' + RUN }); await L('e2eldr-l2-' + RUN, 'contacted'); await L('e2eldr-l3-' + RUN, 'invalid'); await L('e2eldr-l4-' + RUN, 'new')
     await L('e2eldr-l5-' + RUN, 'won', { clientId: 'e2eldr-c2-' + RUN, createdAt: '2025-01-01T08:00:00.000Z' }); await L('e2eldr-l6-' + RUN, 'won', { clientId: 'e2eldr-c3-' + RUN, createdAt: '2025-01-01T08:00:00.000Z' })
     await write('settings/main', { ownerPhone: PD, ldrAuto: {}, ldrSent: {} }, 'update')
@@ -65,10 +65,21 @@ try {
   step('עסקאות מתחילת החודש לפי משווק + המדף + מאושרות')
   const sup = (await page.locator('#ldrDeals tr', { hasText: SUP }).locator('td').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
   assert(sup[1] === '3' && /24,000/.test(sup[2]) && /^1\b/.test(sup[3]) && sup[4] === '1' && /11,000/.test(sup[5]) && sup[6] === '45.8%', 'המשווק: 3 נחתמו · 24,000 · 1 בוצעה · 1 שולמה · נגבה 11,000 = 45.8% (' + sup.join(' | ') + ')')
-  const now = await page.evaluate(() => { const D = ldrData('month', today()); return { shelf: D.X.shelf.n, appr: D.X.approved.n, apprFee: D.X.approved.fee, pot: D.X.shelf.notExec.open } })
-  assert(now.shelf - base.shelf === 3 && now.appr - base.appr === 1 && now.apprFee - base.apprFee === 8000 && now.pot - base.pot === 13000, 'המדף +3 · מאושרות +1 בשווי 8,000 · פוטנציאל +13,000 (8,000 + 5,000)')
-  assert(/בוצעו בפועל/.test(await page.textContent('#ldrShelf')) && /כסף שנשאר בפוטנציאל/.test(await page.textContent('#ldrShelf')), 'כרטיס המדף: בוצעו / פוטנציאל / מאושרות')
+  const now = await page.evaluate(() => { const D = ldrData('month', today()); return { shelf: D.X.shelf.n, appr: D.X.approved.n, apprFee: D.X.approved.fee, pot: D.X.shelf.still.open } })
+  assert(now.shelf - base.shelf === 1 && now.appr - base.appr === 1 && now.apprFee - base.apprFee === 8000 && now.pot - base.pot === 5000, 'המדף (מה שבהשעיה) +1 · בפוטנציאל +5,000 · מאושרות +1 בשווי 8,000')
+  assert(/בוצעו בפועל/.test(await page.textContent('#ldrShelf')) && /כסף שנשאר בפוטנציאל/.test(await page.textContent('#ldrShelf')) && /עדיין במדף/.test(await page.textContent('#ldrShelf')), 'כרטיס המדף: בוצעו בפועל / עדיין במדף / פוטנציאל / חזרו לטיפול')
   assert(await page.isVisible('#ldrCost'), 'עלות הלידים מתחילת החודש (לבעלים): עלות · שולם · יתרה')
+
+  step('לקוחות: "מדף" במקום "השעיה" — רובריקה משלו')
+  await page.evaluate(() => { S.f.clientView = 'table'; S.f.clientStatus = ''; go('clients') }); await page.waitForTimeout(400)
+  const c3 = 'עסקה e2eldr-c3-' + RUN
+  assert(await page.locator('#shelfSection', { hasText: c3 }).count() === 1, 'לפי שלב: התיק במדף ברובריקת "מדף" בסוף, לא בתוך השלב')
+  assert(await page.locator('section.card:not(#shelfSection)', { hasText: c3 }).count() === 0, 'ולא בשלב "הוגש לגוף מממן"')
+  await page.click('[data-cview="shelf"]'); await page.waitForSelector('#shelfSection')
+  assert(/מדף \(\d+\)/.test(await page.textContent('[data-cview="shelf"]')) && (await page.textContent('#shelfSection')).includes(c3), 'לשונית "מדף (N)"')
+  await page.evaluate((id) => go('client', id), 'e2eldr-c3-' + RUN); await page.waitForTimeout(400)
+  assert(/במדף/.test(await page.textContent('#main')) && !/בהשהייה/.test(await page.textContent('#main')), 'בכרטיס: "במדף" (לא "בהשהייה")')
+  await page.evaluate(() => { S.f.rep = null; S.f.ldrKind = 'day'; go('reports') }); await page.waitForSelector('#ldrPlat')
 
   step('שבועי / חודשי + ניווט')
   await page.click('[data-ldrkind="month"]'); await page.waitForTimeout(200)

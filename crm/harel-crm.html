@@ -1687,7 +1687,7 @@ const listOf = (txt) => String(txt || '').split(/[,،\n]/).map((x) => x.trim()).
 const L = {
   product: { nonbank_mortgage: 'משכנתא חוץ-בנקאית', refinance: 'מיחזור', new_mortgage: 'משכנתא חדשה', deal_escort: 'ליווי עסקה', business_nonbank: 'הלוואה עסקית חוץ-בנקאית', state_guarantee: 'הלוואה בערבות המדינה', car_loan: 'הלוואת רכב', renovation_loan: 'הלוואת שיפוץ בנקאית', mortgage_declined: 'משכנתא (מסורבים)', business_credit: 'אשראי עסקי', vehicle_lien: 'שעבוד רכב', other: 'אחר', presale: 'פריסייל', secondhand: 'יד שנייה', new_mortgage: 'משכנתא חדשה', refinance: 'מיחזור' },
   stage: { prospect: 'לקוח פוטנציאלי', signed_collecting_docs: 'חתם / איסוף מסמכים', submitted: 'הוגש לגוף מממן', approved_in_principle: 'אישור עקרוני', appraisal: 'שמאות', lawyer_signing: 'חתימה אצל עו״ד', execution: 'ביצוע', post_execution: 'השלמות לאחר ביצוע', completed: 'הושלמה העסקה' },
-  status: { open: 'פתוח', hold: 'בהשהייה', won: 'נסגר בהצלחה', lost: 'אבוד', cancelled: 'מבוטל' },
+  status: { open: 'פתוח', hold: 'מדף', won: 'נסגר בהצלחה', lost: 'אבוד', cancelled: 'מבוטל' },
   nature: { income: 'הכנסה', expense: 'הוצאה', advance: 'מקדמה לניסים', draw: 'משיכת שותף' },
   division: { finance: 'הר-אל פתרונות', realestate: 'הר-אל השקעות' },
   review: { ok: '', ask_nissim: 'לשאול את ניסים', ask_aviv: 'לשאול את אביב', ask_yoni: 'לשאול את יוני', unknown_expense: 'לא מזוהה' },
@@ -3081,7 +3081,7 @@ function vClientsInner() {
   const hideT = !!f.hideTail && !['done', 'coll'].includes(f.clientView), nTail = all.filter(tailCase).length;
   const rows = all.filter((c) => match(c, f.clientView !== 'table' || qRej || qCxl)).filter((c) => !hideT || !tailCase(c)).sort((a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he'));
   const mgrs = mgrDirectory(all);
-  const views = [['board', 'לוח מעקב'], ['table', 'לפי שלב'], ['status', 'לפי סטטוס'], ['mgr', 'לפי מנהל תיק' + (mgrs.length ? ' (' + mgrs.length + ')' : '')], ['notok', 'לא אושרו (' + all.filter((c) => notOk(c) && c.status !== 'cancelled').length + ')'], ...(S.isOwner ? [['coll', 'גבייה פתוחה']] : []), ['done', 'הסתיימו (' + all.filter((c) => c.status === 'won').length + ')'], ['interest', 'מתעניינים (' + live(S.leads).filter(isLeadOpen).length + ')']];
+  const views = [['board', 'לוח מעקב'], ['table', 'לפי שלב'], ['status', 'לפי סטטוס'], ['mgr', 'לפי מנהל תיק' + (mgrs.length ? ' (' + mgrs.length + ')' : '')], ['notok', 'לא אושרו (' + all.filter((c) => notOk(c) && c.status !== 'cancelled').length + ')'], ...(S.isOwner ? [['coll', 'גבייה פתוחה']] : []), ['done', 'הסתיימו (' + all.filter((c) => c.status === 'won').length + ')'], ['shelf', 'מדף (' + all.filter((c) => c.status === 'hold').length + ')'], ['interest', 'מתעניינים (' + live(S.leads).filter(isLeadOpen).length + ')']];
   let body;
   if ((qRej || qCxl) && f.clientView === 'board') { const t = [qRej ? 'לא אושר' : '', qCxl ? 'בוטל' : ''].filter(Boolean).join(' / ');
     body = '<section class="card"><header><h2>' + t + '</h2><span class="pill open">' + rows.length + '</span><span class="hint">מוצגים רק כשמחפשים "' + t + '"</span></header>' + (rows.length ? clientTable(rows, false) : '<p class="empty">אין לקוחות כאלה</p>') + '</section>'; }
@@ -3094,6 +3094,7 @@ function vClientsInner() {
       STAGE_ORDER.map((k) => { const s2 = g.filter((c) => (c.stage || '') === k); return s2.length ? '<h3 class="sec">' + esc(L.stage[k]) + ' <span class="pill muted">' + s2.length + '</span></h3>' + clientTable(s2, false) : ''; }).join('') + (g.length ? '' : '<p class="empty">אין כאן כלום 🎉</p>') + '</section>';
   }
   else if (f.clientView === 'interest') body = vInterest();
+  else if (f.clientView === 'shelf') body = shelfSection(all.filter((c) => c.status === 'hold'), true);
   else if (f.clientView === 'done') {
     const g = rows.filter((c) => c.status === 'won'), paid = g.filter((c) => clientMoney(c).open <= 0), owe = g.filter((c) => clientMoney(c).open > 0);
     body = (owe.length ? '<section class="card"><header><h2>נסגרו — עוד לא נגבה הכל</h2><span class="pill open">' + owe.length + '</span>' + (S.isOwner ? '<span class="hint">פתוח ' + plain(owe.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(owe, false) + '</section>' : '') +
@@ -3108,9 +3109,10 @@ function vClientsInner() {
   } else {
     const GROUPS = CLIENT_STAGE_GROUPS;
     const byOpen = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(L.product[a.product] || a.service || '').localeCompare(String(L.product[b.product] || b.service || ''), 'he');
-    const keys = [...GROUPS, ...new Set(rows.map((c) => c.stage || '').filter((k) => !GROUPS.includes(k)))];
-    body = keys.map((k) => { const g = rows.filter((c) => (c.stage || '') === k).sort(byOpen); return g.length ? '<section class="card"><header><h2>' + esc(L.stage[k] || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' +
-      (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') || '<section class="card"><p class="empty">אין לקוחות להצגה</p></section>';
+    const keys = [...GROUPS, ...new Set(rows.map((c) => c.stage || '').filter((k) => !GROUPS.includes(k)))], held = rows.filter((c) => c.status === 'hold');
+    /* דן 8/12: מה שבמדף (היה "בהשהייה") — לא בתוך השלבים, אלא ברובריקה משלו בסוף */
+    body = keys.map((k) => { const g = rows.filter((c) => (c.stage || '') === k && c.status !== 'hold').sort(byOpen); return g.length ? '<section class="card"><header><h2>' + esc(L.stage[k] || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' +
+      (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') + shelfSection(held) || '<section class="card"><p class="empty">אין לקוחות להצגה</p></section>';
   }
   return '<div class="row"><div class="grow"><h1>לקוחות</h1><p class="hint">' + all.length + ' לקוחות · לחיצה על שורה פותחת את כרטיס הלקוח' + (f.clientView === 'table' && f.clientStatus ? ' · <b>מוצגים רק "' + esc(L.status[f.clientStatus]) + '"</b> — סגורים ב"הסתיימו"' : '') + '</p></div>' +
     (S.canTask ? '<button class="btn primary" data-act="newCall">+ שיחת מכירה</button>' : '') + (S.canClient ? '<button class="btn" data-act="newClient">+ לקוח חדש</button>' : '') + '<button class="btn" data-act="clientsPdf">PDF לטיפול</button>' + (S.isOwner ? '<button class="btn" data-act="exportClients">ייצוא ל-CSV</button>' : '') + '</div>' +
@@ -3154,6 +3156,12 @@ function vCollDash(list) {
     '<section class="card"><header><h2>' + esc(title) + '</h2><span class="pill ' + (pick === 'before' ? 'expected' : 'committed') + '">' + g.length + '</span><span class="hint">' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span></header>' + clientTable(g, false) + '</section>';
 }
 /* לוח מעקב לקוחות כמו בכוורת: לכל שלב — כמה, כמה לאישור דן; לפי אחראי. כל מספר נפתח לרשימה */
+/* מדף — רובריקה משלו (דן 8/12: "כל מה שבסטטוס השעיה — לרובריקת מדף; במקום השעיה שיהיה רשום מדף") */
+function shelfSection(list, always) {
+  if (!list.length && !always) return '';
+  return '<section class="card" id="shelfSection" style="border-inline-start:4px solid var(--locked)"><header><h2>מדף</h2><span class="pill locked">' + list.length + '</span>' + (S.isOwner && list.length ? '<span class="hint">שכ״ט ' + plain(list.reduce((a, c) => a + clientMoney(c).fee, 0)) + '</span>' : '') + '<span class="grow"></span><span class="hint">לא בטיפול שוטף — הסיבה בכרטיס</span></header>' +
+    (list.length ? clientTable(list.slice().sort((a, b) => String(b.shelvedAt || b.updatedAt || '').localeCompare(String(a.shelvedAt || a.updatedAt || ''))), false) : '<p class="empty">אין תיקים במדף</p>') + '</section>';
+}
 function vClientBoard(all) {
   const ppl = respEntries(S.division === 'all' ? null : S.division).filter(([k]) => { const pd = PERSON_DIVS(k); return (!pd || pd.some(canSeeDiv)) && all.some((c) => c.resp === k); });
   const who = ppl.some(([k]) => k === S.f.clientBoardWho) ? S.f.clientBoardWho : '', mineC = all.filter((c) => !who || (c.resp || '') === who);
@@ -3163,13 +3171,13 @@ function vClientBoard(all) {
   return (ppl.length ? '<div class="seg" role="group" aria-label="אחראי" style="margin:0 0 12px;flex-wrap:wrap"><button data-clwho="" aria-pressed="' + !who + '">כולם</button>' + ppl.map(([k, v]) => '<button data-clwho="' + esc(k) + '" aria-pressed="' + (who === k) + '">' + esc(v) + ' <span class="hint">' + all.filter((c) => c.resp === k && c.status === 'open').length + '</span></button>').join('') + '</div>' : '') +
     '<div class="grid4" style="margin-bottom:16px">' + tile(dan.length, 'לאישור דן', 'open', 'dan', dan.length ? 'לחיצה — לפי השלבים' : 'אין ממתינים') + tile(stuck.length, 'תקועים 3 ימי עבודה', 'open', 'stuck') +
       tile(notOk.length, 'לא אושרו עדיין', 'expected', 'notok') + tile(open.length, 'תיקים פתוחים', 'committed', '') + '</div>' +
-    '<section><div class="row"><h2 class="grow">לפי שלב' + (who ? ' · ' + esc((ppl.find(([k]) => k === who) || [])[1] || '') : '') + '</h2><span class="hint">תיקים פתוחים (בלי השהייה)</span></div><div class="grid4" style="margin-top:8px">' +
+    '<section><div class="row"><h2 class="grow">לפי שלב' + (who ? ' · ' + esc((ppl.find(([k]) => k === who) || [])[1] || '') : '') + '</h2><span class="hint">תיקים פתוחים (בלי המדף)</span></div><div class="grid4" style="margin-top:8px">' +
       STAGE_ORDER.map((k) => { const g = open.filter((c) => (c.stage || '') === k), d2 = g.filter((c) => (fileOf(c.id) || {}).needsDan).length;
         return tile(g.length, L.stage[k], k === 'completed' ? 'actual' : ['approved_in_principle', 'appraisal', 'lawyer_signing', 'execution'].includes(k) ? 'committed' : 'expected', k, d2 ? d2 + ' לאישור דן' : ''); }).join('') + '</div></section>' +
     doneBoard(mineC, who) +
     '<p class="hint" style="margin-top:12px">סימון "לאישור דן" — בכרטיס הלקוח. לחיצה על מספר פותחת את התיקים שמרכיבים אותו.</p>';
 }
-/* הסתיימו — מי שכבר קיבל את הכסף (נסגר בהצלחה): ממתין לגבייה שלנו / נגבה במלואו, ובהשהייה. בלוח עם שמות, לא רק מספר */
+/* הסתיימו — מי שכבר קיבל את הכסף (נסגר בהצלחה): ממתין לגבייה שלנו / נגבה במלואו. מדף (דן 8/12: "כל מה שבהשעיה — לרובריקת מדף") — חלק נפרד. בלוח עם שמות, לא רק מספר */
 function doneBoard(mineC, who) {
   const won = mineC.filter((c) => c.status === 'won').sort((a, b) => String(b.closedAt || b.updatedAt || '').localeCompare(String(a.closedAt || a.updatedAt || ''))),
     owe = won.filter((c) => clientMoney(c).open > 0), paid = won.filter((c) => clientMoney(c).open <= 0), hold = mineC.filter((c) => c.status === 'hold');
@@ -3178,10 +3186,10 @@ function doneBoard(mineC, who) {
     (list.length ? '<div class="scroll"><table><tbody>' + list.slice(0, 12).map((c) => { const m = clientMoney(c);
       return '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide"><b>' + esc(c.name) + '</b><div class="hint">' + esc(c.service || L.product[c.product] || '') + ((c.closedAt || c.updatedAt) && key !== 'hold' ? ' · ' + dLabel(dayOf(c.closedAt || c.updatedAt)) : '') + (key === 'hold' && c.holdReason ? ' · ' + esc(c.holdReason) : '') + '</div></td><td>' + respChip(c.resp) + '</td>' +
         (S.isOwner ? '<td>' + (key === 'owe' ? money(m.open, { tone: 'expected' }) : key === 'paid' ? money(m.collected, { tone: 'actual' }) : money(m.fee)) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' + (list.length > 12 ? '<p class="hint">ועוד ' + (list.length - 12) + '</p>' : '') : '<p class="empty">אין</p>') + '</section>';
-  return '<section style="margin-top:16px"><div class="row"><h2 class="grow">הסתיימו' + (who ? ' · ' + esc(L.resp[who] || who) : '') + '</h2><span class="hint">לקוחות שכבר קיבלו את הכסף, ותיקים בהשהייה</span></div><div class="grid2" style="margin-top:8px">' +
+  return (hold.length ? '<section style="margin-top:16px" id="shelfBoard"><div class="row"><h2 class="grow">מדף' + (who ? ' · ' + esc(L.resp[who] || who) : '') + '</h2><span class="hint">תיקים שהועברו למדף — לא בטיפול שוטף, עם הסיבה</span></div><div style="margin-top:8px">' + card('במדף', hold, 'locked', 'hold', S.isOwner ? 'שכ״ט ' + plain(hold.reduce((a, c) => a + clientMoney(c).fee, 0)) : '') + '</div></section>' : '') +
+    '<section style="margin-top:16px"><div class="row"><h2 class="grow">הסתיימו' + (who ? ' · ' + esc(L.resp[who] || who) : '') + '</h2><span class="hint">לקוחות שכבר קיבלו את הכסף</span></div><div class="grid2" style="margin-top:8px">' +
     card('קיבלו — עוד לא נגבה הכל', owe, 'expected', 'owe', 'פתוח ' + plain(owe.reduce((a, c) => a + clientMoney(c).open, 0))) +
-    card('קיבלו ונגבה במלואו', paid, 'actual', 'paid', 'נגבה ' + plain(paid.reduce((a, c) => a + clientMoney(c).collected, 0))) + '</div>' +
-    (hold.length ? '<div style="margin-top:12px">' + card('בהשהייה', hold, 'locked', 'hold') + '</div>' : '') + '</section>';
+    card('קיבלו ונגבה במלואו', paid, 'actual', 'paid', 'נגבה ' + plain(paid.reduce((a, c) => a + clientMoney(c).collected, 0))) + '</div></section>';
 }
 const sel = (id, label, opts, val) => '<select class="f" id="' + id + '" aria-label="' + label + '">' + opts.map(([k, v]) => '<option value="' + esc(k) + '"' + (String(val) === String(k) ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>';
 /* מצב / הצעד הבא = מה שעודכן אחרון: משימה פתוחה, הערה ביומן, עדכון בלוח התיקים או הצעד הבא */
@@ -3286,7 +3294,7 @@ function vClient(id) {
       '</section>' + caseSummaryCard(c) + '<section class="card chmgmt" aria-label="ניהול התיק">' + '<div class="row">' + (S.canTask ? '<button class="btn ' + ((fileOf(c.id) || {}).needsDan ? 'danger' : 'ghost') + '" data-needsdan="' + esc(c.id) + '">' + ((fileOf(c.id) || {}).needsDan ? (S.isDan ? '✓ אישרתי' : 'ממתין לאישור דן ✕') : 'לאישור דן') + '</button>' : '') +
         (w ? sel('cResp', 'אחראי', [['', 'בלי אחראי'], ...(() => { const es = respEntries(c.division || 'finance'); return c.resp && !es.some(([k]) => k === c.resp) ? [...es, [c.resp, L.resp[c.resp] || c.resp]] : es; })()], c.resp || '') + sel('cApproval', 'אישור', Object.entries(L.approval), c.approval || 'pending') + sel('cStage', 'שלב', STAGE_ORDER.map((k) => [k, L.stage[k]]), c.stage) +
         sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (S.isOwner && ['won', 'lost', 'cancelled'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (L.stage[c.stage] || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + '</div></div>' +
-      (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>בהשהייה</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '') +
+      (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>במדף</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '') +
       closeSrcRow(c) + clientPins(c) + ((c.history || []).length ? '<div class="hint" style="margin-top:6px">עסקה ' + (c.caseNo || 1) + ' של הלקוח · קודמות: ' + c.history.map((h) => 'עסקה ' + h.no + ' — ' + esc(L.status[h.status] || h.status) + (h.closedAt ? ' ' + dLabel(h.closedAt) : '') + (S.isOwner ? ' · נגבה ' + plain(h.collected) : '')).join(' | ') + '</div>' : '') + '</section>';
   const nextTile = '<div class="nexttile">' + IC('arrow') + '<div class="grow"><small>הצעד הבא</small>' +
       (w ? '<div class="row"><input class="f grow" id="naText" placeholder="מה צריך לקרות עכשיו כדי לסיים את התיק?" value="' + esc(c.nextAction && c.nextAction.text || '') + '" aria-label="הצעד הבא">' +
@@ -11553,8 +11561,8 @@ function ldrShift(kind, anchor, k) {
 const ldrPct = (a, b) => b ? Math.round(a / b * 1000) / 10 : null;
 const ldrR2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 /** P: { from, to, mFrom, upto, leads: [{ id, day, platform, credit, lv }], clients: [{ id, signDay, fee, collected, open, stage, status, sup }] }
-    עסקה = לקוח שחתם (signDay), לא בוטל / לא רלוונטי. בוצעה = שלב ביצוע ואילך או נסגרה בהצלחה. מאושרת = אישור עקרוני / שמאות / חתימה אצל עו״ד.
-    המדף = כל העסקאות הפעילות: פתוחות, או שנסגרו ועוד יש בהן כסף לגבות. פוטנציאל = שכ״ט שעוד לא נגבה */
+    עסקה = לקוח שחתם (signDay), לא בוטל / לא רלוונטי. בוצעה = שלב ביצוע ואילך או נסגרה בהצלחה. מאושרת = אישור עקרוני / שמאות / חתימה אצל עו״ד (מהעסקאות הפעילות).
+    המדף (דן 8/12: "כל מה שבהשעיה — לרובריקת מדף") = עסקאות שהועברו למדף (shelf: במדף עכשיו או היו בו). מהן: בוצעו בפועל · עדיין במדף (hold) — והכסף שנשאר בהן בפוטנציאל · חזרו לטיפול */
 function ldrBuild(P) {
   const inP = (d) => !!d && d >= P.from && d <= P.to, mtd = (d) => !!d && d >= P.mFrom && d <= P.upto;
   const L = P.leads.filter((l) => inP(l.day)), plat = {};
@@ -11571,20 +11579,23 @@ function ldrBuild(P) {
   const sups = {}; for (const c of signedM) (sups[c.sup || 'בלי משווק'] = sups[c.sup || 'בלי משווק'] || []).push(c);
   const bySup = Object.entries(sups).map(([k, A]) => { const ex = A.filter(isExec), paid = A.filter((c) => c.fee > 0 && c.collected >= c.fee), g = grp(A);
     return { k, ...g, exec: grp(ex), paid: grp(paid), cashRate: ldrPct(g.collected, g.fee) }; }).sort((a, b) => b.fee - a.fee || b.n - a.n);
-  const shelf = deals.filter((c) => !['won', 'lost', 'cancelled'].includes(c.status) || c.open > 0), sEx = shelf.filter(isExec), sNot = shelf.filter((c) => !isExec(c));
-  const appr = shelf.filter((c) => LDR_APPR.includes(c.stage) && c.status !== 'won');
+  const active = deals.filter((c) => !['won', 'lost', 'cancelled', 'hold'].includes(c.status) || c.open > 0);
+  const shelf = deals.filter((c) => c.shelf || c.status === 'hold'), sEx = shelf.filter(isExec), sStill = shelf.filter((c) => c.status === 'hold' && !isExec(c)), sBack = shelf.filter((c) => c.status !== 'hold' && !isExec(c));
+  const appr = active.filter((c) => LDR_APPR.includes(c.stage) && !['won', 'hold'].includes(c.status));
   return { plat: Object.values(plat).sort((a, b) => b.in - a.in), conv, signedP: grp(signedP), signedM: grp(signedM), bySup,
-    shelf: { ...grp(shelf), exec: grp(sEx), notExec: grp(sNot), execPct: ldrPct(sEx.length, shelf.length) }, approved: grp(appr) };
+    shelf: { ...grp(shelf), exec: grp(sEx), still: grp(sStill), back: grp(sBack), execPct: ldrPct(sEx.length, shelf.length) }, approved: grp(appr) };
 }
 /* ══ סוף דוח לידים ועסקאות — פונקציות טהורות ══ */
 /* הקלט מהנתונים: לידים (פלטפורמה, פסול, רמת התקדמות), לקוחות (חתימה, שכ״ט, נגבה, המשווק של הליד שלו). הכסף ללידים — מחשבון הלידים של החודש */
+/* עסקה שהייתה במדף: במדף עכשיו, סומן מתי הועבר, נכתבה סיבה, או ביומן "סטטוס: מדף" (או "בהשהייה" — השם הקודם) */
+const wasShelf = (c) => c.status === 'hold' || !!c.shelvedAt || !!c.holdReason || (c.log || []).some((e) => /^סטטוס: (מדף|בהשהייה)/.test(String(e && e.text || '')));
 function ldrData(kind, anchor) {
   const t0 = today(), R = ldrRange(kind, anchor), mFrom = R.to.slice(0, 8) + '01', upto = R.to < t0 ? R.to : t0;
   const div = S.division, inD = (d) => canSeeDiv(d) && (div === 'all' || d === div);
   const LS = live(S.leads).filter((l) => inD(leadDiv(l)) && !l.dupOf), byClient = new Map(); LS.forEach((l) => { if (l.clientId) byClient.set(l.clientId, l); });
   const leads = LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), platform: String(l.platform || leadChannel(l) || '').trim() || 'לא ידוע', credit: isCredit(l), lv: convLevel(l) }));
   const clients = live(S.clients).filter((c) => inD(c.division || 'finance')).map((c) => { const m = clientMoney(c), l = (c.leadId && S.leads.get(c.leadId)) || byClient.get(c.id);
-    return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: m.open, stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '' }; });
+    return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: m.open, stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '', shelf: wasShelf(c) }; });
   const X = ldrBuild({ from: R.from, to: R.to, mFrom, upto, leads, clients });
   /* עלות הלידים מתחילת החודש — לכל ספק: חיוב החודש (לפי ליד + חבילה חודשית כולל מע״מ) + חבילות; שולם; יתרה */
   const m = mFrom.slice(0, 7), costs = [];
@@ -11625,13 +11636,13 @@ function vLeadReport() {
     (X.bySup.length ? '<h3 class="sec">לפי משווק — מה נחתם, מה בוצע ושולם, ביחס לכסף</h3><div class="scroll"><table><thead><tr><th>משווק</th><th>נחתמו</th><th>שווי</th><th>בוצעו</th><th>שולמו במלואן</th><th>נגבה</th><th>נגבה מהשווי</th></tr></thead><tbody>' +
       X.bySup.map((r) => '<tr><td class="wide">' + esc(r.k) + '</td><td>' + dr('s|' + r.k, r.k + ' · נחתמו', r.ids, 'client') + '</td><td>' + money(r.fee) + '</td><td>' + dr('se|' + r.k, r.k + ' · בוצעו', r.exec.ids, 'client') + ' <small class="hint">' + plain(r.exec.fee) + '</small></td><td>' + dr('sq|' + r.k, r.k + ' · שולמו במלואן', r.paid.ids, 'client') + '</td><td>' + money(r.collected, { tone: 'actual' }) + '</td><td class="num"><b>' + pc(r.cashRate) + '</b></td></tr>').join('') +
       '</tbody></table></div>' : '<p class="empty">לא נחתמו עסקאות מתחילת החודש.</p>') + '</section>';
-  const shelf = '<section class="card" id="ldrShelf"><header><h2>המדף — כל העסקאות הפעילות</h2><span class="pill committed">' + X.shelf.n + '</span></header>' +
-    '<div class="grid4">' + kpi('בוצעו בפועל', dr('xe', 'המדף · בוצעו', X.shelf.exec.ids, 'client'), pc(X.shelf.execPct) + ' מהמדף · שווי ' + plain(X.shelf.exec.fee), null) +
-      kpi('עוד לא בוצעו', dr('xn', 'המדף · עוד לא בוצעו', X.shelf.notExec.ids, 'client'), 'שווי ' + plain(X.shelf.notExec.fee), null) +
-      kpi('כסף שנשאר בפוטנציאל', money(X.shelf.notExec.open, { tone: 'expected' }), 'שכ״ט שעוד לא נגבה, בעסקאות שלא בוצעו', null) +
-      kpi('בוצעו ועוד לא נגבה', money(X.shelf.exec.open, { tone: X.shelf.exec.open > 0 ? 'open' : null }), 'לגבייה עכשיו', null) + '</div>' +
+  const shelf = '<section class="card" id="ldrShelf"><header><h2>המדף — עסקאות שהועברו למדף</h2><span class="pill locked">' + X.shelf.n + '</span></header>' +
+    '<div class="grid4">' + kpi('בוצעו בפועל', dr('xe', 'מהמדף · בוצעו', X.shelf.exec.ids, 'client'), pc(X.shelf.execPct) + ' מהמדף · שווי ' + plain(X.shelf.exec.fee) + (X.shelf.exec.open > 0 ? ' · עוד לא נגבה ' + plain(X.shelf.exec.open) : ''), null) +
+      kpi('עדיין במדף', dr('xs', 'עדיין במדף', X.shelf.still.ids, 'client'), 'שווי ' + plain(X.shelf.still.fee), null) +
+      kpi('כסף שנשאר בפוטנציאל', money(X.shelf.still.open, { tone: 'expected' }), 'שכ״ט שעוד לא נגבה, בעסקאות שעדיין במדף', null) +
+      kpi('חזרו לטיפול', dr('xb', 'מהמדף · חזרו לטיפול', X.shelf.back.ids, 'client'), 'עוד לא בוצעו · שווי ' + plain(X.shelf.back.fee), null) + '</div>' +
     '<h3 class="sec">עסקאות מאושרות (אישור עקרוני / שמאות / חתימה אצל עו״ד)</h3><div class="grid3">' + kpi('מאושרות', dr('ap2', 'מאושרות', X.approved.ids, 'client'), '', null) + kpi('שווי לחברה', money(X.approved.fee, { tone: 'committed' }), '', null) + kpi('מזה עוד לא נגבה', money(X.approved.open, { tone: 'expected' }), '', null) + '</div>' +
-    '<p class="hint" style="margin:6px 0 0">המדף = עסקאות שנחתמו ולא בוטלו: פתוחות, או שנסגרו ועוד יש בהן כסף לגבות. בוצעו = שלב ביצוע ואילך. שווי = שכר הטרחה בתיק.</p></section>';
+    '<p class="hint" style="margin:6px 0 0">המדף = עסקאות שהועברו לסטטוס "מדף" (במדף עכשיו, או שהיו בו). בוצעו = שלב ביצוע ואילך. שווי = שכר הטרחה בתיק. מאושרות — מהעסקאות הפעילות.</p></section>';
   return nav + K + (own ? cost : '') + plat + deals + shelf;
 }
 /* שליחה אוטומטית (דן): לכל תקופה שסומנה — הדוח של התקופה שנגמרה, פעם אחת (סימון ב-settings.ldrSent + מפתח ייחודי בתיבת היוצא) */
@@ -11660,7 +11671,7 @@ function ldrText(D) {
   lines.push('', '*עלות לידים מתחילת החודש:* ' + plain(D.ct.cost) + ' · שולם ' + plain(D.ct.paid) + ' · יתרה ' + plain(D.ct.due));
   lines.push('', '*עסקאות נחתמו מתחילת החודש:* ' + X.signedM.n + ' · שווי ' + plain(X.signedM.fee) + ' · נגבה ' + plain(X.signedM.collected));
   X.bySup.slice(0, 6).forEach((r) => lines.push('• ' + r.k + ': ' + r.n + ' נחתמו (' + plain(r.fee) + ') · ' + r.exec.n + ' בוצעו · ' + r.paid.n + ' שולמו · נגבה ' + pc(r.cashRate)));
-  lines.push('', '*המדף:* ' + X.shelf.n + ' עסקאות · ' + X.shelf.exec.n + ' בוצעו · בפוטנציאל ' + plain(X.shelf.notExec.open) + (X.shelf.exec.open ? ' · בוצעו ועוד לא נגבה ' + plain(X.shelf.exec.open) : ''));
+  lines.push('', '*המדף:* ' + X.shelf.n + ' עסקאות · ' + X.shelf.exec.n + ' בוצעו · ' + X.shelf.still.n + ' עדיין במדף — בפוטנציאל ' + plain(X.shelf.still.open) + (X.shelf.back.n ? ' · ' + X.shelf.back.n + ' חזרו לטיפול' : ''));
   lines.push('*מאושרות:* ' + X.approved.n + ' · שווי ' + plain(X.approved.fee));
   return lines.join('\n');
 }
@@ -13640,7 +13651,7 @@ function rePotentialCard(compact) {
   const P = rePotential(); if (!P.length && compact) return '';
   const tot = r2(P.reduce((a, x) => a + x.pot, 0)), miss = P.filter((x) => x.missing).length;
   return '<section class="card"><header><h2>פוטנציאל הר-אל השקעות</h2><span class="pill expected">' + plain(tot) + '</span><span class="hint">' + P.length + ' לקוחות' + (miss ? ' · ' + miss + ' בלי סכום עסקה' : '') + '</span></header>' +
-    (P.length ? '<div class="scroll"><table><thead><tr><th>לקוח</th><th>שלב</th><th>עסקה</th><th>הכנסה צפויה</th></tr></thead><tbody>' + P.map((x) => '<tr class="clickable" data-client="' + esc(x.c.id) + '"><td class="wide">' + esc(x.c.name) + (x.c.status === 'hold' ? ' <span class="pill muted">בהשהייה</span>' : '') + '</td><td>' + esc(L.stage[x.c.stage] || '') + '</td><td>' + (n(x.c.baseAmount) ? plain(x.c.baseAmount) : '<span class="pill open">חסר</span>') + '</td><td>' + money(x.pot, { tone: 'expected' }) + (x.est && !x.missing ? '<div class="hint">הערכה: 2% מהעסקה</div>' : '') + '</td>' + (S.canWrite ? '<td><button class="btn small ghost" data-nopot="' + esc(x.c.id) + '" title="לקוח ישן — להוציא מהפוטנציאל">✕</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>'
+    (P.length ? '<div class="scroll"><table><thead><tr><th>לקוח</th><th>שלב</th><th>עסקה</th><th>הכנסה צפויה</th></tr></thead><tbody>' + P.map((x) => '<tr class="clickable" data-client="' + esc(x.c.id) + '"><td class="wide">' + esc(x.c.name) + (x.c.status === 'hold' ? ' <span class="pill muted">מדף</span>' : '') + '</td><td>' + esc(L.stage[x.c.stage] || '') + '</td><td>' + (n(x.c.baseAmount) ? plain(x.c.baseAmount) : '<span class="pill open">חסר</span>') + '</td><td>' + money(x.pot, { tone: 'expected' }) + (x.est && !x.missing ? '<div class="hint">הערכה: 2% מהעסקה</div>' : '') + '</td>' + (S.canWrite ? '<td><button class="btn small ghost" data-nopot="' + esc(x.c.id) + '" title="לקוח ישן — להוציא מהפוטנציאל">✕</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>'
       : '<p class="empty">אין לקוחות פוטנציאליים בנדל״ן. פתח לקוח עם חטיבה "הר-אל השקעות" וסכום עסקה.</p>') + '</section>';
 }
 /* ── משיכות שותפים: כסף שיוצא לשותפים נרשם כתנועה, עם חשבונית מהשותף ── */
@@ -14235,7 +14246,7 @@ function clientsPdfHtml(k, rows) {
   const block = (x) => { const c = x.c, m = S.isOwner ? clientMoney(c) : null;
     return '<div data-pk style="border:1px solid #D0D5DD;border-radius:8px;padding:10px 12px;margin:0 0 10px">' +
       '<div style="display:flex;justify-content:space-between;gap:8px"><div><span style="font-size:15px;font-weight:700">☐ ' + esc(c.name) + '</span>' + (c.phone ? ' <span style="' + mute + ';font-size:12px;direction:ltr;unicode-bidi:isolate">' + esc(c.phone) + '</span>' : '') + '</div>' +
-      '<div style="font-size:12px;' + mute + '">' + esc([k === null ? 'אחראי: ' + (c.resp ? L.resp[c.resp] || c.resp : 'ללא') : '', procStepLabel(c) ? 'בציר: ' + procStepLabel(c) : '', L.approval[c.approval], c.status === 'hold' ? 'בהשהייה' + (c.holdReason ? ': ' + c.holdReason : '') : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<div style="font-size:12px;' + mute + '">' + esc([k === null ? 'אחראי: ' + (c.resp ? L.resp[c.resp] || c.resp : 'ללא') : '', procStepLabel(c) ? 'בציר: ' + procStepLabel(c) : '', L.approval[c.approval], c.status === 'hold' ? 'במדף' + (c.holdReason ? ': ' + c.holdReason : '') : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       '<div style="font-size:12.5px;margin-top:4px"><b>הצעד הבא:</b> ' + (x.na && x.na.text ? esc(x.na.text) + (x.na.date ? ' — <span style="' + (x.na.date < t0 ? red : '') + '">' + dLabel(x.na.date) + (x.na.date < t0 ? ' באיחור' : '') + '</span>' : '') : '<span style="' + red + '">לא נקבע</span>') + '</div>' +
       '<div style="font-size:12.5px;margin-top:3px"><b>משימות פתוחות:</b> ' + (x.tasks.length ? x.tasks.map((t) => '<div style="margin-inline-start:12px">☐ ' + esc(t.title) + (t.due ? ' — <span style="' + (t.due < t0 ? red : mute) + '">' + dLabel(t.due) + '</span>' : '') + ' <span style="' + mute + '">(' + esc(L.resp[taskResp(t)] || 'ללא') + ')</span></div>').join('') : '<span style="' + red + '">אין משימה פתוחה</span>') + '</div>' +
       (x.missing.length ? '<div style="font-size:12.5px;margin-top:3px"><b>מסמכים / שלבים חסרים (' + x.missing.length + '):</b> <span style="' + mute + '">' + esc(x.missing.slice(0, 8).map((i) => i.label).join(' · ')) + (x.missing.length > 8 ? ' ועוד ' + (x.missing.length - 8) : '') + '</span></div>' : '') +
@@ -16618,7 +16629,7 @@ document.addEventListener('click', async (e) => {
         case 'mailPaste': { const v = ($('mailPaste') || {}).value || ''; return mailLinkPasted(c, v); }
         case 'mailFiles': return mailFilesToDrive(c, (c.emails || []).filter((t) => !isSysMail(t)).map((t) => t.id), false);
         case 'mkFolder': { toast('פותח תיקייה בדרייב…'); const f = await clientFolder(c); toast(f ? 'נפתחה תיקייה בדרייב' : 'לא הצלחתי לפתוח תיקייה בדרייב'); return render(); }
-        case 'holdReason': return drawer('סיבת השהייה — ' + c.name, ft('reason', 'למה בהשהייה? (למשל: עד שיהיה ערב)', c.holdReason || ''), async (d) => { const v = String(d.reason || '').trim(); await write('clients/' + c.id, { holdReason: v, updatedAt: stamp() }, 'update'); await logClient(c.id, 'בהשהייה: ' + v); });
+        case 'holdReason': return drawer('למה במדף — ' + c.name, ft('reason', 'למה במדף? (למשל: עד שיהיה ערב)', c.holdReason || ''), async (d) => { const v = String(d.reason || '').trim(); await write('clients/' + c.id, { holdReason: v, updatedAt: stamp() }, 'update'); await logClient(c.id, 'בהשהייה: ' + v); });
         case 'newDeal': {
           return drawer('עסקה חדשה — ' + c.name, '<p style="margin:0">לסגור את העסקה הנוכחית להיסטוריה ולפתוח עסקה חדשה באותו כרטיס?</p>', async () => {
           const m = clientMoney(c), no = c.caseNo || 1;
@@ -16694,7 +16705,7 @@ document.addEventListener('click', async (e) => {
         case 'invUnmove': if (!S.isDan) return; await write('settings/main', { investMoved: null }, 'update'); return toast('השקעות חזרה');
         case 'hideTail': S.f.hideTail = !S.f.hideTail; try { localStorage.setItem('harel-hidetail', S.f.hideTail ? '1' : ''); } catch (e) {} return render();
         case 'clientsPdf': return drawer('לקוחות לטיפול — PDF', fs('who', 'סידור / למי', [['stage', 'כל הצוות — לפי שלב, דוח אחד'], ['all', 'כל הצוות — עמוד לכל אחראי'], ...Object.entries(L.resp), ['', 'ללא אחראי']], 'stage', true) +
-          '<label class="check"><input type="checkbox" name="hold" value="1"><span>לכלול גם לקוחות בהשהייה</span></label><p class="hint">לכל לקוח: הצעד הבא, המשימות הפתוחות שלו, מסמכים חסרים, פעימות באיחור ופעילות אחרונה. מסודר לפי שלבי הביצוע (כמו "לקוחות ← לפי שלב"), ובתוך כל שלב — מה שבאיחור קודם. ב"לפי שלב" כל הלקוחות בדוח אחד והאחראי רשום על כל לקוח. ב-PDF של המשימות מופיעים בסוף הלקוחות שאין להם משימה פתוחה.</p>',
+          '<label class="check"><input type="checkbox" name="hold" value="1"><span>לכלול גם לקוחות במדף</span></label><p class="hint">לכל לקוח: הצעד הבא, המשימות הפתוחות שלו, מסמכים חסרים, פעימות באיחור ופעילות אחרונה. מסודר לפי שלבי הביצוע (כמו "לקוחות ← לפי שלב"), ובתוך כל שלב — מה שבאיחור קודם. ב"לפי שלב" כל הלקוחות בדוח אחד והאחראי רשום על כל לקוח. ב-PDF של המשימות מופיעים בסוף הלקוחות שאין להם משימה פתוחה.</p>',
           async (d) => { await clientsPdf(d.who ?? 'stage', d.hold === '1'); }, '', 'הורד PDF');
         case 'tasksPdf': return drawer('משימות להדפסה', fs('who', 'למי', [['all', 'כל הצוות — עמוד לכל עובד'], ...Object.entries(L.resp)], 'all', true) + '<p class="hint">כל המשימות הפתוחות: באיחור, היום, השבוע, בהמשך ובלי תאריך — עם תיבת סימון לכל משימה.</p>', async (d) => { await tasksPdf(d.who || 'all'); }, '', 'הורד PDF');
         case 'intakeAI': return intakeAI(S.view.clientId);
@@ -16944,7 +16955,7 @@ document.addEventListener('change', async (e) => {
       if (t) await write('team/' + t.id, { email: v, updatedAt: stamp() }, 'update'); else await write('team/' + id, { id, userId: id, role: '', email: v, createdAt: stamp() });
       toast(v ? 'המייל נשמר' : 'המייל הוסר'); return render(); }
     if (el.id === 'cStage' && c) { const from = L.stage[c.stage] || c.stage; await write('clients/' + c.id, { stage: el.value, ...(c.proc ? { proc: { ...c.proc, step: null } } : {}), updatedAt: stamp() }, 'update'); return logClient(c.id, 'שלב: ' + from + ' ← ' + L.stage[el.value]); }
-    if (el.id === 'cStatus' && c) { const done = el.value === 'won' && c.stage !== 'completed'; await write('clients/' + c.id, { status: el.value, ...(done ? { stage: 'completed' } : {}), updatedAt: stamp() }, 'update'); if (done) await logClient(c.id, 'שלב: ' + (L.stage[c.stage] || c.stage) + ' ← ' + L.stage.completed); return logClient(c.id, 'סטטוס: ' + L.status[el.value]); }
+    if (el.id === 'cStatus' && c) { const done = el.value === 'won' && c.stage !== 'completed'; await write('clients/' + c.id, { status: el.value, ...(done ? { stage: 'completed' } : {}), ...(el.value === 'hold' ? { shelvedAt: stamp() } : {}), updatedAt: stamp() }, 'update'); if (done) await logClient(c.id, 'שלב: ' + (L.stage[c.stage] || c.stage) + ' ← ' + L.stage.completed); return logClient(c.id, 'סטטוס: ' + L.status[el.value]); }
     if (el.id === 'cOwner' && c) { await write('clients/' + c.id, { ownerId: el.value || null, updatedAt: stamp() }, 'update'); await logClient(c.id, 'אחראי: ' + nameOf(el.value || null));
       if (el.value && el.value !== S.me.id) notify(el.value, 'תיק באחריותך: ' + c.name, ['שויך אליך התיק <b>' + esc(c.name) + '</b>.', 'שלב: ' + esc(L.stage[c.stage] || '') + ' · פתוח לגביה ' + plain(clientMoney(c).open)], c.id); return; }
     if (el.dataset.chk != null && c) { const list = (c.checklist || []).map((i, idx) => idx === Number(el.dataset.chk) ? { ...i, status: el.checked ? 'done' : 'pending' } : i);

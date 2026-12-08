@@ -109,7 +109,7 @@ export const HELP_TEXT = 'פקודות לבוט:\n• סטטוס <שם / טלפ�
 export const STAGE_LABEL: Record<string, string> = { prospect: 'לקוח פוטנציאלי', signed_collecting_docs: 'חתם / איסוף מסמכים', submitted: 'הוגש לגוף מממן', approved_in_principle: 'אישור עקרוני', appraisal: 'שמאות', lawyer_signing: 'חתימה אצל עו״ד', execution: 'ביצוע', post_execution: 'השלמות לאחר ביצוע', completed: 'הושלמה העסקה' }
 export function statusText(c: { name?: string; stage?: string; status?: string; nextAction?: { text?: string; date?: string } | null; checklist?: CheckItem[] }, openTasks: { title: string; due?: string | null }[]): string {
   const miss = missingOf(c.checklist || []), items = (c.checklist || []).length
-  return '*' + (c.name || 'לקוח') + '*\nשלב: ' + (STAGE_LABEL[c.stage || ''] || c.stage || '—') + (c.status && c.status !== 'open' ? ' (' + ({ won: 'נסגר', hold: 'בהמתנה', lost: 'לא רלוונטי', cancelled: 'בוטל' } as Record<string, string>)[c.status] + ')' : '') +
+  return '*' + (c.name || 'לקוח') + '*\nשלב: ' + (STAGE_LABEL[c.stage || ''] || c.stage || '—') + (c.status && c.status !== 'open' ? ' (' + ({ won: 'נסגר', hold: 'מדף', lost: 'לא רלוונטי', cancelled: 'בוטל' } as Record<string, string>)[c.status] + ')' : '') +
     (c.nextAction && c.nextAction.text ? '\nהצעד הבא: ' + c.nextAction.text + (c.nextAction.date ? ' (' + c.nextAction.date.split('-').reverse().join('/') + ')' : '') : '') +
     (items ? '\nמסמכים: ' + (items - miss.length) + '/' + items + ' התקבלו' : '') +
     (openTasks.length ? '\nמשימות פתוחות:\n' + openTasks.slice(0, 5).map((t) => '• ' + t.title + (t.due ? ' (' + t.due.split('-').reverse().join('/') + ')' : '')).join('\n') : '')
