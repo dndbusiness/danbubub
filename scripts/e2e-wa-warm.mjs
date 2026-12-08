@@ -39,10 +39,10 @@ let saved = null, OWN = null
 try {
   await sql`insert into settings (key, value, description) values ('crm_mode', ${sql.json('live')}, 'e2e') on conflict (key) do update set value = excluded.value`
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  saved = await page.evaluate(() => ({ warm: S.settings.warm || null, waBot: S.settings.waBot || null }))
+  saved = await page.evaluate(() => ({ waRamp: S.settings.waRamp || null, warm: S.settings.warm || null, waBot: S.settings.waBot || null }))
   await page.evaluate(async ([L1, L2, P1, P2]) => {
     const old = new Date(Date.now() - 20 * 864e5).toISOString()
-    await write('settings/main', { warm: null, waBot: { docType: false, ack: false, leadBot: false, cmds: true, hours: { days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, ['00:00', '23:59']])) } } }, 'update')
+    await write('settings/main', { waRamp: { on: false }, warm: null, waBot: { docType: false, ack: false, leadBot: false, cmds: true, hours: { days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, ['00:00', '23:59']])) } } }, 'update')
     await write('leads/' + L1, { id: L1, name: 'מיכאל חימום', phone: P1, division: 'finance', stage: 'noanswer', tries: 3, createdAt: old, updatedAt: old, log: [] })
     await write('leads/' + L2, { id: L2, name: 'רינה חימום', phone: P2, division: 'finance', stage: 'thinking', createdAt: old, updatedAt: old, log: [] })
     S.division = 'finance' }, [L1, L2, P1, P2])

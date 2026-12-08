@@ -41,13 +41,13 @@ let saved = null, others = []
 try {
   await sql`insert into settings (key, value, description) values ('crm_mode', ${sql.json('live')}, 'e2e') on conflict (key) do update set value = excluded.value`
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  saved = await page.evaluate(() => ({ warm: S.settings.warm || null, waBot: S.settings.waBot || null, waNa: S.settings.waNa || null }))
+  saved = await page.evaluate(() => ({ waRamp: S.settings.waRamp || null, warm: S.settings.warm || null, waBot: S.settings.waBot || null, waNa: S.settings.waNa || null }))
   /* לידים אחרים בסטטוס "אין מענה" במסד המקומי — נוציא אותם זמנית מהתור (מסמנים waOptOut) כדי שהבדיקה תהיה על החמישה שלנו */
   others = await page.evaluate(() => live(S.leads).filter((l) => naCand(l)).map((l) => l.id))
   await page.evaluate(async (ids) => { for (const id of ids) await write('leads/' + id, { waOptOut: true }, 'update') }, others)
   await page.evaluate(async ([I, P]) => {
     const d = (k) => new Date(Date.now() - k * 864e5).toISOString()
-    await write('settings/main', { warm: { on: false }, waNa: null, waBot: { docType: false, ack: false, leadBot: false, cmds: true, hours: { days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((x) => [x, ['00:00', '23:59']])) } } }, 'update')
+    await write('settings/main', { waRamp: { on: false }, warm: { on: false }, waNa: null, waBot: { docType: false, ack: false, leadBot: false, cmds: true, hours: { days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((x) => [x, ['00:00', '23:59']])) } } }, 'update')
     const L = (i, name, extra) => write('leads/' + I[i], { id: I[i], name, phone: P[i], division: 'finance', stage: 'noanswer', tries: 2, log: [], ...extra })
     await L(0, 'אבי אבינועם', { marketer: 'אבינועם', createdAt: d(20), updatedAt: d(20) })
     await L(1, 'בתיה חדשה', { createdAt: d(1), updatedAt: d(1) })
