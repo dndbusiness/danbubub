@@ -128,3 +128,27 @@ export function newCandidate(l: { stage?: string; phone?: string; warm?: WarmSta
   if (!l.createdAt || l.createdAt < c.since || (l.waSent && l.waSent.new) || (l.warm && l.warm.on) || LEAD_CLOSED.includes(l.stage || 'new')) return false
   return /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone ?? '').replace(/\D/g, ''))
 }
+
+/* ── 🛡️ הדרגה — שהמספר לא ייחסם (דן 8/12: "תעשה בהדרגה שהחשבון לא יחסם, במינון נכון") ──
+   כל ההודעות האוטומטיות ללידים (פתיחה, אין מענה, פולו אפ, רצף החימום) חולקות תקרה יומית אחת שעולה בהדרגה מיום ההתחלה:
+   יום 1 — start, כל יום עוד step, עד max. ובתוך היום — מתפזרות לאורך השעות (כל ריצה שולחת רק את החלק שלה), לא בבת אחת.
+   מספר חדש → "התחל הדרגה מחדש" (since = היום). settings.waRamp = { on, since, start, step, max } */
+export interface RampCfg { on: boolean; since: string | null; start: number; step: number; max: number }
+export function rampCfg(s: Partial<RampCfg> | null | undefined): RampCfg {
+  const x = s || {}, k = (v: unknown, d: number, lo: number, hi: number) => { const q = Number(v); return Number.isFinite(q) && v !== '' && v != null ? Math.min(hi, Math.max(lo, Math.round(q))) : d }
+  return { on: x.on !== false, since: x.since ? String(x.since).slice(0, 10) : null, start: k(x.start, 20, 1, 500), step: k(x.step, 10, 0, 200), max: k(x.max, 120, 1, 1000) }
+}
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(b.slice(0, 10) + 'T12:00:00Z') - Date.parse(a.slice(0, 10) + 'T12:00:00Z')) / 864e5)
+/** התקרה להיום: start + step × (ימים מההתחלה), עד max. בלי הדרגה — אין תקרה */
+export function rampCap(c: RampCfg, today: string): number {
+  if (!c.on) return Number.POSITIVE_INFINITY
+  const d = c.since ? Math.max(0, dayDiff(c.since, today)) : 0
+  return Math.min(c.max, c.start + c.step * d)
+}
+/** כמה לשלוח בריצה הזו: מה שנשאר להיום, מחולק בריצות (כל 15 דקות) שנשארו עד סוף החלון. nowMin = דקות מחצות בשעון ישראל */
+export function runQuota(cap: number, sentToday: number, nowMin: number, toHour = 20, everyMin = 15): number {
+  const left = Math.max(0, cap - sentToday); if (!left) return 0
+  if (!Number.isFinite(left)) return Number.POSITIVE_INFINITY
+  const runs = Math.max(1, Math.floor((toHour * 60 - nowMin) / everyMin))
+  return Math.min(left, Math.ceil(left / runs))
+}

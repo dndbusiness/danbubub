@@ -8722,7 +8722,8 @@ const NA_TEXT = DAILY.na.text;
 const NEW_TEXT = 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה.\nנשמח לבדוק עבורך אפשרות להלוואה כנגד נכס, בריבית אטרקטיבית ובסכומים החל מ־200,000 ₪.\n\nההלוואה יכולה לשמש לאיחוד הלוואות או לכל מטרה, ולסייע בריכוז ההחזרים להחזר חודשי אחד, ברור ומסודר.\n\nהאם זה רלוונטי עבורך?';
 const WA_CAT = { hot: '🔥 A — עבר חימום וואטסאפ', any: 'פרטי כל מטרה' };
 S.dLocal = S.dLocal || {};
-const dRaw = (k) => (S.dLocal[k] && Date.now() - S.dLocal[k].t < 8000 ? S.dLocal[k].N : S.settings[k === 'new' ? 'waNew' : DAILY[k].key]) || {};
+const dKey = (k) => k === 'new' ? 'waNew' : k === 'ramp' ? 'waRamp' : DAILY[k].key;
+const dRaw = (k) => (S.dLocal[k] && Date.now() - S.dLocal[k].t < 8000 ? S.dLocal[k].N : S.settings[dKey(k)]) || {};
 const dCur = (k) => { const x = dRaw(k), D = DAILY[k]; return { on: x.on === true, perDay: Math.min(200, Math.max(1, Math.round(Number(x.perDay) || D.perDay))), lastDay: x.lastDay || null, text: String(x.text || '').trim() || D.text }; };
 const newCur = () => { const x = dRaw('new'), h = (v, d) => { const q = Number(v); return Number.isFinite(q) && q >= 0 && q <= 24 && v !== '' && v != null ? Math.round(q) : d; }; return { on: x.on === true, since: x.since || null, from: h(x.from, 8), to: h(x.to, 20), shabbat: x.shabbat === true, text: String(x.text || '').trim() || NEW_TEXT }; };
 const naCur = () => dCur('na');
@@ -8737,15 +8738,15 @@ const naQueue = () => dQueue('na');
 const dToday = (k) => live(S.leads).filter((l) => dSeq(l) === k && l.warm.startedAt === today());
 const naToday = () => dToday('na');
 const naText = (t, name) => { const first = String(name || '').trim().split(/\s+/)[0] || ''; return String(t).replace(/\{\s*שם\s*\}/g, first).replace(/\s+([,.!?])/g, '$1').replace(/^\s*,\s*/, '').trim() + '\n\nלהסרה השב/י "הסר"'; };
-function dPatch(k, fn) { const N = { ...(k === 'new' ? newCur() : dCur(k)) }; fn(N); S.dLocal[k] = { N, t: Date.now() }; return write('settings/main', { [k === 'new' ? 'waNew' : DAILY[k].key]: N }, 'update').then(() => toast('נשמר')); }
+function dPatch(k, fn) { const N = { ...(k === 'new' ? newCur() : k === 'ramp' ? rampCur() : dCur(k)) }; fn(N); S.dLocal[k] = { N, t: Date.now() }; return write('settings/main', { [dKey(k)]: N }, 'update').then(() => toast('נשמר')); }
 const naPatch = (fn) => dPatch('na', fn);
 async function dEnroll(k, auto) {
   const B = (S._dBusy = S._dBusy || {}); if (B[k]) return; B[k] = true;
-  try { const N = dCur(k), D = DAILY[k], t0 = today(), left = Math.max(0, N.perDay - dToday(k).length), pick = dQueue(k).slice(0, left);
+  try { const N = dCur(k), D = DAILY[k], t0 = today(), left = Math.max(0, Math.min(N.perDay - dToday(k).length, rampToday().room)), pick = dQueue(k).slice(0, left);
     for (const l of pick) { const g = D.grade ? leadGradeOf(l) : null;
       await leadPatch(l.id, { warm: { on: true, startedAt: t0, step: 0, nextAt: t0, sent: [], stopWhy: null, stoppedAt: null, seq: k } }, D.icon + ' נבחר להודעת "' + D.label + '" היומית' + (auto ? ' (אוטומטית)' : '') + (g ? ' · סיווג ' + (g.avinoam ? '⭐ ' : '') + g.g : ''), true).catch(() => {}); }
     const N2 = { ...N, lastDay: t0, lastBy: S.me.id, lastN: pick.length }; S.dLocal[k] = { N: N2, t: Date.now() }; await write('settings/main', { [D.key]: N2 }, 'update');
-    if (!auto) toast(pick.length ? pick.length + ' לידים נבחרו להודעת "' + D.label + '" של היום — נשלח מהמספר של העסק בשעות הפעילות' : 'אין עוד מועמדים להיום');
+    if (!auto) toast(pick.length ? pick.length + ' לידים נבחרו להודעת "' + D.label + '" של היום — נשלח מהמספר של העסק בשעות הפעילות' + (pick.length < N.perDay - (dToday(k).length - pick.length) ? ' (לפי התקרה של ההדרגה היום)' : '') : rampToday().room <= 0 ? 'התקרה של היום מלאה (הדרגה) — ממשיכים מחר' : 'אין עוד מועמדים להיום');
     else if (pick.length) toast(D.icon + ' ' + pick.length + ' לידים נבחרו להודעת "' + D.label + '" של היום', 6000);
   } finally { B[k] = false; render(); }
 }
@@ -8761,13 +8762,37 @@ function dCard(k, w) {
   return '<section class="card" id="' + id + '"><header><h2>' + D.icon + ' ' + D.label + ' — ' + N.perDay + ' ביום</h2><span class="pill ' + (N.on ? 'actual' : 'muted') + '">' + (N.on ? 'פעיל' : 'כבוי') + '</span><span class="hint">היום: נבחרו ' + T.length + ' · נשלחו ' + sentT.length + ' · ענו ' + repT.length + ' · בתור ' + Q.length + '</span></header>' +
     '<p class="hint" style="margin:-4px 0 8px">כל יום — לידים בסטטוס "' + esc(L.leadStage[D.stage]) + '"' + (D.grade ? ', הטובים ביותר: ⭐ אבינועם → A → B → C, ובתוך כל סיווג מהחדש לישן' : ', מהחדש לישן') + '. הודעה אחת לכל ליד, מהמספר של העסק, בשעות הפעילות. "כן" → ' + WA_CAT.hot + ' · "לא" → ' + WA_CAT.any + '.</p>' +
     (w ? '<div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:6px"><label class="check" style="border:0"><input type="checkbox" data-don="' + k + '"' + (N.on ? ' checked' : '') + '> <b>שליחה יומית פעילה</b></label><label class="fl" style="max-width:130px">כמה ביום<input class="f" type="number" min="1" max="200" data-dper="' + k + '" value="' + esc(N.perDay) + '"></label>' +
-      '<button class="btn small primary" data-dgo="' + k + '"' + (left && Q.length ? '' : ' disabled') + '>' + D.icon + ' בחר עכשיו את של היום (' + Math.min(left, Q.length) + ')</button></div>' +
+      '<button class="btn small primary" data-dgo="' + k + '"' + (Math.min(left, rampToday().room) && Q.length ? '' : ' disabled') + '>' + D.icon + ' בחר עכשיו את של היום (' + Math.min(left, Q.length, rampToday().room) + ')</button>' + (rampToday().room < left && Q.length ? '<span class="hint">🛡️ לפי התקרה של היום</span>' : '') + '</div>' +
       '<label class="fl full">ההודעה <span class="hint">({שם} = השם הפרטי של הליד; שורת "להסרה השב הסר" מתווספת לבד — חובה בהודעה שיווקית)</span><textarea class="f" rows="5" data-dtext="' + k + '">' + esc(N.text) + '</textarea></label>' : '') +
     '<details style="margin-top:6px"><summary class="hint">איך זה ייראה' + (Q[0] ? ' — ל' + esc(String(Q[0].name || '').split(/\s+/)[0]) : '') + '</summary><div class="wab out" style="margin:6px 0"><div class="wabb" style="white-space:pre-wrap" id="' + k + 'Preview">' + esc(naText(N.text, Q[0] ? Q[0].name : 'ישראל')) + '</div></div></details>' +
     (T.length ? '<h3 class="sec">היום</h3><div class="scroll"><table><tbody>' + T.sort((a, b) => D.grade ? naPri(a) - naPri(b) : 0).map((l) => '<tr data-' + k + 'today="' + esc(l.id) + '"><td>' + gch(l) + '</td><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td>' + st(l) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
     (Q.length ? '<h3 class="sec">הבאים בתור</h3><div class="scroll"><table><tbody>' + Q.slice(0, 10).map((l) => '<tr data-' + k + 'q="' + esc(l.id) + '"><td>' + gch(l) + '</td><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + ' · ' + esc(leadChannel(l) || '') + '</div></td><td class="num">' + dLabel(dayOf(l.createdAt)) + '</td></tr>').join('') + '</tbody></table></div>' + (Q.length > 10 ? '<p class="hint">ועוד ' + (Q.length - 10) + '</p>' : '') : '<p class="empty">אין לידים בסטטוס "' + esc(L.leadStage[D.stage]) + '" שעוד לא קיבלו את ההודעה.</p>') + '</section>';
 }
-const naCard = (w) => dCard('na', w) + dCard('fu', w) + newCard(w);
+const naCard = (w) => rampCard(w) + newCard(w) + dCard('na', w) + dCard('fu', w);
+/* 🛡️ הדרגה (דן 8/12: "תעשה בהדרגה שהחשבון לא ייחסם — במינון נכון") — אותם כללים כמו lib/rules/wa-warm.ts (rampCfg / rampCap / runQuota) */
+const rampCur = () => { const x = dRaw('ramp'), k = (v, d, lo, hi) => { const q = Number(v); return Number.isFinite(q) && v !== '' && v != null ? Math.min(hi, Math.max(lo, Math.round(q))) : d; };
+  return { on: x.on !== false, since: x.since ? String(x.since).slice(0, 10) : null, start: k(x.start, 20, 1, 500), step: k(x.step, 10, 0, 200), max: k(x.max, 120, 1, 1000) }; };
+const rampCapOn = (R, d) => !R.on ? Infinity : Math.min(R.max, R.start + R.step * (R.since ? Math.max(0, Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(R.since + 'T12:00:00Z')) / 864e5)) : 0));
+function rampToday() { const R = rampCur(), t0 = today(), cap = rampCapOn(R, t0);
+  const sent = live(S.waMsgs).filter((m) => m.dir === 'out' && /^warm/.test(m.by || '') && m.status !== 'failed' && dayOf(m.at) === t0).length;
+  const pending = live(S.leads).filter((l) => l.warm && l.warm.on && String(l.warm.nextAt || '') <= t0).length;
+  return { R, cap, sent, pending, room: Number.isFinite(cap) ? Math.max(0, cap - sent - pending) : Infinity, day: R.since ? Math.max(0, Math.round((Date.parse(t0 + 'T12:00:00Z') - Date.parse(R.since + 'T12:00:00Z')) / 864e5)) + 1 : 1 }; }
+function rampCard(w) {
+  const X = rampToday(), R = X.R, t0 = today(), plan = [0, 1, 2, 3, 4, 6, 9, 14].map((d) => { const day = addDays(R.since || t0, d); return [d + 1, rampCapOn(R, day)]; });
+  return '<section class="card" id="rampCard" style="border-inline-start:4px solid var(--' + (R.on ? 'actual' : 'open') + ')"><header><h2>🛡️ הגנה על המספר — הדרגה</h2><span class="pill ' + (R.on ? 'actual' : 'open') + '">' + (R.on ? 'פעיל' : 'כבוי — אין תקרה') + '</span>' +
+      (R.on ? '<span class="hint">היום (יום ' + X.day + '): נשלחו ' + X.sent + ' מתוך ' + X.cap + ' · ממתינים ' + X.pending + '</span>' : '') + '</header>' +
+    '<p class="hint" style="margin:-4px 0 8px">כל ההודעות האוטומטיות ללידים (פתיחה, אין מענה, פולו אפ, רצף החימום) חולקות תקרה יומית אחת שעולה בהדרגה — מספר שמתחיל לשלוח הרבה בבת אחת נחסם. ההודעות מתפזרות לאורך היום (לא כולן באותה שעה), כמה שניות בין הודעה להודעה, ולידים חדשים קודמים. מה שלא נכנס בתקרה — נבחר / יוצא מחר.</p>' +
+    (R.on ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">' + plan.map(([d, c]) => '<span class="chip soft num"' + (d === X.day ? ' style="outline:2px solid var(--actual)"' : '') + '>יום ' + d + ': ' + c + '</span>').join('') + '<span class="hint">…עד ' + R.max + ' ביום</span></div>' : '') +
+    (w ? '<div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap"><label class="check" style="border:0"><input type="checkbox" data-rampon' + (R.on ? ' checked' : '') + '> <b>הדרגה פעילה</b></label>' +
+      '<label class="fl" style="max-width:120px">ביום הראשון<input class="f" type="number" min="1" max="500" data-ramp="start" value="' + esc(R.start) + '"></label><label class="fl" style="max-width:120px">עוד כל יום<input class="f" type="number" min="0" max="200" data-ramp="step" value="' + esc(R.step) + '"></label>' +
+      '<label class="fl" style="max-width:120px">עד (ביום)<input class="f" type="number" min="1" max="1000" data-ramp="max" value="' + esc(R.max) + '"></label>' +
+      '<button class="btn small ghost" data-act="rampReset" title="למספר שיווק חדש — מתחילים שוב מהיום הראשון">📱 מספר חדש — להתחיל מהתחלה</button></div>' +
+      (R.since ? '<p class="hint" style="margin:4px 0 0">התחיל ב-' + esc(dLabel(R.since)) + '. כשמצרפים מספרי שיווק נוספים — כל מספר מתחיל בהדרגה משלו.</p>' : '<p class="hint" style="margin:4px 0 0">יתחיל ביום השליחה הראשון.</p>') : '') + '</section>';
+}
+document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.matches) return;
+  if (t.matches('[data-rampon]')) return dPatch('ramp', (N) => { N.on = t.checked; });
+  if (t.dataset && t.dataset.ramp) return dPatch('ramp', (N) => { N[t.dataset.ramp] = Math.max(0, Math.round(Number(t.value) || 0)); });
+});
 /* 👋 ליד חדש — הודעת פתיחה אוטומטית */
 function newCard(w) {
   const N = newCur(), t0 = today(), mine = live(S.leads).filter((l) => l.waSent && l.waSent.new), sentT = mine.filter((l) => dayOf(l.waSent.new) === t0);
@@ -16929,6 +16954,7 @@ document.addEventListener('click', async (e) => {
           return toast(D.unconfirmed.length + ' תקבולים אושרו'); }
         case 'payPdf': return payPdf(S.f.payMonth || payMonthDefault());
         case 'waNew': return waNewOpen();
+        case 'rampReset': if (!confirm('להתחיל את ההדרגה מהיום הראשון? (למספר שיווק חדש) — מהיום התקרה חוזרת ל-' + rampCur().start + ' הודעות ביום')) return; return dPatch('ramp', (N) => { N.since = today(); });
         case 'waSubscribe': { const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'subscribe' }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור' }));
           return toast(r.ok ? 'נרשם — הודעות נכנסות יגיעו גם ל-CRM' : 'לא נרשם: ' + (r.error || ''), 8000); }
         case 'supAdd': { const nm = String(($('supName') || {}).value || '').trim(); if (!nm) return toast('צריך שם'); await write('settings/main', { suppliers: [...(S.settings.suppliers || []), { id: uid(), name: nm, day: n(($('supDay') || {}).value) || null, by: 'bank', createdAt: stamp() }] }, 'update'); return toast('נוסף ' + nm); }

@@ -54,3 +54,21 @@ describe('👋 ליד חדש — הודעת פתיחה', () => {
     expect(newCandidate(l, { ...c, since: null })).toBe(false)
   })
 })
+
+import { rampCap, rampCfg, runQuota } from '@/lib/rules/wa-warm'
+describe('🛡️ הדרגה — שהמספר לא ייחסם', () => {
+  it('ברירת מחדל: פעיל, 20 ביום הראשון, עוד 10 כל יום, עד 120', () => {
+    const c = rampCfg({ since: '2026-12-09' })
+    expect(c).toMatchObject({ on: true, start: 20, step: 10, max: 120 })
+    expect(['2026-12-09', '2026-12-10', '2026-12-12', '2026-12-19', '2026-12-30'].map((d) => rampCap(c, d))).toEqual([20, 30, 50, 120, 120])
+    expect(rampCap(rampCfg({ on: false }), '2026-12-09')).toBe(Number.POSITIVE_INFINITY)
+    expect(rampCap(rampCfg({}), '2026-12-09')).toBe(20) /* עוד לא התחיל — יום 1 */
+  })
+  it('מתפזר לאורך היום: כל ריצה רק החלק שלה', () => {
+    expect(runQuota(20, 0, 8 * 60)).toBe(1)        /* 8:00 — 48 ריצות עד 20:00 */
+    expect(runQuota(120, 0, 8 * 60)).toBe(3)
+    expect(runQuota(20, 18, 19 * 60 + 30)).toBe(1)
+    expect(runQuota(20, 10, 19 * 60 + 50)).toBe(10) /* הריצה האחרונה — מה שנשאר */
+    expect(runQuota(20, 20, 12 * 60)).toBe(0)
+  })
+})
