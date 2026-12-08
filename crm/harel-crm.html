@@ -4950,7 +4950,7 @@ function leadDupCard(l, w) {
 const leadKeepSig = () => JSON.stringify([S.division, S.f.leadGrade, S.f.leadSt, S.f.leadQ, S.f.leadType, S.f.leadChan, S.f.leadAd, S.f.leadResp, S.f.leadWhen, S.f.leadSort, S.f.leadReach, S.f.leadCost, S.f.leadFrom, S.f.leadTo]);
 const leadKept = (l) => !!(S.leadKeep && S.leadKeep.has(l.id) && S._lkSig === leadKeepSig());
 /* ══ סיווג פנימי של לידים — פונקציות טהורות (דן 7/12) ══
-   1. לידים מאבינועם — ראשונים, תמיד.  2. A: סכום מבוקש מעל 150,000 + יש נכס + ריבוי אשראים (הוצל״פ / עיקולים / שיקים חוזרים — לא מורידים).
+   1. לידים מאבינועם — תמיד A, וראשונים בתור (דן 8/12). אפטר יו ושאר הספקים — לפי הקריטריונים:  2. A: סכום מבוקש מעל 150,000 + יש נכס + ריבוי אשראים (הוצל״פ / עיקולים / שיקים חוזרים — לא מורידים).
    3. B: תקין (בלי הוצל״פ / עיקולים / שיקים חוזרים / מוגבל) + יש נכס או רכב + רוצה הלוואה.  4. C: כל השאר.
    לא מסווגים לפי שם. נתון שחסר — נרשם ב"חסר לסיווג" כדי שהנציג ישלים בשיחה. tests/crm-lead-grade.test.ts */
 const GRADE_MIN = 150000, GRADE_PRI = { A: 1, B: 2, C: 3 };
@@ -4959,7 +4959,7 @@ function leadGrade(x) {
   const amt = x.amount == null ? null : Number(x.amount) || 0, neg = x.negatives || [], why = [], miss = [];
   const isA = amt != null && amt > GRADE_MIN && x.property === true && (x.credits || 0) >= 2;
   const isB = !isA && x.negatives != null && !neg.length && (x.property === true || x.car === true) && !!x.wantsLoan;
-  const g = isA ? 'A' : isB ? 'B' : 'C';
+  const g = x.avinoam || isA ? 'A' : isB ? 'B' : 'C';
   if (amt != null) why.push('סכום ' + Math.round(amt).toLocaleString('he-IL') + (amt > GRADE_MIN ? ' (מעל 150K)' : '')); else miss.push('סכום מבוקש');
   if (x.property === true) why.push('יש נכס'); else if (x.car === true) why.push('יש רכב'); if (x.property == null && x.car == null) miss.push('נכס / רכב');
   if (x.credits != null) why.push(x.credits >= 2 ? 'ריבוי אשראים (' + x.credits + ')' : x.credits === 1 ? 'אשראי אחד' : 'בלי אשראים'); else miss.push('אשראים קיימים');
@@ -4987,10 +4987,10 @@ function leadGradeOf(l) {
 const gradeChip = (l) => { const r = leadGradeOf(l); if (!r) return ''; return '<span class="chip soft num" title="סיווג פנימי: ' + esc((r.avinoam ? 'אבינועם — ראשון בתור · ' : '') + r.g + ' · ' + r.why.join(' · ') + (r.miss.length ? ' · חסר: ' + r.miss.join(', ') : '')) + '" data-grade="' + r.g + '">' + (r.avinoam ? '⭐ ' : '') + r.g + '</span>'; };
 function leadGradeCard(l) {
   const r = leadGradeOf(l); if (!r) return '';
-  return '<section class="card" id="leadGrade"><header><h2>סיווג פנימי</h2>' + gradeChip(l) + (r.avinoam ? '<span class="hint">ליד מאבינועם — ראשון בתור</span>' : '') + '</header>' +
+  return '<section class="card" id="leadGrade"><header><h2>סיווג פנימי</h2>' + gradeChip(l) + (r.avinoam ? '<span class="hint">ליד מאבינועם — תמיד A, ראשון בתור</span>' : '') + '</header>' +
     '<p style="margin:0 0 4px"><b>' + ({ A: 'לקוח A', B: 'לקוח B', C: 'לקוח C' })[r.g] + '</b> · ' + esc(r.why.join(' · ') || '—') + '</p>' +
     (r.miss.length ? '<p class="hint" style="margin:0;color:var(--open)">חסר לסיווג: ' + esc(r.miss.join(', ')) + ' — להשלים ב"הכר את הלקוח"</p>' : '') +
-    '<p class="hint" style="margin:6px 0 0">A — סכום מעל 150,000 + נכס + ריבוי אשראים (הוצל״פ / עיקולים / חזרות לא מורידים) · B — תקין, נכס או רכב, רוצה הלוואה · C — כל השאר. אבינועם תמיד ראשונים בתור.</p></section>';
+    '<p class="hint" style="margin:6px 0 0">אבינועם — תמיד A וראשונים בתור. שאר הספקים (אפטר יו ועוד): A — סכום מעל 150,000 + נכס + ריבוי אשראים (הוצל״פ / עיקולים / חזרות לא מורידים) · B — תקין, נכס או רכב, רוצה הלוואה · C — כל השאר.</p></section>';
 }
 function leadsFiltered(sticky = false) {
   if (sticky && S._lkSig !== leadKeepSig()) { S.leadKeep = new Set(); S._lkSig = leadKeepSig(); }
@@ -15745,7 +15745,11 @@ async function vcCall(phone, ref) {
   try { const r = await fetch('/api/voicenter/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({}));
     toast(j.message || (r.ok ? 'השלוחה מצלצלת — ענה כדי להתחבר ללקוח' : 'החיוג נכשל'), 7000);
     if (r.ok) { let bar = document.getElementById('vcbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'vcbar'; bar.className = 'notice info'; bar.style.cssText = 'position:fixed;bottom:84px;inset-inline-start:16px;z-index:60;align-items:center;gap:8px;box-shadow:var(--shadow-card)'; document.body.appendChild(bar); }
-      bar.innerHTML = '<b>☎ מחייג ל-' + esc(phone) + '</b><button class="btn small danger" data-vcend="1">נתק</button><button class="btn small ghost" data-vcclose="1" aria-label="סגור">✕</button>'; clearTimeout(S._vcBarT); S._vcBarT = setTimeout(() => bar.remove(), 120000); } }
+      bar.innerHTML = '<b>☎ מחייג ל-' + esc(phone) + '</b><button class="btn small danger" data-vcend="1">נתק</button><button class="btn small ghost" data-vcclose="1" aria-label="סגור">✕</button>'; clearTimeout(S._vcBarT); S._vcBarT = setTimeout(() => bar.remove(), 120000); }
+    else { /* דן 8/12: החיוג נכשל — הסיבה נשארת על המסך (לא רק הודעה שנעלמת), כדי שאפשר יהיה לדעת מה לתקן */
+      let bar = document.getElementById('vcbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'vcbar'; bar.style.cssText = 'position:fixed;bottom:84px;inset-inline-start:16px;z-index:60;align-items:center;gap:8px;box-shadow:var(--shadow-card);max-width:min(92vw,520px)'; document.body.appendChild(bar); }
+      bar.className = 'notice bad'; bar.innerHTML = '<span><b>☎ החיוג לא יצא</b><br>' + esc(j.message || ('שגיאה ' + r.status)) + (j.vcCode != null ? ' <span class="hint">(קוד ' + esc(j.vcCode) + ')</span>' : '') + (j.code === 'failed_precondition' ? '' : '<br><span class="hint">אם השלוחה לא מחוברת — לפתוח את אפליקציית וויאסנטר / הטלפון של השלוחה ולנסות שוב</span>') + '</span><button class="btn small ghost" data-vcclose="1" aria-label="סגור">✕</button>';
+      clearTimeout(S._vcBarT); S._vcBarT = setTimeout(() => bar.remove(), 30000); } }
   catch (e) { toast('אין חיבור למרכזייה'); }
 }
 /* ══ 🎯 תותח שיחות (דן 2/12: "מחייג ללא הפסקה לליד חדש" — לניסים ולמוקדן) ══
