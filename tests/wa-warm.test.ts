@@ -25,8 +25,8 @@ describe('חימום לידים בוואטסאפ (דן 2/12)', () => {
     expect(warmNext({ stage: 'won', warm: w }, '2026-12-05', S, null)).toEqual({ act: 'stop', why: 'stage' })
     expect(warmNext({ stage: 'noanswer', warm: w, waOptOut: true }, '2026-12-05', S, null)).toEqual({ act: 'stop', why: 'optout' })
   })
-  it('הסרה: "הסר" / "stop" / "לא מעוניין" — כן; משפט רגיל — לא', () => {
-    expect(isOptOut('הסר')).toBe(true); expect(isOptOut(' STOP ')).toBe(true); expect(isOptOut('לא מעוניין.')).toBe(true)
+  it('הסרה: "הסר" / "stop" — כן; "לא מעוניין" ומשפט רגיל — לא', () => {
+    expect(isOptOut('הסר')).toBe(true); expect(isOptOut(' STOP ')).toBe(true); expect(isOptOut('לא מעוניין.')).toBe(false) /* דן 8/12: "לא" = פרטי כל מטרה, לא הסרה */
     expect(isOptOut('אני לא מעוניין כרגע אבל אולי בעוד חודש')).toBe(false); expect(isOptOut('כן')).toBe(false)
   })
   it('מועמדים: פתוח, נייד, בלי תזוזה N ימים, לא בחימום / הסרה / כפול', () => {

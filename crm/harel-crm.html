@@ -4970,12 +4970,13 @@ function leadGrade(x) {
   const amt = x.amount == null ? null : Number(x.amount) || 0, neg = x.negatives || [], why = [], miss = [];
   const isA = amt != null && amt > GRADE_MIN && x.property === true && (x.credits || 0) >= 2;
   const isB = !isA && x.negatives != null && !neg.length && (x.property === true || x.car === true) && !!x.wantsLoan;
-  const g = x.avinoam || isA ? 'A' : isB ? 'B' : 'C';
+  const g = x.avinoam || isA || x.waHot ? 'A' : isB ? 'B' : 'C';
+  if (x.waHot) why.push('ענה "כן" לחימום בוואטסאפ (דן 8/12)');
   if (amt != null) why.push('סכום ' + Math.round(amt).toLocaleString('he-IL') + (amt > GRADE_MIN ? ' (מעל 150K)' : '')); else miss.push('סכום מבוקש');
   if (x.property === true) why.push('יש נכס'); else if (x.car === true) why.push('יש רכב'); if (x.property == null && x.car == null) miss.push('נכס / רכב');
   if (x.credits != null) why.push(x.credits >= 2 ? 'ריבוי אשראים (' + x.credits + ')' : x.credits === 1 ? 'אשראי אחד' : 'בלי אשראים'); else miss.push('אשראים קיימים');
   if (x.negatives != null) why.push(neg.length ? neg.join(', ') : 'תקין — בלי הוצל״פ / עיקולים / חזרות'); else miss.push('הוצל״פ / עיקולים / שיקים');
-  return { g, pri: x.avinoam ? 0 : GRADE_PRI[g], avinoam: !!x.avinoam, why, miss };
+  return { g, pri: x.avinoam ? 0 : GRADE_PRI[g], avinoam: !!x.avinoam, hot: !!x.waHot, why, miss };
 }
 /* ══ סוף סיווג פנימי של לידים ══ */
 /* הקלט מהליד: הספק, "הכר את הלקוח" של הליד (או של הלקוח שנפתח ממנו), מה יש לו (נכס / רכב) */
@@ -4992,13 +4993,13 @@ function leadGradeOf(l) {
   const credits = known ? cs.filter((c) => c.some((v) => num(v) > 0)).length : null;
   const crKnown = ['execution', 'restricted', 'checks', 'bankruptcy', 'mortReturns', 'bdi'].some((k) => cr[k] != null && cr[k] !== '');
   const negatives = crKnown || /עיקול|הוצל|שיק/.test(String(cr.notes || '')) ? [cr.execution && 'הוצל״פ', /עיקול/.test(String(cr.notes || '')) && 'עיקולים', (cr.checks || num(cr.mortReturns) > 0) && 'חזרות שיקים / הוראות קבע', cr.restricted && 'חשבון מוגבל', cr.bankruptcy && 'פשיטת רגל', cr.bdi === 'bad' && 'BDI שלילי'].filter(Boolean) : null;
-  const r = leadGrade({ avinoam: leadSupOf(l) === 'אבינועם', amount, property, car: carHas, credits, negatives, wantsLoan: (amount || 0) > 0 || !!leadType(l) });
+  const r = leadGrade({ avinoam: leadSupOf(l) === 'אבינועם', amount, property, car: carHas, credits, negatives, wantsLoan: (amount || 0) > 0 || !!leadType(l), waHot: l.waCat === 'hot' });
   _grC.m.set(l.id, r); return r;
 }
 const gradeChip = (l) => { const r = leadGradeOf(l); if (!r) return ''; return '<span class="chip soft num" title="סיווג פנימי: ' + esc((r.avinoam ? 'אבינועם — ראשון בתור · ' : '') + r.g + ' · ' + r.why.join(' · ') + (r.miss.length ? ' · חסר: ' + r.miss.join(', ') : '')) + '" data-grade="' + r.g + '">' + (r.avinoam ? '⭐ ' : '') + r.g + '</span>'; };
 function leadGradeCard(l) {
   const r = leadGradeOf(l); if (!r) return '';
-  return '<section class="card" id="leadGrade"><header><h2>סיווג פנימי</h2>' + gradeChip(l) + (r.avinoam ? '<span class="hint">ליד מאבינועם — תמיד A, ראשון בתור</span>' : '') + '</header>' +
+  return '<section class="card" id="leadGrade"><header><h2>סיווג פנימי</h2>' + gradeChip(l) + waCatChip(l) + (r.avinoam ? '<span class="hint">ליד מאבינועם — תמיד A, ראשון בתור</span>' : '') + '</header>' +
     '<p style="margin:0 0 4px"><b>' + ({ A: 'לקוח A', B: 'לקוח B', C: 'לקוח C' })[r.g] + '</b> · ' + esc(r.why.join(' · ') || '—') + '</p>' +
     (r.miss.length ? '<p class="hint" style="margin:0;color:var(--open)">חסר לסיווג: ' + esc(r.miss.join(', ')) + ' — להשלים ב"הכר את הלקוח"</p>' : '') +
     '<p class="hint" style="margin:6px 0 0">אבינועם — תמיד A וראשונים בתור. שאר הספקים (אפטר יו ועוד): A — סכום מעל 150,000 + נכס + ריבוי אשראים (הוצל״פ / עיקולים / חזרות לא מורידים) · B — תקין, נכס או רכב, רוצה הלוואה · C — כל השאר.</p></section>';
@@ -5022,7 +5023,7 @@ function leadsFiltered(sticky = false) {
   if (f.leadFrom) L2 = L2.filter((l) => dayOf(l.createdAt) >= f.leadFrom);
   if (f.leadTo) L2 = L2.filter((l) => dayOf(l.createdAt) <= f.leadTo);
   if (q) L2 = L2.filter((l) => [l.name, l.city, l.note, l.ad, l.campaign, l.platform, l.marketer, l.email, leadChannel(l), leadClass(l), l.cls, l.supplierStatus, l.supplierLeadId, leadLast(l)].some((v) => String(v || '').includes(q)) || (qd.length >= 3 && normPhone(l.phone).includes(qd)));
-  if (f.leadGrade) L2 = L2.filter((l) => { const r = leadGradeOf(l); return r && (f.leadGrade === 'av' ? r.avinoam : r.g === f.leadGrade); });
+  if (f.leadGrade) L2 = L2.filter((l) => { if (f.leadGrade === 'hot' || f.leadGrade === 'any') return l.waCat === f.leadGrade; const r = leadGradeOf(l); return r && (f.leadGrade === 'av' ? r.avinoam : r.g === f.leadGrade); });
   const sort = st === 'due' ? 'follow' : f.leadSort || (S.division === 'realestate' ? 'new' : 'grade');
   const gp = (l) => { const r = leadGradeOf(l); return r ? r.pri : 9; };
   return L2.sort((a, b) => sort === 'grade' ? gp(a) - gp(b) || leadAt(b).localeCompare(leadAt(a)) : sort === 'follow' ? String(a.followUp || '9').localeCompare(String(b.followUp || '9')) || leadAt(b).localeCompare(leadAt(a)) : sort === 'old' ? leadAt(a).localeCompare(leadAt(b)) : leadAt(b).localeCompare(leadAt(a)));
@@ -8708,50 +8709,89 @@ const warmCand = (l, t0, idle) => { if (!l || l.deletedAt || l.dupOf || l.waOptO
   const last = [l.updatedAt, l.lastCallAt, l.createdAt].filter(Boolean).sort().pop() || ''; return !!last && last.slice(0, 10) <= addDays(t0, -idle); };
 const warmReplied = () => live(S.leads).filter((l) => l.warm && l.warm.stopWhy === 'replied' && String(l.warm.stoppedAt || '') >= addDays(today(), -7) && isLeadOpen(l));
 function warmPatch(fn) { const W = { ...warmCur() }; W.steps = warmSteps().map((x) => ({ ...x })); fn(W); S.warmLocal = { W, t: Date.now() }; return write('settings/main', { warm: W }, 'update').then(() => toast('נשמר')); }
-/* ══ 📵 "אין מענה" — 50 ביום (דן 8/12: "כל יום 50 וואצפים חימום ללידים הטובים ביותר של אין מענה, מהחדש לישן") ══
-   הודעה אחת. הבחירה היומית — כאן (יש את הסיווג הפנימי): ⭐ אבינועם → A → B → C, ובתוך כל סיווג מהחדש לישן. נבחרת אוטומטית כשמנהל
-   פותח את המערכת ביום עבודה (או בכפתור); אם עד 12:00 אף אחד לא פתח — השרת בוחר מהחדש לישן. השליחה, העצירה בתשובה וההסרה — כמו החימום
-   (lib/jobs/wa-warm.ts, lead.warm.seq = 'na'). הכללים זהים ל-lib/rules/wa-warm.ts (naCandidate / naPick) */
-const NA_TEXT = 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה. ניסינו להשיג אותך, אך לא הצלחנו.\nמתי יהיה לך נוח שנחזור אליך לשיחה?\n\nהר-אל פתרונות מימון';
-const naRaw = () => (S.naLocal && Date.now() - S.naLocal.t < 8000 ? S.naLocal.N : S.settings.waNa) || {};
-const naCur = () => { const x = naRaw(); return { on: x.on === true, perDay: Math.min(200, Math.max(1, Math.round(Number(x.perDay) || 50))), lastDay: x.lastDay || null, text: String(x.text || '').trim() || NA_TEXT }; };
-const naIsSeq = (l) => !!(l && l.warm && l.warm.seq === 'na');
-const naCand = (l) => !!l && !l.deletedAt && !l.dupOf && !l.waOptOut && (l.stage || 'new') === 'noanswer' && leadDiv(l) !== 'realestate' && !(l.warm && (l.warm.on || l.warm.seq === 'na')) && /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone || '').replace(/\D/g, ''));
+/* ══ הודעות וואטסאפ יומיות ללידים (דן 8/12) ══
+   📵 "אין מענה" — 50 ביום, הטובים ביותר: ⭐ אבינועם → A → B → C, ובתוך כל סיווג מהחדש לישן.
+   🔁 "פולו אפ" — 20 ביום, מהחדש לישן.  הודעה אחת לכל ליד. הבחירה היומית — כאן, כשמנהל פותח את המערכת ביום עבודה (או בכפתור);
+   אם עד 12:00 אף אחד לא פתח — השרת בוחר מהחדש לישן. השליחה, העצירה בתשובה וההסרה — כמו החימום (lib/jobs/wa-warm.ts, lead.warm.seq).
+   👋 ליד חדש — הודעת פתיחה אוטומטית 8:00–20:00 (מה שנכנס בלילה — בבוקר), רק לידים שנכנסו אחרי ההפעלה.
+   תשובה: "כן" → 🔥 A — עבר חימום וואטסאפ (+ משימה) · "לא" → "פרטי כל מטרה" · אחר → משימה, נשאר בסטטוס. הכללים: lib/rules/wa-warm.ts */
+const DAILY = {
+  na: { stage: 'noanswer', perDay: 50, grade: true, key: 'waNa', icon: '📵', label: 'אין מענה', text: 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה. ניסינו להשיג אותך, אך לא הצלחנו.\nמתי יהיה לך נוח שנחזור אליך לשיחה?\n\nהר-אל פתרונות מימון' },
+  fu: { stage: 'followup', perDay: 20, grade: false, key: 'waFu', icon: '🔁', label: 'פולו אפ', text: 'היי {שם},\nדיברת איתנו בעבר בנוגע להלוואה כנגד נכס. רציתי לבדוק אם זה רלוונטי עבורך?\n\nהר-אל פתרונות מימון חכמים' } };
+const NA_TEXT = DAILY.na.text;
+const NEW_TEXT = 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה.\nנשמח לבדוק עבורך אפשרות להלוואה כנגד נכס, בריבית אטרקטיבית ובסכומים החל מ־200,000 ₪.\n\nההלוואה יכולה לשמש לאיחוד הלוואות או לכל מטרה, ולסייע בריכוז ההחזרים להחזר חודשי אחד, ברור ומסודר.\n\nהאם זה רלוונטי עבורך?';
+const WA_CAT = { hot: '🔥 A — עבר חימום וואטסאפ', any: 'פרטי כל מטרה' };
+S.dLocal = S.dLocal || {};
+const dRaw = (k) => (S.dLocal[k] && Date.now() - S.dLocal[k].t < 8000 ? S.dLocal[k].N : S.settings[k === 'new' ? 'waNew' : DAILY[k].key]) || {};
+const dCur = (k) => { const x = dRaw(k), D = DAILY[k]; return { on: x.on === true, perDay: Math.min(200, Math.max(1, Math.round(Number(x.perDay) || D.perDay))), lastDay: x.lastDay || null, text: String(x.text || '').trim() || D.text }; };
+const newCur = () => { const x = dRaw('new'), h = (v, d) => { const q = Number(v); return Number.isFinite(q) && q >= 0 && q <= 24 && v !== '' && v != null ? Math.round(q) : d; }; return { on: x.on === true, since: x.since || null, from: h(x.from, 8), to: h(x.to, 20), shabbat: x.shabbat === true, text: String(x.text || '').trim() || NEW_TEXT }; };
+const naCur = () => dCur('na');
+const dSeq = (l) => l && l.warm && (l.warm.seq === 'na' || l.warm.seq === 'fu') ? l.warm.seq : null;
+const naIsSeq = (l) => dSeq(l) === 'na';
+const mobileOk = (l) => /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone || '').replace(/\D/g, ''));
+const dCand = (k, l) => !!l && !l.deletedAt && !l.dupOf && !l.waOptOut && (l.stage || 'new') === DAILY[k].stage && leadDiv(l) !== 'realestate' && !(l.waSent && l.waSent[k]) && !(l.warm && (l.warm.on || l.warm.seq === k)) && mobileOk(l);
+const naCand = (l) => dCand('na', l);
 const naPri = (l) => { const r = leadGradeOf(l); return r ? r.pri : 9; };
-const naQueue = () => live(S.leads).filter(naCand).sort((a, b) => naPri(a) - naPri(b) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-const naToday = () => live(S.leads).filter((l) => naIsSeq(l) && l.warm.startedAt === today());
+const dQueue = (k) => live(S.leads).filter((l) => dCand(k, l)).sort((a, b) => (DAILY[k].grade ? naPri(a) - naPri(b) : 0) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+const naQueue = () => dQueue('na');
+const dToday = (k) => live(S.leads).filter((l) => dSeq(l) === k && l.warm.startedAt === today());
+const naToday = () => dToday('na');
 const naText = (t, name) => { const first = String(name || '').trim().split(/\s+/)[0] || ''; return String(t).replace(/\{\s*שם\s*\}/g, first).replace(/\s+([,.!?])/g, '$1').replace(/^\s*,\s*/, '').trim() + '\n\nלהסרה השב/י "הסר"'; };
-function naPatch(fn) { const N = { ...naCur() }; fn(N); S.naLocal = { N, t: Date.now() }; return write('settings/main', { waNa: N }, 'update').then(() => toast('נשמר')); }
-async function naEnroll(auto) {
-  if (S._naBusy) return; S._naBusy = true;
-  try { const N = naCur(), t0 = today(), left = Math.max(0, N.perDay - naToday().length), pick = naQueue().slice(0, left);
-    for (const l of pick) { const g = leadGradeOf(l);
-      await leadPatch(l.id, { warm: { on: true, startedAt: t0, step: 0, nextAt: t0, sent: [], stopWhy: null, stoppedAt: null, seq: 'na' } }, '📵 נבחר להודעת "אין מענה" היומית' + (auto ? ' (אוטומטית)' : '') + (g ? ' · סיווג ' + (g.avinoam ? '⭐ ' : '') + g.g : ''), true).catch(() => {}); }
-    const N2 = { ...N, lastDay: t0, lastBy: S.me.id, lastN: pick.length }; S.naLocal = { N: N2, t: Date.now() }; await write('settings/main', { waNa: N2 }, 'update');
-    if (!auto) toast(pick.length ? pick.length + ' לידים נבחרו להודעה של היום — נשלח מהמספר של העסק בשעות הפעילות' : 'אין עוד מועמדים להיום');
-    else if (pick.length) toast('📵 ' + pick.length + ' לידים של "אין מענה" נבחרו להודעת הוואטסאפ של היום', 6000);
-  } finally { S._naBusy = false; render(); }
+function dPatch(k, fn) { const N = { ...(k === 'new' ? newCur() : dCur(k)) }; fn(N); S.dLocal[k] = { N, t: Date.now() }; return write('settings/main', { [k === 'new' ? 'waNew' : DAILY[k].key]: N }, 'update').then(() => toast('נשמר')); }
+const naPatch = (fn) => dPatch('na', fn);
+async function dEnroll(k, auto) {
+  const B = (S._dBusy = S._dBusy || {}); if (B[k]) return; B[k] = true;
+  try { const N = dCur(k), D = DAILY[k], t0 = today(), left = Math.max(0, N.perDay - dToday(k).length), pick = dQueue(k).slice(0, left);
+    for (const l of pick) { const g = D.grade ? leadGradeOf(l) : null;
+      await leadPatch(l.id, { warm: { on: true, startedAt: t0, step: 0, nextAt: t0, sent: [], stopWhy: null, stoppedAt: null, seq: k } }, D.icon + ' נבחר להודעת "' + D.label + '" היומית' + (auto ? ' (אוטומטית)' : '') + (g ? ' · סיווג ' + (g.avinoam ? '⭐ ' : '') + g.g : ''), true).catch(() => {}); }
+    const N2 = { ...N, lastDay: t0, lastBy: S.me.id, lastN: pick.length }; S.dLocal[k] = { N: N2, t: Date.now() }; await write('settings/main', { [D.key]: N2 }, 'update');
+    if (!auto) toast(pick.length ? pick.length + ' לידים נבחרו להודעת "' + D.label + '" של היום — נשלח מהמספר של העסק בשעות הפעילות' : 'אין עוד מועמדים להיום');
+    else if (pick.length) toast(D.icon + ' ' + pick.length + ' לידים נבחרו להודעת "' + D.label + '" של היום', 6000);
+  } finally { B[k] = false; render(); }
 }
-function naAutoTick() { const N = naCur(), t0 = today(); if (!N.on || N.lastDay === t0 || S._naTried === t0 || !S.isOwner || !S.canWrite || !window.__harelServer || new Date().getDay() === 6) return; S._naTried = t0; naEnroll(true).catch(() => {}); }
-function naCard(w) {
-  const N = naCur(), Q = naQueue(), T = naToday(), sentT = T.filter((l) => (l.warm.sent || []).length), repT = T.filter((l) => l.warm.stopWhy === 'replied'), left = Math.max(0, N.perDay - T.length);
-  const gch = (l) => { const r = leadGradeOf(l); return r ? '<span class="chip soft num">' + (r.avinoam ? '⭐ ' : '') + r.g + '</span>' : ''; };
-  const st = (l) => l.warm.stopWhy === 'replied' ? '<span class="pill open">ענה</span>' : l.warm.stopWhy === 'optout' ? '<span class="pill muted">הסרה</span>' : (l.warm.sent || []).length ? '<span class="pill actual">✓ נשלח</span>' : '<span class="pill expected">ממתין לשליחה</span>';
-  return '<section class="card" id="naCard"><header><h2>📵 אין מענה — ' + N.perDay + ' ביום</h2><span class="pill ' + (N.on ? 'actual' : 'muted') + '">' + (N.on ? 'פעיל' : 'כבוי') + '</span><span class="hint">היום: נבחרו ' + T.length + ' · נשלחו ' + sentT.length + ' · ענו ' + repT.length + ' · בתור ' + Q.length + '</span></header>' +
-    '<p class="hint" style="margin:-4px 0 8px">כל יום — הלידים הטובים ביותר בסטטוס "אין מענה": ⭐ אבינועם → A → B → C, ובתוך כל סיווג מהחדש לישן. הודעה אחת לכל ליד, מהמספר של העסק, בשעות הפעילות. ענה → משימה לחזור אליו.</p>' +
-    (w ? '<div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:6px"><label class="check" style="border:0"><input type="checkbox" data-naon' + (N.on ? ' checked' : '') + '> <b>שליחה יומית פעילה</b></label><label class="fl" style="max-width:130px">כמה ביום<input class="f" type="number" min="1" max="200" data-naper value="' + esc(N.perDay) + '"></label>' +
-      '<button class="btn small primary" data-nago' + (left && Q.length ? '' : ' disabled') + '>📵 בחר עכשיו את של היום (' + Math.min(left, Q.length) + ')</button></div>' +
-      '<label class="fl full">ההודעה <span class="hint">({שם} = השם הפרטי של הליד; שורת "להסרה השב הסר" מתווספת לבד — חובה בהודעה שיווקית)</span><textarea class="f" rows="6" data-natext>' + esc(N.text) + '</textarea></label>' : '') +
-    '<details style="margin-top:6px"><summary class="hint">איך זה ייראה' + (Q[0] ? ' — ל' + esc(String(Q[0].name || '').split(/\s+/)[0]) : '') + '</summary><div class="wab out" style="margin:6px 0"><div class="wabb" style="white-space:pre-wrap" id="naPreview">' + esc(naText(N.text, Q[0] ? Q[0].name : 'ישראל')) + '</div></div></details>' +
-    (T.length ? '<h3 class="sec">היום</h3><div class="scroll"><table><tbody>' + T.sort((a, b) => naPri(a) - naPri(b)).map((l) => '<tr data-natoday="' + esc(l.id) + '"><td>' + gch(l) + '</td><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td>' + st(l) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
-    (Q.length ? '<h3 class="sec">הבאים בתור</h3><div class="scroll"><table><tbody>' + Q.slice(0, 10).map((l) => '<tr data-naq="' + esc(l.id) + '"><td>' + gch(l) + '</td><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + ' · ' + esc(leadChannel(l) || '') + '</div></td><td class="num">' + dLabel(dayOf(l.createdAt)) + '</td></tr>').join('') + '</tbody></table></div>' + (Q.length > 10 ? '<p class="hint">ועוד ' + (Q.length - 10) + '</p>' : '') : '<p class="empty">אין לידים בסטטוס "אין מענה" שעוד לא קיבלו את ההודעה.</p>') + '</section>';
+const naEnroll = (auto) => dEnroll('na', auto);
+function naAutoTick() { const t0 = today(); if (!S.isOwner || !S.canWrite || !window.__harelServer || new Date().getDay() === 6) return; S._dTried = S._dTried || {};
+  for (const k of ['na', 'fu']) { const N = dCur(k); if (!N.on || N.lastDay === t0 || S._dTried[k] === t0) continue; S._dTried[k] = t0; dEnroll(k, true).catch(() => {}); } }
+const waCatChip = (l) => l && l.waCat && WA_CAT[l.waCat] ? '<span class="chip soft" data-wacat="' + esc(l.waCat) + '" title="תשובה לחימום בוואטסאפ' + (l.waCatAt ? ' · ' + esc(dLabel(dayOf(l.waCatAt))) : '') + '">' + esc(WA_CAT[l.waCat]) + '</span>' : '';
+function dCard(k, w) {
+  const N = dCur(k), D = DAILY[k], Q = dQueue(k), T = dToday(k), sentT = T.filter((l) => (l.warm.sent || []).length), repT = T.filter((l) => ['replied', 'declined'].includes(l.warm.stopWhy)), left = Math.max(0, N.perDay - T.length);
+  const gch = (l) => { if (!D.grade) return ''; const r = leadGradeOf(l); return r ? '<span class="chip soft num">' + (r.avinoam ? '⭐ ' : '') + r.g + '</span>' : ''; };
+  const st = (l) => l.warm.stopWhy === 'replied' ? '<span class="pill open">ענה</span>' + waCatChip(l) : l.warm.stopWhy === 'declined' ? '<span class="pill muted">ענה "לא"</span>' + waCatChip(l) : l.warm.stopWhy === 'optout' ? '<span class="pill muted">הסרה</span>' : (l.warm.sent || []).length ? '<span class="pill actual">✓ נשלח</span>' : '<span class="pill expected">ממתין לשליחה</span>';
+  const id = k === 'na' ? 'naCard' : 'fuCard';
+  return '<section class="card" id="' + id + '"><header><h2>' + D.icon + ' ' + D.label + ' — ' + N.perDay + ' ביום</h2><span class="pill ' + (N.on ? 'actual' : 'muted') + '">' + (N.on ? 'פעיל' : 'כבוי') + '</span><span class="hint">היום: נבחרו ' + T.length + ' · נשלחו ' + sentT.length + ' · ענו ' + repT.length + ' · בתור ' + Q.length + '</span></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">כל יום — לידים בסטטוס "' + esc(L.leadStage[D.stage]) + '"' + (D.grade ? ', הטובים ביותר: ⭐ אבינועם → A → B → C, ובתוך כל סיווג מהחדש לישן' : ', מהחדש לישן') + '. הודעה אחת לכל ליד, מהמספר של העסק, בשעות הפעילות. "כן" → ' + WA_CAT.hot + ' · "לא" → ' + WA_CAT.any + '.</p>' +
+    (w ? '<div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:6px"><label class="check" style="border:0"><input type="checkbox" data-don="' + k + '"' + (N.on ? ' checked' : '') + '> <b>שליחה יומית פעילה</b></label><label class="fl" style="max-width:130px">כמה ביום<input class="f" type="number" min="1" max="200" data-dper="' + k + '" value="' + esc(N.perDay) + '"></label>' +
+      '<button class="btn small primary" data-dgo="' + k + '"' + (left && Q.length ? '' : ' disabled') + '>' + D.icon + ' בחר עכשיו את של היום (' + Math.min(left, Q.length) + ')</button></div>' +
+      '<label class="fl full">ההודעה <span class="hint">({שם} = השם הפרטי של הליד; שורת "להסרה השב הסר" מתווספת לבד — חובה בהודעה שיווקית)</span><textarea class="f" rows="5" data-dtext="' + k + '">' + esc(N.text) + '</textarea></label>' : '') +
+    '<details style="margin-top:6px"><summary class="hint">איך זה ייראה' + (Q[0] ? ' — ל' + esc(String(Q[0].name || '').split(/\s+/)[0]) : '') + '</summary><div class="wab out" style="margin:6px 0"><div class="wabb" style="white-space:pre-wrap" id="' + k + 'Preview">' + esc(naText(N.text, Q[0] ? Q[0].name : 'ישראל')) + '</div></div></details>' +
+    (T.length ? '<h3 class="sec">היום</h3><div class="scroll"><table><tbody>' + T.sort((a, b) => D.grade ? naPri(a) - naPri(b) : 0).map((l) => '<tr data-' + k + 'today="' + esc(l.id) + '"><td>' + gch(l) + '</td><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td>' + st(l) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+    (Q.length ? '<h3 class="sec">הבאים בתור</h3><div class="scroll"><table><tbody>' + Q.slice(0, 10).map((l) => '<tr data-' + k + 'q="' + esc(l.id) + '"><td>' + gch(l) + '</td><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + ' · ' + esc(leadChannel(l) || '') + '</div></td><td class="num">' + dLabel(dayOf(l.createdAt)) + '</td></tr>').join('') + '</tbody></table></div>' + (Q.length > 10 ? '<p class="hint">ועוד ' + (Q.length - 10) + '</p>' : '') : '<p class="empty">אין לידים בסטטוס "' + esc(L.leadStage[D.stage]) + '" שעוד לא קיבלו את ההודעה.</p>') + '</section>';
 }
-document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.matches) return;
-  if (t.matches('[data-naon]')) return naPatch((N) => { N.on = t.checked; });
-  if (t.matches('[data-naper]')) return naPatch((N) => { N.perDay = Math.min(200, Math.max(1, Math.round(Number(t.value) || 50))); });
-  if (t.matches('[data-natext]')) return naPatch((N) => { N.text = String(t.value).trim() || NA_TEXT; });
+const naCard = (w) => dCard('na', w) + dCard('fu', w) + newCard(w);
+/* 👋 ליד חדש — הודעת פתיחה אוטומטית */
+function newCard(w) {
+  const N = newCur(), t0 = today(), mine = live(S.leads).filter((l) => l.waSent && l.waSent.new), sentT = mine.filter((l) => dayOf(l.waSent.new) === t0);
+  const waiting = N.on && N.since ? live(S.leads).filter((l) => !l.deletedAt && !l.dupOf && !l.waOptOut && leadDiv(l) !== 'realestate' && l.source !== 'whatsapp' && l.createdAt && l.createdAt >= N.since && !(l.waSent && l.waSent.new) && !(l.warm && l.warm.on) && !WARM_CLOSED.includes(l.stage || 'new') && mobileOk(l)) : [];
+  const hot = mine.filter((l) => l.waCat === 'hot').length, any = mine.filter((l) => l.waCat === 'any').length;
+  return '<section class="card" id="newCard"><header><h2>👋 ליד חדש — הודעת פתיחה</h2><span class="pill ' + (N.on ? 'actual' : 'muted') + '">' + (N.on ? 'פעיל' : 'כבוי') + '</span><span class="hint">היום נשלחו ' + sentT.length + (waiting.length ? ' · ממתינים ' + waiting.length : '') + ' · ענו "כן" ' + hot + ' · "לא" ' + any + '</span></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">כל ליד חדש מקבל אוטומטית את ההודעה, בין ' + N.from + ':00 ל-' + N.to + ':00' + (N.shabbat ? '' : ' (לא בשבת)') + '. ליד שנכנס אחרי ' + N.to + ':00 — מקבל בבוקר. רק לידים שנכנסו אחרי ההפעלה' + (N.since ? ' (' + esc(dLabel(dayOf(N.since))) + ' ' + esc(hm(N.since)) + ')' : '') + '. "כן" → ' + WA_CAT.hot + ' · "לא" → ' + WA_CAT.any + '.</p>' +
+    (w ? '<div class="row" style="align-items:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:6px"><label class="check" style="border:0"><input type="checkbox" data-newon' + (N.on ? ' checked' : '') + '> <b>הודעת פתיחה פעילה</b></label>' +
+      '<label class="fl" style="max-width:90px">משעה<input class="f" type="number" min="0" max="23" data-newfrom value="' + esc(N.from) + '"></label><label class="fl" style="max-width:90px">עד שעה<input class="f" type="number" min="1" max="24" data-newto value="' + esc(N.to) + '"></label>' +
+      '<label class="check" style="border:0"><input type="checkbox" data-newshab' + (N.shabbat ? ' checked' : '') + '> גם בשבת</label></div>' +
+      '<label class="fl full">ההודעה <span class="hint">({שם} = השם הפרטי מהכרטיס; שורת "להסרה השב הסר" מתווספת לבד)</span><textarea class="f" rows="8" data-newtext>' + esc(N.text) + '</textarea></label>' : '') +
+    '<details style="margin-top:6px"><summary class="hint">איך זה ייראה</summary><div class="wab out" style="margin:6px 0"><div class="wabb" style="white-space:pre-wrap" id="newPreview">' + esc(naText(N.text, 'ישראל')) + '</div></div></details></section>';
+}
+document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.matches || !t.dataset) return;
+  if (t.dataset.don) return dPatch(t.dataset.don, (N) => { N.on = t.checked; });
+  if (t.dataset.dper) return dPatch(t.dataset.dper, (N) => { N.perDay = Math.min(200, Math.max(1, Math.round(Number(t.value) || DAILY[t.dataset.dper].perDay))); });
+  if (t.dataset.dtext) return dPatch(t.dataset.dtext, (N) => { N.text = String(t.value).trim() || DAILY[t.dataset.dtext].text; });
+  if (t.matches('[data-newon]')) return dPatch('new', (N) => { N.on = t.checked; if (t.checked && !N.since) N.since = stamp(); });
+  if (t.matches('[data-newfrom]')) return dPatch('new', (N) => { N.from = Math.min(23, Math.max(0, Math.round(Number(t.value) || 0))); });
+  if (t.matches('[data-newto]')) return dPatch('new', (N) => { N.to = Math.min(24, Math.max(1, Math.round(Number(t.value) || 20))); });
+  if (t.matches('[data-newshab]')) return dPatch('new', (N) => { N.shabbat = t.checked; });
+  if (t.matches('[data-newtext]')) return dPatch('new', (N) => { N.text = String(t.value).trim() || NEW_TEXT; });
 });
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-nago]'); if (b) naEnroll(false).catch((er) => toast(er.message || 'לא נבחרו')); });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-dgo]'); if (b) dEnroll(b.dataset.dgo, false).catch((er) => toast(er.message || 'לא נבחרו')); });
 /* ══ סוף אין מענה ══ */
 function vWarm() {
   const t0 = today(), W = warmCur(), steps = warmSteps(), w = S.isOwner && S.canWrite, idle = Number(S.f.warmIdle || 14), owner = W.owner || '';
@@ -8769,7 +8809,7 @@ function vWarm() {
       steps.map((x, i) => '<div class="row" style="align-items:flex-start;gap:6px;margin-bottom:6px"><label class="fl" style="max-width:90px">יום<input class="f" type="number" min="0" max="120" data-warmday="' + i + '" value="' + esc(x.day) + '"></label><label class="fl grow">הודעה ' + (i + 1) + ' <span class="hint">({שם} = השם הפרטי; שורת "להסרה השב הסר" מתווספת לבד)</span><textarea class="f" rows="2" data-warmtext="' + i + '">' + esc(x.text) + '</textarea></label>' + (steps.length > 1 ? '<button class="btn small ghost" data-warmdel="' + i + '" aria-label="הסר הודעה" style="margin-top:22px">×</button>' : '') + '</div>').join('') +
       '<button class="btn small" data-warmadd>+ הודעה</button></details>' : '') +
     '<section class="card"><header><h2>בחימום</h2><span class="pill committed">' + inW.length + '</span></header>' + (inW.length ? '<div class="scroll"><table><thead><tr><th>ליד</th><th>הודעה</th><th>הבאה</th><th>אחראי</th><th></th></tr></thead><tbody>' +
-      inW.sort((a, b) => String(a.warm.nextAt || '9').localeCompare(String(b.warm.nextAt || '9'))).map((l) => '<tr><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td class="num">' + (naIsSeq(l) ? '📵 אין מענה' : Math.min(steps.length, n(l.warm.step)) + '/' + steps.length) + '</td>' +
+      inW.sort((a, b) => String(a.warm.nextAt || '9').localeCompare(String(b.warm.nextAt || '9'))).map((l) => '<tr><td class="wide"><button class="xlink" data-leadopen="' + esc(l.id) + '"><b>' + esc(l.name || '') + '</b></button><div class="hint num">' + esc(normPhone(l.phone)) + '</div></td><td class="num">' + (dSeq(l) ? DAILY[dSeq(l)].icon + ' ' + DAILY[dSeq(l)].label : Math.min(steps.length, n(l.warm.step)) + '/' + steps.length) + '</td>' +
         '<td class="num">' + (l.warm.nextAt ? dLabel(l.warm.nextAt) : '—') + '</td><td>' + (l.resp ? respChip(l.resp) : '—') + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-warmstop="' + esc(l.id) + '">עצור</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אין לידים בחימום.</p>') + '</section>' +
     (S.canTask ? '<section class="card"><header><h2>מועמדים לחימום</h2><span class="pill muted">' + cand.length + '</span><span class="grow"></span>' +
       '<label class="fl" style="margin:0">בלי תזוזה<select class="f" data-warmidle>' + [7, 14, 30, 60, 90].map((d) => '<option value="' + d + '"' + (d === idle ? ' selected' : '') + '>' + d + ' ימים</option>').join('') + '</select></label>' +
@@ -8855,13 +8895,13 @@ function vLeadsList(seg) {
       '<details class="lfilt"' + (innerWidth > 700 || f.leadType || f.leadChan || f.leadAd || f.leadResp || f.leadWhen ? ' open' : '') + '><summary class="hint">סינון ומיון' + ([f.leadType, f.leadChan, f.leadAd, f.leadResp, f.leadWhen].filter(Boolean).length ? ' (' + [f.leadType, f.leadChan, f.leadAd, f.leadResp, f.leadWhen].filter(Boolean).length + ' פעילים)' : '') + '</summary><div class="row" style="align-items:flex-end">' +
         (S.division === 'realestate' ? '' : sel('fLeadType', 'סוג', [['', 'כל הסוגים'], ...LEAD_TYPES.map((c) => [c, c + ' (' + all.filter((l) => leadTypeIs(l, c)).length + ')']), ...(all.some((l) => leadAssetsOf(l).length >= 2) ? [['+', 'כמה סוגים — נכס + רכב / הכל (' + all.filter((l) => leadTypeIs(l, '+')).length + ')']] : [])], f.leadType)) + sel('fLeadChan', 'מקור / משווק', [['', 'כל המקורות'], ...chans.map((c) => [c, c + ' (' + all.filter((l) => leadChannel(l) === c).length + ')'])], f.leadChan) + sel('fLeadAd', 'מודעה', [['', 'כל המודעות'], ...ads.map((c) => [c, c])], f.leadAd) +
         (S.isCenter ? '' : sel('fLeadResp', 'אחראי', [['', 'כולם'], ['none', 'לא שויך'], ...respEntries(S.division)], f.leadResp)) + sel('fLeadWhen', 'נכנס', [['', 'כל הזמן'], ['d1', 'היום'], ['d7', '7 ימים'], ['dm', 'החודש'], ['d30', '30 ימים']], f.leadWhen) +
-        (S.division === 'realestate' ? '' : sel('fLeadGrade', 'סיווג', [['', 'הכל'], ['av', '⭐ אבינועם'], ['A', 'A'], ['B', 'B'], ['C', 'C']], f.leadGrade)) +
+        (S.division === 'realestate' ? '' : sel('fLeadGrade', 'סיווג', [['', 'הכל'], ['av', '⭐ אבינועם'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['hot', WA_CAT.hot], ['any', WA_CAT.any]], f.leadGrade)) +
         sel('fLeadSort', 'מיון', [...(S.division === 'realestate' ? [] : [['grade', 'לפי סיווג — אבינועם, A, B, C']]), ['new', 'החדש ראשון'], ['old', 'הישן ראשון'], ['follow', 'לפי מעקב']], f.leadSort || (S.division === 'realestate' ? 'new' : 'grade')) + '</div></details></section>' +
     '<section class="card"><header><h2>' + (f.leadCost ? esc(f.leadCost.k) + ' · ' + ({ all: 'כל הלידים', rel: 'רלוונטיים', signed: 'נחתמו', exec: 'בוצעו' }[f.leadCost.b]) + '</h2><button class="btn small ghost" data-act="costClear">✕ נקה</button><h2 hidden>' : '') + esc(f.leadReach ? ({ 1: 'פגישות זום', 2: 'הגיעו לפגישת זום', 3: 'המשיכו לפרונטלי', 4: 'המשיכו לפרונטלי — הגיעו בפועל' })[f.leadReach] || '' : (chips.find((c) => c[0] === st) || [])[1] || '') + '</h2>' + (f.leadReach ? '<button class="btn small ghost" data-leadst="todo">✕ נקה</button>' : '') + '<span class="pill muted">' + rows.length + '</span></header>' +
       (canAlloc && rows.length ? allocBar(rows) : '') +
       (rows.length ? '<div class="lclegend" aria-label="מקרא צבעים">' + LEAD_ROW_LEGEND.map(([k, v]) => '<span class="lc-' + k + '" style="display:inline-flex;align-items:center"><span class="lcdot"></span>' + v + '</span>').join('') + '<span>לבן — חדש</span></div>' : '') +
       (rows.length ? '' + leadColsPick() + '<div class="scroll"><table class="leads' + leadColsCls() + '"><thead><tr>' + (canAlloc ? '<th style="width:28px"><input type="checkbox" class="cb" data-lselall aria-label="בחר את כל המוצגים"' + (shown.length && shown.every((l) => SEL.has(l.id)) ? ' checked' : '') + '></th>' : '') + '<th>ליד</th><th class="hide-m c-src">מקור</th><th class="hide-m c-st">סטטוס</th><th class="hide-m c-days">בסטטוס</th><th class="hide-m c-resp">אחראי</th><th class="hide-m c-fu">מעקב</th><th class="hide-m c-last">אחרון</th><th class="c-act"><span class="sr">פעולות</span></th></tr></thead><tbody>' +
-        shown.map((l) => '<tr class="clickable' + (leadRowTone(l) ? ' lc-' + leadRowTone(l) : '') + (leadKept(l) && !isLeadOpen(l) ? ' kept' : '') + '" data-lead="' + esc(l.id) + '"' + (leadKept(l) && !isLeadOpen(l) ? ' title="טופל — יירד מהרשימה כשתשנה סינון"' : '') + '>' + (canAlloc ? '<td><input type="checkbox" class="cb" data-lsel="' + esc(l.id) + '"' + (SEL.has(l.id) ? ' checked' : '') + ' aria-label="בחר"></td>' : '') + '<td class="wide c-lead"><div class="lwho">' + avaOf(l.name) + '<div class="lnm"><b>' + esc(l.name || '—') + '</b> ' + gradeChip(l) + ' ' + (leadAssetsOf(l).length >= 2 ? '<span class="hint" title="מה יש ללקוח">· ' + esc(leadClass(l)) + '</span> ' : '') + (l.supplierStatus ? '<span class="hint" title="הסיווג אצל הספק">· אצל הספק: ' + esc(l.supplierStatus) + '</span> ' : '') + ' <span class="show-m lpill">' + leadPill(l) + '</span>' +
+        shown.map((l) => '<tr class="clickable' + (leadRowTone(l) ? ' lc-' + leadRowTone(l) : '') + (leadKept(l) && !isLeadOpen(l) ? ' kept' : '') + '" data-lead="' + esc(l.id) + '"' + (leadKept(l) && !isLeadOpen(l) ? ' title="טופל — יירד מהרשימה כשתשנה סינון"' : '') + '>' + (canAlloc ? '<td><input type="checkbox" class="cb" data-lsel="' + esc(l.id) + '"' + (SEL.has(l.id) ? ' checked' : '') + ' aria-label="בחר"></td>' : '') + '<td class="wide c-lead"><div class="lwho">' + avaOf(l.name) + '<div class="lnm"><b>' + esc(l.name || '—') + '</b> ' + gradeChip(l) + ' ' + waCatChip(l) + ' ' + (leadAssetsOf(l).length >= 2 ? '<span class="hint" title="מה יש ללקוח">· ' + esc(leadClass(l)) + '</span> ' : '') + (l.supplierStatus ? '<span class="hint" title="הסיווג אצל הספק">· אצל הספק: ' + esc(l.supplierStatus) + '</span> ' : '') + ' <span class="show-m lpill">' + leadPill(l) + '</span>' +
             '<div class="hint num">' + [l.city ? esc(l.city) : '', dLabel(dayOf(l.createdAt)) + (leadTime(l) ? ' ' + esc(leadTime(l)) : '')].filter(Boolean).join(' · ') + '<span class="show-mid">' + esc(' · ' + leadChannel(l)) + '</span>' + (l.followUp ? '<span class="show-narrow">' + esc(' · מעקב ' + dLabel(l.followUp).slice(0, 5)) + '</span>' : '') + '<span class="show-m">' + esc(' · ' + leadChannel(l)) + (l.followUp ? ' · מעקב ' + dLabel(l.followUp).slice(0, 5) : '') + '</span></div>' +
             (l.clientId || (l.returns || []).length ? '<div>' + (l.clientId ? '<span class="pill actual">לקוח</span> ' : '') + ((l.returns || []).length ? '<span class="pill open" title="אותו טלפון נכנס שוב כליד">נכנס שוב ×' + l.returns.length + '</span>' : '') + '</div>' : '') + '</div></div></td>' +
           '<td class="hide-m c-src">' + esc(leadChannel(l)) + (l.ad ? '<div class="hint">' + esc(l.ad) + '</div>' : '') + '</td><td class="hide-m c-st">' + stSel(l) + (daysIn(l) == null ? '' : '<div class="st-days ' + (daysIn(l) >= 7 && isLeadOpen(l) ? 'lt-open' : 'hint') + '">' + daysIn(l) + ' ימים בסטטוס</div>') + '</td><td class="hide-m num c-days">' + (daysIn(l) == null ? '<span class="hint">—</span>' : '<span class="' + (daysIn(l) >= 7 && isLeadOpen(l) ? 'pill open' : 'hint') + '" title="מאז ' + dLabel(dayOf(stSince(l))) + '">' + daysIn(l) + ' ימים</span>') + '</td><td class="hide-m c-resp">' + respSel(l) + '</td>' +
@@ -16048,7 +16088,7 @@ function render() {
   }
   setTimeout(attGateMaybe, 0);
   if (S.isDan && S.settings.ldrAuto) setTimeout(() => { ldrAutoTick().catch(() => {}); }, 3000);
-  if (S.settings.waNa && S.settings.waNa.on && S.isOwner) setTimeout(naAutoTick, 4000);
+  if (((S.settings.waNa && S.settings.waNa.on) || (S.settings.waFu && S.settings.waFu.on)) && S.isOwner) setTimeout(naAutoTick, 4000);
   if (window.__harelServer && S.canTask && S.waSt === undefined) setTimeout(waStatusLoad, 0); /* כפתורי הוואטסאפ שולחים מהמספר של העסק מהלחיצה הראשונה; אצל דן — גם מחבר את ה-webhook */
   if (view0 === view1) for (const [id, v] of Object.entries(drafts0)) { const el = $(id); if (el && el.value === el.defaultValue && el.value !== v) el.value = v; }
   if (active && $(active) && $(active).matches('input[type=search]')) { $(active).focus(); try { $(active).setSelectionRange(pos, pos); } catch (e) {} }

@@ -59,19 +59,19 @@ try {
 
   step('לידים ← 🔥 חימום ← 📵 אין מענה: הפעלה, 2 ביום')
   await page.evaluate(() => { S.f.leadView = 'warm'; go('leads') }); await page.waitForSelector('#naCard')
-  await page.fill('[data-naper]', '2'); await page.dispatchEvent('[data-naper]', 'change'); await page.waitForFunction(() => S.settings.waNa && S.settings.waNa.perDay === 2, null, { timeout: 10000 })
+  await page.fill('[data-dper="na"]', '2'); await page.dispatchEvent('[data-dper="na"]', 'change'); await page.waitForFunction(() => S.settings.waNa && S.settings.waNa.perDay === 2, null, { timeout: 10000 })
   const q = await page.evaluate(() => naQueue().map((l) => l.id))
   assert(q[0] === LA && q[1] === LB && q[2] === LC && !q.includes(LD) && !q.includes(LE), 'התור: ⭐ אבינועם (ישן) → החדש → הישן · בלי "חושב על זה" ובלי נדל״ן')
   const pv = await page.textContent('#naPreview')
   assert(/^היי אבי,\s*השארת אצלנו פנייה בנוגע להלוואה/.test(pv) && /הר-אל פתרונות מימון\s*להסרה השב\/י "הסר"$/.test(pv.trim()), 'תצוגה מקדימה: "היי אבי, השארת אצלנו פנייה…" + הר-אל פתרונות מימון + הסרה')
-  await page.check('[data-naon]'); await page.waitForFunction(() => S.settings.waNa && S.settings.waNa.on === true, null, { timeout: 10000 })
+  await page.check('[data-don="na"]'); await page.waitForFunction(() => S.settings.waNa && S.settings.waNa.on === true, null, { timeout: 10000 })
 
   step('הבחירה של היום → 2 הראשונים בתור (אוטומטית כשהמנהל בתוך המערכת, או בכפתור)')
-  await page.waitForFunction(([a, bb]) => [a, bb].every((i) => S.leads.get(i).warm && S.leads.get(i).warm.seq === 'na'), [LA, LB], { timeout: 15000 }).catch(() => page.click('[data-nago]'))
+  await page.waitForFunction(([a, bb]) => [a, bb].every((i) => S.leads.get(i).warm && S.leads.get(i).warm.seq === 'na'), [LA, LB], { timeout: 15000 }).catch(() => page.click('[data-dgo="na"]'))
   await page.waitForFunction(([a, bb]) => [a, bb].every((i) => S.leads.get(i).warm && S.leads.get(i).warm.seq === 'na' && S.leads.get(i).warm.on), [LA, LB], { timeout: 15000 })
   await page.waitForFunction(() => S.settings.waNa && S.settings.waNa.lastDay === today(), null, { timeout: 15000 })
   assert(await page.evaluate(([c]) => !S.leads.get(c).warm && S.settings.waNa.lastDay === today(), [LC]), 'נבחרו אבינועם והחדש; הישן מחכה למחר · "נבחר היום" נשמר')
-  assert(await page.evaluate(() => !document.querySelector('[data-nago]') || document.querySelector('[data-nago]').disabled), 'הכפתור כבוי — כבר נבחרו 2 של היום')
+  assert(await page.evaluate(() => !document.querySelector('[data-dgo="na"]') || document.querySelector('[data-dgo="na"]').disabled), 'הכפתור כבוי — כבר נבחרו 2 של היום')
 
   step('הג׳וב שולח את הנוסח של דן — פעם אחת')
   const j1 = await job(); assert(j1.detail && j1.detail.sent >= 2, 'הג׳וב רץ: ' + JSON.stringify(j1.detail || j1))
