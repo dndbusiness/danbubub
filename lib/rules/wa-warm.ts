@@ -33,7 +33,19 @@ export function warmText(step: WarmStep, name: string | null | undefined): strin
   const body = step.text.replace(/\{\s*שם\s*\}/g, first).replace(/\s+([,.!?])/g, '$1').replace(/^\s*,\s*/, '').trim()
   return body + '\n\n' + OPT_OUT_LINE
 }
-export const isOptOut = (text: string | null | undefined) => /^\s*(הסר|הסירו|הסרה|תסירו|stop|unsubscribe|לא מעוניין|לא מעוניינת|אל תשלחו)\s*[.!]*\s*$/i.test(String(text ?? ''))
+/* דן 8/12: "מי שרשם לא — מועבר לקטגוריה פרטי כל מטרה" — לכן "לא מעוניין" כבר לא הסרה (זו תשובה "לא"); הסרה = רק בקשה מפורשת */
+export const isOptOut = (text: string | null | undefined) => /^\s*(הסר|הסירו|הסרה|תסירו|תוריד(ו)? אותי|stop|unsubscribe|אל תשלחו|אל תשלחו לי)\s*[.!]*\s*$/i.test(String(text ?? ''))
+const normAns = (t: string) => String(t ?? '').replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF\uFE0F]/gu, ' ').replace(/[.,!?;:"'״׳()\-–—]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()
+/** תשובה להודעת חימום (דן 8/12): "כן" → ליד A שעבר חימום · "לא" → "פרטי כל מטרה" · כל השאר → null (ענה — משימה, נשאר בסטטוס שלו) */
+export function warmAnswer(text: string | null | undefined): 'yes' | 'no' | null {
+  const n = normAns(String(text ?? '')), w = n.split(' ').filter(Boolean)
+  if (!w.length) return null
+  if (/^(לא|no|nope)$/.test(w[0]!) && w.length <= 4) return 'no'
+  if (/^אין לי (נכס|דירה)/.test(n) || /^(לא רלוונטי|לא מעוניין|לא מעוניינת|לא צריך|לא צריכה|לא תודה)/.test(n)) return 'no'
+  if (/^(כן|yes|ken|בטח|בהחלט|רלוונטי|מעוניין|מעוניינת|אשמח|ברור|אוקיי|אוקי|ok|okay)$/.test(w[0]!) && w.length <= 8) return 'yes'
+  if (/^(כן|בטח|בהחלט)/.test(n) && w.length <= 8) return 'yes'
+  return null
+}
 
 export type WarmAction = { act: 'send'; step: number; text: string; nextAt: string | null } | { act: 'stop'; why: 'stage' | 'replied' | 'done' | 'optout' } | { act: 'wait' }
 /**
@@ -65,20 +77,54 @@ export function warmCandidate(l: { stage?: string; phone?: string; warm?: WarmSt
    ההגדרות: settings.waNa = { on, perDay, text, lastDay } */
 export const NA_TEXT = 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה. ניסינו להשיג אותך, אך לא הצלחנו.\nמתי יהיה לך נוח שנחזור אליך לשיחה?\n\nהר-אל פתרונות מימון'
 export interface NaCfg { on: boolean; perDay: number; text: string; lastDay: string | null }
-export function naCfg(s: Partial<NaCfg> | null | undefined): NaCfg {
-  const x = s || {}
-  return { on: x.on === true, perDay: Math.min(200, Math.max(1, Math.round(Number(x.perDay) || 50))), text: String(x.text || '').trim() || NA_TEXT, lastDay: x.lastDay ? String(x.lastDay) : null }
-}
+export function naCfg(s: Partial<NaCfg> | null | undefined): NaCfg { return dailyCfg('na', s) }
 export const naSteps = (c: NaCfg): WarmStep[] => [{ day: 0, text: c.text }]
 export const isNaSeq = (w: WarmState | null | undefined) => !!w && (w as WarmState & { seq?: string }).seq === 'na'
 /** מועמד: "אין מענה", נייד, לא בחימום עכשיו, לא קיבל כבר את ההודעה הזו, לא ביקש הסרה, לא נדל״ן (ההודעה על הלוואה) */
-export function naCandidate(l: { stage?: string; phone?: string; warm?: WarmState | null; waOptOut?: boolean; dupOf?: string | null; deletedAt?: string | null; division?: string | null }): boolean {
-  if (!l || l.deletedAt || l.dupOf || l.waOptOut || (l.stage || 'new') !== 'noanswer' || l.division === 'realestate') return false
-  if (l.warm && (l.warm.on || isNaSeq(l.warm))) return false
-  return /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone ?? '').replace(/\D/g, ''))
-}
+export function naCandidate(l: Parameters<typeof dailyCandidate>[1]): boolean { return dailyCandidate('na', l) }
 /** הסדר: pri (0 = אבינועם, 1 = A, 2 = B, 3 = C; לא ידוע = 9) ואז מהחדש לישן */
 export function naPick<T extends { id: string; createdAt?: string }>(leads: T[], n: number, pri: (l: T) => number = () => 9): T[] {
   return leads.slice().sort((a, b) => pri(a) - pri(b) || String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, Math.max(0, n))
 }
 export const naStart = (today: string): WarmState & { seq: 'na' } => ({ on: true, startedAt: today, step: 0, nextAt: today, sent: [], stopWhy: null, stoppedAt: null, seq: 'na' })
+
+/* ── 🔁 פולו אפ — 20 ביום (דן 8/12: "הודעה לפולו אפ מהחדש לישן 20 ביום") — אותו מנגנון כמו "אין מענה", בלי הסיווג: מהחדש לישן ── */
+export const FU_TEXT = 'היי {שם},\nדיברת איתנו בעבר בנוגע להלוואה כנגד נכס. רציתי לבדוק אם זה רלוונטי עבורך?\n\nהר-אל פתרונות מימון חכמים'
+export type DailyKind = 'na' | 'fu'
+export const DAILY: Record<DailyKind, { stage: string; perDay: number; text: string; grade: boolean; key: 'waNa' | 'waFu'; label: string }> = {
+  na: { stage: 'noanswer', perDay: 50, text: NA_TEXT, grade: true, key: 'waNa', label: 'אין מענה' },
+  fu: { stage: 'followup', perDay: 20, text: FU_TEXT, grade: false, key: 'waFu', label: 'פולו אפ' },
+}
+export function dailyCfg(kind: DailyKind, s: Partial<NaCfg> | null | undefined): NaCfg {
+  const x = s || {}, D = DAILY[kind]
+  return { on: x.on === true, perDay: Math.min(200, Math.max(1, Math.round(Number(x.perDay) || D.perDay))), text: String(x.text || '').trim() || D.text, lastDay: x.lastDay ? String(x.lastDay) : null }
+}
+type WaSent = Partial<Record<DailyKind | 'new', string>>
+/** מועמד להודעה היומית: בסטטוס של ההודעה, נייד, לא נדל״ן, לא בחימום עכשיו, לא קיבל אותה כבר, לא ביקש הסרה */
+export function dailyCandidate(kind: DailyKind, l: { stage?: string; phone?: string; warm?: (WarmState & { seq?: string }) | null; waSent?: WaSent | null; waOptOut?: boolean; dupOf?: string | null; deletedAt?: string | null; division?: string | null }): boolean {
+  if (!l || l.deletedAt || l.dupOf || l.waOptOut || (l.stage || 'new') !== DAILY[kind].stage || l.division === 'realestate') return false
+  if ((l.waSent && l.waSent[kind]) || (l.warm && (l.warm.on || l.warm.seq === kind))) return false
+  return /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone ?? '').replace(/\D/g, ''))
+}
+export const dailyStart = (kind: DailyKind, today: string) => ({ ...naStart(today), seq: kind })
+export const dailySeq = (w: WarmState | null | undefined): DailyKind | null => { const q = (w as (WarmState & { seq?: string }) | null | undefined)?.seq; return q === 'na' || q === 'fu' ? q : null }
+
+/* ── 👋 ליד חדש — הודעת פתיחה אוטומטית (דן 8/12: "כל ליד חדש אוטומטית יקבל את ההודעה בין 8:00-20:00; מה שנכנס אחרי 20:00 — בבוקר") ──
+   רק לידים שנכנסו אחרי ההפעלה (since) — לא שולחים לכל המאגר הישן. ההודעה פעם אחת (waSent.new), מהמספר של העסק */
+export const NEW_TEXT = 'היי {שם},\nהשארת אצלנו פנייה בנוגע להלוואה.\nנשמח לבדוק עבורך אפשרות להלוואה כנגד נכס, בריבית אטרקטיבית ובסכומים החל מ־200,000 ₪.\n\nההלוואה יכולה לשמש לאיחוד הלוואות או לכל מטרה, ולסייע בריכוז ההחזרים להחזר חודשי אחד, ברור ומסודר.\n\nהאם זה רלוונטי עבורך?'
+export interface NewCfg { on: boolean; since: string | null; from: number; to: number; shabbat: boolean; text: string }
+export function newCfg(s: Partial<NewCfg> | null | undefined): NewCfg {
+  const x = s || {}, h = (v: unknown, d: number) => { const k = Number(v); return Number.isFinite(k) && k >= 0 && k <= 24 ? Math.round(k) : d }
+  return { on: x.on === true, since: x.since ? String(x.since) : null, from: h(x.from, 8), to: h(x.to, 20), shabbat: x.shabbat === true, text: String(x.text || '').trim() || NEW_TEXT }
+}
+/** בתוך חלון השליחה (שעון ישראל): from ≤ שעה < to; בשבת — רק אם סומן */
+export function newInWindow(nowIso: string, c: NewCfg): boolean {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(nowIso)).map((x) => [x.type, x.value]))
+  const hr = Number(p.hour) % 24
+  return (c.shabbat || p.weekday !== 'Sat') && hr >= c.from && hr < c.to
+}
+export function newCandidate(l: { stage?: string; phone?: string; warm?: WarmState | null; waSent?: WaSent | null; waOptOut?: boolean; dupOf?: string | null; deletedAt?: string | null; division?: string | null; source?: string | null; createdAt?: string }, c: NewCfg): boolean {
+  if (!c.since || !l || l.deletedAt || l.dupOf || l.waOptOut || l.division === 'realestate' || l.source === 'whatsapp') return false
+  if (!l.createdAt || l.createdAt < c.since || (l.waSent && l.waSent.new) || (l.warm && l.warm.on) || LEAD_CLOSED.includes(l.stage || 'new')) return false
+  return /^0?5\d{8}$|^9725\d{8}$/.test(String(l.phone ?? '').replace(/\D/g, ''))
+}

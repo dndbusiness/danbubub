@@ -72,7 +72,7 @@ try {
   await hook(P1, 'מיכאל', 'כן, עדיין מעוניין')
   await page.waitForFunction((a) => S.leads.get(a).warm.on === false && S.leads.get(a).warm.stopWhy === 'replied', L1, { timeout: 15000 })
   const t = await page.evaluate((a) => { const x = live(S.tasks).find((k) => k.leadId === a && k.ruleKey === 'warm-reply:' + a); return x && { resp: x.resp, title: x.title, pr: x.priority } }, L1)
-  assert(t && t.resp === OWN && /ענה לחימום/.test(t.title) && t.pr === 'high', 'משימה: ' + JSON.stringify(t))
+  assert(t && t.resp === OWN && /ענה "כן" — ליד A שעבר חימום/.test(t.title) && await page.evaluate((a) => S.leads.get(a).waCat === "hot", L1) && t.pr === 'high', 'משימה: ' + JSON.stringify(t))
   await hook(P2, 'רינה', 'הסר'); await page.waitForFunction((c) => S.leads.get(c).waOptOut === true && S.leads.get(c).warm.stopWhy === 'optout', L2, { timeout: 15000 }); assert(true, '"הסר" → לא שולחים יותר')
   await page.evaluate(() => render()); await page.waitForFunction((n) => document.querySelector('main').textContent.includes('ענו — לחזור אליהם') && document.querySelector('main').textContent.includes(n), 'מיכאל חימום')
   assert(true, 'במסך: "ענו — לחזור אליהם"')

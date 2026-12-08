@@ -41,3 +41,10 @@ describe('אבינועם ראשונים, ומה חסר', () => {
     expect(leadGrade(base).why).toEqual(['סכום 200,000 (מעל 150K)', 'יש נכס', 'ריבוי אשראים (3)', 'תקין — בלי הוצל״פ / עיקולים / חזרות'])
   })
 })
+
+describe('🔥 עבר חימום וואטסאפ (דן 8/12: "ליד שאמר כן — לקטגוריה ליד A")', () => {
+  it('ענה "כן" → A, גם בלי שאר הנתונים', () => {
+    const r = leadGrade({ avinoam: false, amount: null, property: null, car: null, credits: null, negatives: null, wantsLoan: false, waHot: true })
+    expect(r.g).toBe('A'); expect(r.hot).toBe(true); expect(r.pri).toBe(1); expect(r.why.join(' ')).toContain('ענה "כן" לחימום בוואטסאפ')
+  })
+})
