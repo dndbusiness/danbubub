@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
 import { deleteChat, sendWa } from '@/lib/crm/whatsapp'
 import { saveWaDoc } from '@/lib/crm/wa-docs'
+import { eodSettings, eodTick } from '@/lib/crm/wa-eod'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
 import { cleanTests, serverTests, testWrap } from '@/lib/rules/wa-tests'
 import { maskPhone } from '@/lib/rules/sign'
@@ -78,6 +79,12 @@ export async function POST(req: Request) {
     const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
     const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
     return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
+  }
+  /* 🌙 סיכום סוף היום — "שלח לי עכשיו" (דן 9/12): רק לעצמי, ורק מי שברשימת המקבלים; ממשיך בחלקים כמו ב-20:00 */
+  if (b && b.action === 'eodNow') {
+    const cfg = await eodSettings(); if (s.r !== 'owner' && !cfg.to.includes(s.k)) return NextResponse.json({ ok: false, error: 'רק מי שמקבל את הסיכום' }, { status: 403 })
+    const r = await eodTick(new Date(), { force: true, only: s.k })
+    return NextResponse.json(r.started.length ? { ok: true, ...r } : { ok: false, error: r.skipped[s.k] || 'לא נשלח', ...r }, { status: r.started.length ? 200 : 422 })
   }
   /* מחיקת שיחה — לדן בלבד (דן 8/12) */
   if (b && b.action === 'deleteChat') {

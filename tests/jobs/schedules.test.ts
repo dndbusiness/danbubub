@@ -18,9 +18,9 @@ const workflowCrons = new Set(
 const jobNames = new Set(schedules.jobs.map((j) => j.name))
 
 describe('תזמוני חלק ג׳', () => {
-  it('19 הג׳ובים של חלק ג׳ + crm_mirror של שלב המעבר + attendance_watch (באישור דן, 17/10/26)', () => {
-    expect(schedules.jobs).toHaveLength(21)
-    expect(jobNames.size).toBe(21)
+  it('19 הג׳ובים של חלק ג׳ + crm_mirror של שלב המעבר + attendance_watch (באישור דן, 17/10/26) + wa_eod (דן, 9/12/26)', () => {
+    expect(schedules.jobs).toHaveLength(22)
+    expect(jobNames.size).toBe(22)
   })
 
   it('attendance_watch רץ ב-GitHub Actions באותו תזמון כמו ב-jobs.schedule.json', () => {

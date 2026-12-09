@@ -12,6 +12,7 @@ on:
     - cron: '30 4 * * 0-5'    # 07:30 א'–ו' — daily_summary
     - cron: '30 5 * * *'      # 08:30 — anchor_reminder
     - cron: '*/15 * * * *'    # כל 15 דק' — gmail_scan + drive_intake_scan + attendance_watch (נוכחות; באישור דן 17/10) + wa_sync (סנכרון וואטסאפ) + wa_warm (חימום לידים; דן 2/12) + wa_office (שאלות סוף יום וגבייה בוואטסאפ; דן 5/12) + doc_review (סקירת מסמכים אוטומטית; דן 5/12) + mail_clients (מיילים לכרטיס הלקוח; דן 5/12)
+    - cron: '*/5 * * * *'     # כל 5 דק' — wa_eod (סיכום סוף יום בוואטסאפ ב-20:00, חלק כל 10 דק׳; דן 9/12)
     - cron: '0 5 * * 5'       # ו' 08:00 — weekly_report
     - cron: '0 5 1 * *'       # 1 לחודש 08:00 — pnl_draft
     - cron: '0 5 12 * *'      # 12 לחודש 08:00 — pnl_final
@@ -68,6 +69,7 @@ jobs:
             '30 4 * * 0-5') run_job daily_summary ;;
             '30 5 * * *')   run_job anchor_reminder ;;
             '*/15 * * * *') run_job gmail_scan; run_job drive_intake_scan; run_job attendance_watch; run_job wa_sync; run_job wa_warm; run_job wa_office; run_job doc_review; run_job mail_clients ;;
+            '*/5 * * * *')  run_job wa_eod ;;
             '0 5 * * 5')    run_job weekly_report ;;
             '0 5 1 * *')    run_job pnl_draft ;;
             '0 5 12 * *')   run_job pnl_final ;;
