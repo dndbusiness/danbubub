@@ -13,6 +13,7 @@ import { googleAccessToken } from '@/lib/google/store'
 import { ensureChildFolder, uploadFile } from '@/lib/google/drive'
 import { storeFile, storedFileUrl } from '@/lib/files'
 import { staffCommand, suggestDocType } from '@/lib/crm/wa-bot'
+import { eodReply } from '@/lib/crm/wa-eod'
 import { officeReply } from '@/lib/crm/wa-office'
 import { askText, docFileName, isDoc, matchClients, pickChoice, staffOf, type ClientLite, type StaffSettings } from '@/lib/rules/wa-docs'
 
@@ -122,6 +123,8 @@ export async function staffMessage(staff: { key: string; label: string }, phone:
   const cmd = await staffCommand(staff, phone, msgDocId, t, now, send); if (cmd) return { action: 'cmd:' + cmd.action, ...(cmd.clientId ? { clientId: cmd.clientId } : {}) }
   const waiting = (await pendingDocs(phone, now)).length
   /* דן 5/12: תשובה לשאלות של סוף היום / הגבייה (lib/crm/wa-office.ts) — כשאין מסמך שממתין לשיוך; שאלת שיוך חדשה יותר גוברת */
+  /* דן 9/12: סיכום סוף היום — "המשך" = החלק הבא; תשובה לחלק 5 = הסדר למחר (lib/crm/wa-eod.ts) */
+  if (!waiting) { const e = await eodReply(staff, phone, msgDocId, t, now, send); if (e) return { action: 'eod:' + e.action } }
   if (!waiting) { const o = await officeReply(staff, phone, msgDocId, t, now, send, String(pend?.askedAt ?? '')); if (o) return { action: 'office:' + o.action, ...(o.clientIds[0] ? { clientId: o.clientIds[0] } : {}) } }
   if (/^(ביטול|בטל|cancel)$/i.test(t)) {
     if (!waiting && !sticky) return { action: 'ignored' }

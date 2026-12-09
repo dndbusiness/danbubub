@@ -18,6 +18,7 @@ import { crmMirrorJob } from '@/lib/jobs/crm-mirror'
 import { attendanceWatchJob } from '@/lib/jobs/attendance-watch'
 import { waWarmJob } from '@/lib/jobs/wa-warm'
 import { waOfficeJob } from '@/lib/jobs/wa-office'
+import { waEodJob } from '@/lib/jobs/wa-eod'
 import { docReviewJob } from '@/lib/jobs/doc-review'
 import { mailClientsJob } from '@/lib/jobs/mail-clients'
 import { waSyncJob } from '@/lib/jobs/wa-sync'
@@ -55,6 +56,7 @@ const JOBS = {
   wa_warm: (d: string) => waWarmJob(d),
   wa_sync: (d: string) => waSyncJob(d),
   wa_office: (d: string) => waOfficeJob(d),
+  wa_eod: (d: string) => waEodJob(d),
   doc_review: (d: string) => docReviewJob(d),
   mail_clients: (d: string) => mailClientsJob(d),
 } as const

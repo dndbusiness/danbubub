@@ -16,6 +16,7 @@ export type JobName =
   /** סנכרון וואטסאפ — webhook + השלמה מהיומן של Green; דן ביקש במפורש (2/12/26). */
   | 'wa_sync'
   | 'wa_office'
+  | 'wa_eod'
   | 'doc_review'
   | 'mail_clients'
 
