@@ -3,6 +3,7 @@ import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm
 import { deleteChat, sendWa } from '@/lib/crm/whatsapp'
 import { saveWaDoc } from '@/lib/crm/wa-docs'
 import { eodSettings, eodTick } from '@/lib/crm/wa-eod'
+import { crmMode } from '@/lib/crm/store'
 import { templateBody, templateVars, waConfig } from '@/lib/rules/wa-cloud'
 import { cleanTests, serverTests, testWrap } from '@/lib/rules/wa-tests'
 import { maskPhone } from '@/lib/rules/sign'
@@ -10,6 +11,7 @@ import { greenApiConfig, greenEnsureWebhook, greenState } from '@/lib/outbox/gre
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
+let lastEodTick = 0
 
 /* הודעות בדיקה (דן 5/12: "שישלח לי לוואטסאפ טסטים לבדיקות תהליכים") — רק לנייד של דן, שנקבע בשרת */
 async function ownerPhone(): Promise<{ phone: string; warm: unknown }> {
@@ -79,6 +81,12 @@ export async function POST(req: Request) {
     const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
     const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
     return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
+  }
+  /* 🌙 דופק מהדף (כל דקה כשה-CRM פתוח אחרי 17:00) — כי התזמון של GitHub מאחר בשעות. אותה פעולה כמו הג'וב wa_eod; כפילויות נחסמות בתיבת היוצא */
+  if (b && b.action === 'eodTick') {
+    const t = Date.now(); if (t - lastEodTick < 45e3) return NextResponse.json({ ok: true, skipped: 'throttle' })
+    lastEodTick = t; if ((await crmMode()) !== 'live') return NextResponse.json({ ok: true, skipped: 'mirror' })
+    const r = await eodTick(new Date()); return NextResponse.json({ ok: true, started: r.started.length, advanced: r.advanced.length })
   }
   /* 🌙 סיכום סוף היום — "שלח לי עכשיו" (דן 9/12): רק לעצמי, ורק מי שברשימת המקבלים; ממשיך בחלקים כמו ב-20:00 */
   if (b && b.action === 'eodNow') {

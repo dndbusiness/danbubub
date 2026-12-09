@@ -11,7 +11,7 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
-import { eodCfg, eodParts, isContinue, parsePriority, priorityAck, shiftHours, PARTS, type EodCfg, type EodData, type EodTask } from '@/lib/rules/wa-eod'
+import { askWhenText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, remindText, shiftHours, whenAck, type EodCfg, type EodData, type EodTask } from '@/lib/rules/wa-eod'
 
 type Doc = Record<string, unknown>
 type Send = (phone: string, text: string, dedup: string) => Promise<unknown>
@@ -110,7 +110,13 @@ export async function buildEod(me: { key: string; label: string }, now: Date): P
   const mine = open.filter((t) => String(t.data.resp || 'dan') === me.key).sort((a, b) => String(a.data.due || '9999').localeCompare(String(b.data.due || '9999')))
   const T5: EodTask[] = mine.slice(0, MAX_TASKS).map((t, i) => ({ n: i + 1, id: t.id, title: tTitle(t.data) + (t.data.due && String(t.data.due) < today ? ' ⚠️' : ''), due: (t.data.due as string) || null }))
 
+  /* לגרסה התפעולית: מה עשיתי היום / מה לא נעשה מהיום / תיקים שקידמתי */
+  const myDone = doneT.filter((t) => String(t.data.doneBy || t.data.resp || 'dan') === me.key).map((t) => tTitle(t.data))
+  const myMissed = mine.filter((t) => t.data.due && String(t.data.due) <= today).map((t) => tTitle(t.data) + (String(t.data.due) < today ? ' ⚠️' : ''))
+  const myAdvanced = clients.flatMap(({ data: c }) => ((c.log as Doc[]) ?? []).filter((e) => e && e.by === me.key && dayOfIso(e.at) === today && /^(שלב:|עבר לשלב)/.test(String(e.text ?? '')))
+    .slice(0, 1).map((e) => String(c.name ?? '') + ' — ' + String(e.text).replace(/^שלב:\s*|^עבר לשלב:?\s*/, '')))
   return {
+    myDone, myMissed, myAdvanced,
     day: today, me, people,
     done: { total: doneT.length, byPerson: [...dc.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ label: L[k] || k, n })) },
     advanced, submitted, approved,
@@ -130,8 +136,16 @@ async function sendPart(id: string, d: Doc, i: number, now: Date): Promise<boole
   const parts = (d.parts as string[]) ?? [], text = parts[i]; if (!text) return false
   const r = await sendWa({ phone: String(d.phone), text, by: 'wa-eod', dedup: 'eod:' + id + ':' + String(d.phone) + ':' + String(d.createdAt ?? '') + ':' + i }, now)
   if (!r.ok && !r.dup && r.status !== 'queued') return false
-  await writeDoc('waEod/' + id, 'update', { sent: i + 1, lastAt: now.toISOString(), ['part' + (i + 1) + 'At']: now.toISOString(), ...(i + 1 === PARTS ? { prioAt: now.toISOString() } : {}) })
+  await writeDoc('waEod/' + id, 'update', { sent: i + 1, lastAt: now.toISOString(), ['part' + (i + 1) + 'At']: now.toISOString(), ...(i + 1 === parts.length ? { prioAt: now.toISOString() } : {}) })
   return true
+}
+
+/** תפעול: בונים את שני החלקים עכשיו (הנתונים של הרגע) ושולחים את הראשון */
+async function opsStart(id: string, d: Doc, now: Date): Promise<boolean> {
+  const cfg = await eodSettings(), data = await buildEod({ key: String(d.key), label: String(d.who) }, now)
+  const nd: Doc = { ...d, state: 'sending', parts: opsParts(data, cfg.gapMin), tasks: data.tasks, startedAt: now.toISOString() }
+  await writeDoc('waEod/' + id, 'update', { state: 'sending', parts: nd.parts, tasks: nd.tasks, startedAt: nd.startedAt })
+  return sendPart(id, nd, 0, now)
 }
 
 /** הג'וב: בשעה שנקבעה — חלק 1 לכל נמען; ואחרי זה החלק הבא לכל מי שלא ענה 10 דקות. force = מהמסך ("שלח לי עכשיו") */
@@ -139,6 +153,26 @@ export async function eodTick(now: Date, opts: { force?: boolean; only?: string 
   const s = await settings(), cfg = eodCfg(s.waEod as Partial<EodCfg>), today = ilDay(now), hm = ilHm(now), started: string[] = [], advanced: string[] = [], skipped: Record<string, string> = {}
   if (!cfg.on && !opts.force) return { started, advanced, skipped: { all: 'כבוי' } }
   const staff = staffAll(s as StaffSettings)
+  /* תפעול (הדס): ב-opsTime שואלים מתי לסכם; תזכורת 10 דקות לפני השעה שנבחרה; בשעה — שני החלקים. opsLatest — הכי מאוחר */
+  for (const key of cfg.opsTo) {
+    if (opts.only && key !== opts.only) continue
+    const st = staff.find((x) => x.key === key); if (!st) { skipped[key] = 'אין טלפון (הגדרות)'; continue }
+    if (!opts.force && hm < cfg.opsTime) continue
+    const id = today + '-' + key + (opts.force ? '-m' + now.getTime() : ''), d = await docById('waEod', id)
+    if (!d) {
+      const nd: Doc = { id, key, who: st.label, phone: st.phone, day: today, kind: 'ops', state: 'asked', askedAt: now.toISOString(), sent: 0, createdAt: now.toISOString(), createdBy: 'wa-eod' }
+      await writeDoc('waEod/' + id, 'set', nd)
+      const r = await sendWa({ phone: st.phone, text: askWhenText(st.label, cfg.opsLatest), by: 'wa-eod', dedup: 'eod-ask:' + id + ':' + st.phone }, now)
+      if (r.ok || r.dup || r.status === 'queued') started.push(key + ':asked'); else skipped[key] = 'לא נשלח'
+      continue
+    }
+    if (d.state === 'asked' && (now.getTime() - Date.parse(String(d.askedAt)) >= cfg.gapMin * 60e3 || hm >= cfg.opsLatest)) { if (await opsStart(id, d, now)) started.push(key) }
+    else if (d.state === 'scheduled') {
+      const at = String(d.at)
+      if (hm >= at || hm >= cfg.opsLatest) { if (await opsStart(id, d, now)) started.push(key) }
+      else if (!d.reminded && hm >= hmMinus(at, 10)) { await sendWa({ phone: String(d.phone), text: remindText(at), by: 'wa-eod', dedup: 'eod-remind:' + id + ':' + at }, now); await writeDoc('waEod/' + id, 'update', { reminded: now.toISOString() }) }
+    }
+  }
   if (opts.force || hm >= cfg.time) for (const key of cfg.to) {
     if (opts.only && key !== opts.only) continue
     const st = staff.find((x) => x.key === key); if (!st) { skipped[key] = 'אין טלפון (הגדרות)'; continue }
@@ -151,7 +185,7 @@ export async function eodTick(now: Date, opts: { force?: boolean; only?: string 
   }
   /* החלק הבא — אחרי gapMin דקות בלי תגובה, לכל סיכום פתוח מהיומיים האחרונים */
   const pend = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'waEod' and deleted_at is null and data->>'day' >= ${addDays(today, -1)}
-    and (data->>'sent')::int < ${PARTS} and (data->>'sent')::int > 0`
+    and jsonb_typeof(data->'parts') = 'array' and (data->>'sent')::int > 0 and (data->>'sent')::int < jsonb_array_length(data->'parts')`
   for (const r of pend) {
     if (opts.only && r.data.key !== opts.only) continue
     const last = Date.parse(String(r.data.lastAt ?? '')); if (Number.isFinite(last) && now.getTime() - last < cfg.gapMin * 60e3) continue
@@ -169,12 +203,21 @@ export async function eodReply(staff: { key: string; label: string }, phone: str
   const [r] = await sql<{ doc_id: string; data: Doc }[]>`select doc_id, data from crm_docs where coll = 'waEod' and deleted_at is null and data->>'phone' = ${phone}
     and data->>'createdAt' > ${since} order by data->>'createdAt' desc limit 1`
   if (!r) return null
-  const d = r.data, sent = Number(d.sent) || 0
+  const d = r.data, sent = Number(d.sent) || 0, total = Array.isArray(d.parts) ? (d.parts as string[]).length : 0
+  /* תפעול: "מתי נסכם?" — עכשיו / שעה (עד opsLatest) */
+  if (d.kind === 'ops' && (d.state === 'asked' || d.state === 'scheduled')) {
+    const cfg = await eodSettings(), w = parseWhen(text, ilHm(now), cfg.opsLatest)
+    if (!w) { if (d.state === 'asked') { await send(phone, 'לא הבנתי 🙂 ענה *עכשיו* או שעה, למשל *18:30* (עד ' + cfg.opsLatest + ')', 'eod-when?:' + msgDocId); return { action: 'when?' } } return null }
+    if ('now' in w) { await opsStart(r.doc_id, d, now); return { action: 'start' } }
+    await writeDoc('waEod/' + r.doc_id, 'update', { state: 'scheduled', at: w.at, reminded: null, answeredAt: now.toISOString() })
+    await send(phone, whenAck(w), 'eod-when:' + msgDocId); return { action: 'scheduled' }
+  }
   if (isContinue(text)) {
-    if (sent >= PARTS) return null
+    if (!total || sent >= total) return null
     await sendPart(r.doc_id, d, sent, now); return { action: 'next' }
   }
-  if (sent < PARTS) { await writeDoc('waEod/' + r.doc_id, 'update', { lastAt: now.toISOString() }); return null } /* ענה משהו אחר — הטיימר של 10 הדקות מתחיל מחדש */
+  if (sent < total) { await writeDoc('waEod/' + r.doc_id, 'update', { lastAt: now.toISOString() }); return null } /* ענה משהו אחר — הטיימר של 10 הדקות מתחיל מחדש */
+  if (!total) return null
   const [ask] = await sql<{ s: string }[]>`select max(data->>'sentAt') as s from crm_docs where coll = 'waAsks' and deleted_at is null and data->>'phone' = ${phone}`
   if (ask?.s && ask.s > String(d.prioAt ?? '')) return null
   const s = await settings(), L = labels(s), tasks = (d.tasks as EodTask[]) ?? []
@@ -187,11 +230,18 @@ export async function eodReply(staff: { key: string; label: string }, phone: str
     await writeDoc('tasks/' + t.id, 'update', { due: tomorrow, dayOrder: i + 1, orderDay: tomorrow, prioritizedBy: staff.key, prioritizedAt: at, updatedAt: at,
       ...(note ? { notes: (String(cur.notes ?? '').trim() ? String(cur.notes).trim() + '\n' : '') + '📝 ' + note.text } : {}) })
   }
+  for (const n of p.done) {
+    const t = tasks.find((x) => x.n === n); if (!t || !(await docById('tasks', t.id))) continue
+    await writeDoc('tasks/' + t.id, 'update', { status: 'done', doneAt: at, doneBy: staff.key, doneNote: 'סגירת יום בוואטסאפ', updatedAt: at })
+  }
   for (const a of p.adds) {
     const id = 'eodt-' + randomUUID().slice(0, 12)
     await writeDoc('tasks/' + id, 'set', { id, title: a.text.slice(0, 200), resp: a.who || staff.key, due: tomorrow, status: 'open', priority: 'normal', createdAt: at, createdBy: staff.key, src: 'wa-eod', division: 'finance' })
   }
-  await writeDoc('waEod/' + r.doc_id, 'update', { reply: { text: text.slice(0, 1000), at, order: p.order, notes: p.notes.length, adds: p.adds.length } })
-  await send(phone, priorityAck(tasks, p, L, staff.key), 'eod-ack:' + msgDocId)
+  await writeDoc('waEod/' + r.doc_id, 'update', { reply: { text: text.slice(0, 1000), at, order: p.order, done: p.done, notes: p.notes.length, adds: p.adds.length } })
+  const ack = priorityAck(tasks, p, L, staff.key)
+  await send(phone, ack, 'eod-ack:' + msgDocId)
+  /* הדיווח של איש התפעול — גם לדן */
+  if (d.kind === 'ops' && staff.key !== 'dan') { const dan = staffAll(s as StaffSettings).find((x) => x.key === 'dan'); if (dan && dan.phone !== phone) await send(dan.phone, '📋 *סגירת יום — ' + staff.label + '*\n\n' + ack, 'eod-copy:' + msgDocId) }
   return { action: 'priority' }
 }
