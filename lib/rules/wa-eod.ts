@@ -4,12 +4,39 @@
  *  ניסים מקבל גם". החלקים: 1 משימות פתוחות · 2 מה בוצע היום · 3 מכירות ושיווק · 4 כספים · 5 תעדוף למחר (עונים בסדר: 1 3 5 8).
  * הנתונים: lib/crm/wa-eod.ts (מהמסד). השליחה: הג'וב wa_eod. tests/wa-eod.test.ts
  */
-export interface EodCfg { on: boolean; time: string; to: string[]; gapMin: number }
+/* דן 9/12 (2): "הדס — רק סיכום יום תפעול: מה בוצע / לא בוצע וסדר יום ודברים דחופים למחר, בלי שיווק ובלי כספים. ב-17:30 שואל אותה מתי לסכם
+   (עד 20:00 הכי מאוחר), והיא עונה; לקראת השעה — תזכורת, ובשעה — ההודעות". opsTo = מי מקבל את הגרסה התפעולית */
+export interface EodCfg { on: boolean; time: string; to: string[]; gapMin: number; opsTo: string[]; opsTime: string; opsLatest: string }
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/
 export function eodCfg(s: Partial<EodCfg> | null | undefined): EodCfg {
-  const x = s || {}, t = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x.time ?? '')) ? String(x.time) : '20:00'
+  const x = s || {}, t = HM.test(String(x.time ?? '')) ? String(x.time) : '20:00'
   const to = Array.isArray(x.to) && x.to.length ? x.to.map(String).filter(Boolean) : ['dan', 'nissim']
-  return { on: x.on !== false, time: t, to, gapMin: Math.min(120, Math.max(1, Math.round(Number(x.gapMin) || 10))) }
+  const opsTo = Array.isArray(x.opsTo) ? x.opsTo.map(String).filter((k) => k && !to.includes(k)) : ['hadas'].filter((k) => !to.includes(k))
+  const opsTime = HM.test(String(x.opsTime ?? '')) ? String(x.opsTime) : '17:30', opsLatest0 = HM.test(String(x.opsLatest ?? '')) ? String(x.opsLatest) : '20:00'
+  return { on: x.on !== false, time: t, to, gapMin: Math.min(120, Math.max(1, Math.round(Number(x.gapMin) || 10))), opsTo, opsTime, opsLatest: opsLatest0 < opsTime ? opsTime : opsLatest0 }
 }
+const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
+const toHm = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+export const hmMinus = (hm: string, min: number) => toHm(Math.max(0, toMin(hm) - min))
+/**
+ * "מתי נסכם?" — "עכשיו" / "18:30" / "18" / "6 וחצי" / "בעוד חצי שעה" / "בעוד 40 דק׳". אחרי latest → latest (clamped). עבר → עכשיו. null = לא הבנתי.
+ */
+export function parseWhen(text: string, nowHm: string, latest: string): { now: true } | { at: string; clamped: boolean } | null {
+  const t = String(text ?? '').trim().replace(/[׳']/g, '').replace(/\s+/g, ' ')
+  if (/^(עכשיו|כן|יאללה|אפשר עכשיו|now|מיד|בוא|בואו)[!. ]*$/i.test(t)) return { now: true }
+  const now = toMin(nowHm), fin = (m: number) => { const L = toMin(latest); if (m <= now) return { now: true as const }; return m > L ? { at: latest, clamped: true } : { at: toHm(m), clamped: false } }
+  let m = t.match(/^בעוד\s*(חצי שעה|שעה וחצי|שעה|רבע שעה|שעתיים|(\d{1,3})\s*(דקות|דק|דקה)?)$/)
+  if (m) return fin(now + (m[1] === 'חצי שעה' ? 30 : m[1] === 'שעה וחצי' ? 90 : m[1] === 'שעה' ? 60 : m[1] === 'רבע שעה' ? 15 : m[1] === 'שעתיים' ? 120 : Number(m[2])))
+  m = t.match(/^(?:ב[-־]?\s*|בשעה\s*)?(\d{1,2})(?:[:.](\d{2}))?(\s*וחצי|\s*ורבע)?$/)
+  if (!m) return null
+  let h = Number(m[1]), mi = m[2] ? Number(m[2]) : m[3] ? (m[3].includes('וחצי') ? 30 : 15) : 0
+  if (h > 23 || mi > 59) return null
+  if (h < 12 && h * 60 + mi < now) h += 12
+  return fin(h * 60 + mi)
+}
+export const askWhenText = (label: string, latest: string) => '🌙 *היי ' + label + ', מתחילים לסגור את היום*\n\nמתי נסכם?\n• *עכשיו* — מתחילים\n• או שעה, למשל *18:30* (עד ' + latest + ' הכי מאוחר)\n\n_בלי תשובה — נתחיל בעוד 10 דקות_'
+export const whenAck = (w: { at: string; clamped: boolean }) => '👍 נסכם ב-*' + w.at + '*' + (w.clamped ? ' (הכי מאוחר)' : '') + '. אזכיר לך 10 דקות לפני.'
+export const remindText = (at: string) => '⏰ *תזכורת:* ב-' + at + ' סוגרים את היום — עוד 10 דקות. כדאי לסמן במערכת מה בוצע.'
 
 export interface EodPerson { key: string; label: string; open: number; overdue: number; today: number; top: string[] }
 export interface EodCampaign { k: string; leads: number; calls: number; effective: number; signed: number }
@@ -32,6 +59,7 @@ export interface EodData {
   shift: EodShift[]
   fin: EodFin
   tasks: EodTask[]; moreTasks: number
+  myDone?: string[]; myMissed?: string[]; myAdvanced?: string[]
 }
 
 export const MAX_SHIFT_H = 9
@@ -96,17 +124,32 @@ export function eodParts(d: EodData, gapMin = 10): string[] {
   return [p1, p2, p3, p4, p5]
 }
 
+/** הגרסה התפעולית (הדס): 2 חלקים — מה בוצע / לא בוצע היום · דיווח וסדר למחר. בלי שיווק ובלי כספים */
+export function opsParts(d: EodData, gapMin = 10): string[] {
+  const done = d.myDone ?? [], missed = d.myMissed ?? [], adv = d.myAdvanced ?? []
+  const f = (i: number) => i < 2 ? '\n\n_↩️ עונים *המשך* לחלק הבא · או שיגיע לבד בעוד ' + gapMin + ' דק׳_' : ''
+  const p1 = '🌙 *סגירת יום — ' + d.me.label + ' · ' + dayHead(d.day) + '*  _(1/2)_\n\n' +
+    '✅ *מה בוצע היום* (' + done.length + ')' + (done.length ? '\n' + list(done, 12) : '\nעוד לא סומנו משימות כבוצעו היום') +
+    (adv.length ? '\n\n📈 *תיקים שקידמת* (' + adv.length + ')\n' + list(adv, 8) : '') +
+    '\n\n⏳ *לא נעשה מהיום* (' + missed.length + ')' + (missed.length ? '\n' + list(missed, 12) : '\nהכל בוצע 🎉') + f(1)
+  const p2 = '🗓 *סגירת יום — דיווח וסדר למחר*  _(2/2)_\n\n' +
+    (d.tasks.length ? d.tasks.map((t) => t.n + ' - ' + t.title).join('\n') + (d.moreTasks ? '\n_ועוד ' + d.moreTasks + ' במערכת_' : '') +
+      '\n\n✍️ *מה בוצע:* `3 בוצע`\n*סדר למחר* — המספרים לפי הסדר, למשל:\n1\n4\n2' +
+      '\n\n_לא חובה:_\n`2: חסר תלוש מהלקוח` — הערה / שלבי ביצוע\n`+ להתקשר לבנק` — משימה חדשה' : 'אין משימות פתוחות 🎉\n\n_אפשר להוסיף:_ `+ להתקשר לבנק`')
+  return [p1, p2]
+}
+
 /** "המשך" — החלק הבא מיד */
 export const isContinue = (t: string) => /^\s*(המשך|הבא|הבאה|תמשיך|המשך בבקשה|עוד|next|continue)\s*[.!👍]*\s*$/i.test(String(t ?? ''))
 
-export interface EodPriority { order: number[]; notes: { n: number; text: string }[]; adds: { who: string | null; text: string }[] }
+export interface EodPriority { order: number[]; notes: { n: number; text: string }[]; adds: { who: string | null; text: string }[]; done: number[] }
 /**
  * התשובה לחלק 5: מספרים (שורה / פסיק / רווח) = הסדר · "3: טקסט" / "3 - טקסט" = שלבי ביצוע למשימה 3 (והיא בסדר) · "+ ניסים: טקסט" / "+ טקסט" = משימה חדשה.
  * staff: שמות העובדים (תווית → מפתח) לזיהוי "למי". null = זו לא תשובת תעדוף.
  */
 export function parsePriority(text: string, count: number, staff: { key: string; label: string }[]): EodPriority | null {
   const lines = String(text ?? '').split(/\n/).map((l) => l.trim()).filter(Boolean); if (!lines.length) return null
-  const out: EodPriority = { order: [], notes: [], adds: [] }, push = (n: number) => { if (n >= 1 && n <= count && !out.order.includes(n)) out.order.push(n) }
+  const out: EodPriority = { order: [], notes: [], adds: [], done: [] }, push = (n: number) => { if (n >= 1 && n <= count && !out.order.includes(n)) out.order.push(n) }
   for (const l of lines) {
     if (/^[+➕]/.test(l)) {
       const body = l.replace(/^[+➕]\s*(משימה( חדשה)?\s*[:-]?\s*)?/, '').trim(); if (!body) continue
@@ -114,18 +157,20 @@ export function parsePriority(text: string, count: number, staff: { key: string;
       out.adds.push(who ? { who: who.key, text: m![2]!.trim() } : { who: null, text: body }); continue
     }
     const m = l.match(/^(\d{1,3})\s*[-–:.)]?\s*(.*)$/)
+    if (m && m[2] && /^(בוצע|בוצעה|בוצעו|נעשה|נעשתה|סיימתי|done|✓|✔️?|v)[.!]*$/i.test(m[2].trim())) { const n = Number(m[1]); if (n < 1 || n > count) return null; if (!out.done.includes(n)) out.done.push(n); continue }
     if (m && m[2] && !/^[\d\s,،.\-–]+$/.test(m[2])) { const n = Number(m[1]); if (n < 1 || n > count) return null; push(n); out.notes.push({ n, text: m[2].trim() }); continue }
     const nums = l.split(/[\s,،.\-–]+/).filter(Boolean); if (!nums.every((x) => /^\d{1,3}$/.test(x))) return null
     for (const x of nums) push(Number(x))
   }
-  return out.order.length || out.adds.length ? out : null
+  return out.order.length || out.adds.length || out.done.length ? out : null
 }
 const norm = (s: string) => String(s ?? '').replace(/[״"׳']/g, '').replace(/^ל(?=\S{2,})/, '').trim().toLowerCase().replace('נסים', 'ניסים')
 
 /** האישור אחרי התעדוף */
 export function priorityAck(tasks: EodTask[], p: EodPriority, labels: Record<string, string>, me: string): string {
   const by = new Map(tasks.map((t) => [t.n, t]))
-  return '✅ *סדר העדיפויות למחר*\n' + (p.order.length ? p.order.map((n, i) => (i + 1) + '. ' + (by.get(n)?.title ?? '')).join('\n') : '—') +
+  return (p.done.length ? '✔️ *סומנו כבוצעו*\n' + p.done.map((n) => '• ' + (by.get(n)?.title ?? '')).join('\n') + '\n\n' : '') +
+    (p.order.length || !p.done.length ? '✅ *סדר העדיפויות למחר*\n' + (p.order.length ? p.order.map((n, i) => (i + 1) + '. ' + (by.get(n)?.title ?? '')).join('\n') : '—') : '') +
     (p.notes.length ? '\n\n📝 שלבי ביצוע נוספו ל: ' + p.notes.map((x) => x.n).join(', ') : '') +
     (p.adds.length ? '\n\n➕ *משימות חדשות*\n' + p.adds.map((a) => '• ' + (a.who && a.who !== me ? (labels[a.who] || a.who) + ': ' : '') + a.text).join('\n') : '') +
     '\n\n_המשימות האלה למחר, בסדר הזה — ב"היום שלי" במערכת_'

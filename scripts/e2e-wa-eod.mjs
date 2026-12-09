@@ -22,7 +22,7 @@ const mock = http.createServer((req, res) => { let b = ''; req.on('data', (c) =>
   if (/getSettings|getWaSettings/.test(req.url)) return res.end('{}')
   res.end('{}') }) })
 await new Promise((ok) => mock.listen(4597, '127.0.0.1', ok))
-const T = String(Date.now()).slice(-6), PD = '0537' + T, PN = '0536' + T, X = (k) => 'e2eeod' + k + '-' + RUN
+const T = String(Date.now()).slice(-6), PD = '0537' + T, PN = '0536' + T, PH = '0538' + T, X = (k) => 'e2eeod' + k + '-' + RUN
 const sentTo = (p) => got.filter((g) => /sendMessage/.test(g.u) && g.body.chatId === '972' + p.slice(1) + '@c.us').map((g) => g.body.message)
 let HN = 0
 const job = () => fetch(BASE + '/api/jobs/wa_eod', { method: 'POST', headers: { 'x-jobs-secret': env.JOBS_SECRET || '' } }).then((r) => r.json())
@@ -38,26 +38,27 @@ await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(D
 const [mode0] = await sql`select value from settings where key = 'crm_mode'`
 const parts = (p) => got.filter((g) => /sendMessage/.test(g.u) && g.body.chatId === '972' + p.slice(1) + '@c.us').map((g) => g.body.message).filter((m) => /\(\d\/5\)/.test(m))
 const lastTo = (p) => got.filter((g) => /sendMessage/.test(g.u) && g.body.chatId === '972' + p.slice(1) + '@c.us').map((g) => g.body.message).pop() || ''
-const IDS = { tasks: ['t1', 't2', 't3', 't4', 'tn'].map(X), client: X('c'), client2: X('c2'), lead: X('l'), att: X('a') }
+const IDS = { tasks: ['t1', 't2', 't3', 't4', 'tn', 'h1', 'h2', 'h3'].map(X), client: X('c'), client2: X('c2'), lead: X('l'), att: X('a') }
 let saved = null
 try {
   await sql`insert into settings (key, value, description) values ('crm_mode', ${sql.json('live')}, 'e2e') on conflict (key) do update set value = excluded.value`
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   saved = await page.evaluate(() => ({ waEod: S.settings.waEod || null, ownerPhone: S.settings.ownerPhone || null, notifyPhones: S.settings.notifyPhones || null, waOffice: S.settings.waOffice || null }))
   /* שאר המשימות הפתוחות של דן במסד המקומי — נשאיר; אנחנו בודקים את שלנו לפי השם */
-  await page.evaluate(async ([I, PD, PN]) => {
+  await page.evaluate(async ([I, PD, PN, PH]) => {
     const now = stamp(), td = today(), y = addDays(td, -1)
-    await write('settings/main', { waEod: { on: true, time: '00:00', to: ['dan', 'nissim'], gapMin: 10 }, ownerPhone: PD, notifyPhones: { ...(S.settings.notifyPhones || {}), nissim: PN }, waOffice: { on: false } }, 'update')
+    await write('settings/main', { waEod: { on: true, time: '00:00', to: ['dan', 'nissim'], gapMin: 10, opsTo: ['hadas'], opsTime: '00:00', opsLatest: '23:59' }, ownerPhone: PD, notifyPhones: { ...(S.settings.notifyPhones || {}), nissim: PN, hadas: PH }, waOffice: { on: false } }, 'update')
     const T = (i, extra) => write('tasks/' + I.tasks[i], { id: I.tasks[i], status: 'open', priority: 'normal', createdAt: now, division: 'finance', ...extra })
     await T(0, { title: 'EOD להגיש את יוסי למכלול', resp: 'dan', due: y }); await T(1, { title: 'EOD לחזור לכהן', resp: 'dan', due: td }); await T(2, { title: 'EOD שמאות לוי', resp: 'dan' })
     await T(3, { title: 'EOD להתקשר לשמאי', resp: 'nissim', due: td }); await T(4, { title: 'EOD בוצעה היום', resp: 'nissim', status: 'done', doneAt: now, doneBy: 'nissim' })
+    await T(5, { title: 'EOD הדס הגשה למכלול', resp: 'hadas', status: 'done', doneAt: now, doneBy: 'hadas' }); await T(6, { title: 'EOD הדס לשלוח תלושים', resp: 'hadas', due: td }); await T(7, { title: 'EOD הדס לבדוק שמאות', resp: 'hadas', due: addDays(td, 3) })
     await write('clients/' + I.client, { id: I.client, name: 'EOD כהן', division: 'finance', status: 'open', stage: 'plan', approval: 'approved', fee: 15000, signDate: td, createdAt: now, updatedAt: now,
       log: [{ at: now, by: 'dan', text: 'שלב: בדיקה ← תוכנית' }], submissions: [{ bank: 'מוריה', status: 'submitted', submittedAt: now }] })
     await write('leads/' + I.lead, { id: I.lead, name: 'EOD ליד', phone: '0535' + I.lead.slice(-6).replace(/\D/g, '1').padStart(6, '1').slice(-6), division: 'finance', stage: 'new', campaign: 'EOD קמפיין', channel: 'EOD ערוץ', createdAt: now, updatedAt: now, log: [],
       calls: [{ id: 'c1', at: now, secs: 90, kind: 'effective', dir: 'out' }, { id: 'c2', at: now, secs: 20, kind: 'pickup', dir: 'out' }] })
     const inAt = new Date(Date.now() - 10.5 * 3600e3).toISOString()
     await write('attendance/' + I.att, { id: I.att, key: 'hadas', label: 'EOD הדס', date: td, in: { at: inAt, place: 'office' }, out: null, lastActive: now })
-  }, [IDS, PD, PN])
+  }, [IDS, PD, PN, PH])
   await page.waitForFunction((I) => S.clients.has(I.client) && S.leads.has(I.lead) && I.tasks.every((t) => S.tasks.has(t)), IDS, { timeout: 15000 }).catch(async (e) => { console.log(JSON.stringify(await page.evaluate((I) => ({ c: S.clients.has(I.client), l: S.leads.has(I.lead), t: I.tasks.map((t) => S.tasks.has(t)) }), IDS))); throw e })
 
   step('20:00 (בבדיקה 00:00) → חלק 1 לדן ולניסים')
@@ -99,9 +100,34 @@ try {
   await new Promise((x) => setTimeout(x, 500))
   assert(/^✅ \*סדר העדיפויות למחר\*\n1\. EOD לחזור לכהן\n2\. EOD להגיש את יוסי למכלול/.test(lastTo(PD)) && /➕ \*משימות חדשות\*\n• ניסים: EOD להתקשר לכהן/.test(lastTo(PD)), 'אישור בוואטסאפ: הסדר + המשימה החדשה')
 
+  step('🛠 הדס — סגירת יום תפעולית: "מתי נסכם?" → שעה → תזכורת → 2 חלקים → דיווח → עותק לדן')
+  const toH = () => got.filter((g) => /sendMessage/.test(g.u) && g.body.chatId === '972' + PH.slice(1) + '@c.us').map((g) => g.body.message)
+  assert(/מתי נסכם\?/.test(toH()[0] || '') && /עד 23:59 הכי מאוחר/.test(toH()[0]), 'ב-17:30 (בבדיקה 00:00): "מתי נסכם?" להדס')
+  await hook(PH, 'הדס', 'בעוד חצי שעה'); await new Promise((x) => setTimeout(x, 800))
+  assert(/^👍 נסכם ב-\*\d\d:\d\d\*\. אזכיר לך 10 דקות לפני\.$/.test(toH().pop()), 'תשובה "בעוד חצי שעה" → "נסכם ב-…, אזכיר 10 דקות לפני"')
+  const hhmm = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + ms))
+  await sql`update crm_docs set data = jsonb_set(data, '{at}', to_jsonb(${hhmm(5 * 60e3)}::text)) where coll = 'waEod' and data->>'phone' = ${PH} and deleted_at is null`
+  await job(); assert(/^⏰ \*תזכורת:\*/.test(toH().pop()), '10 דקות לפני השעה → תזכורת')
+  await sql`update crm_docs set data = jsonb_set(data, '{at}', to_jsonb(${hhmm(-60e3)}::text)) where coll = 'waEod' and data->>'phone' = ${PH} and deleted_at is null`
+  await job(); let h1 = toH().pop()
+  assert(/סגירת יום — /.test(h1) && /\(1\/2\)/.test(h1) && /✅ \*מה בוצע היום\* \(1\)\n• EOD הדס הגשה למכלול/.test(h1) && /⏳ \*לא נעשה מהיום\* \(1\)\n• EOD הדס לשלוח תלושים/.test(h1), 'בשעה: חלק 1/2 — מה בוצע / לא נעשה')
+  assert(!toH().some((m) => /לידים|קמפיין|💰|₪|מצב החשבון/.test(m)), 'בלי שיווק ובלי כספים')
+  await hook(PH, 'הדס', 'המשך'); await new Promise((x) => setTimeout(x, 800)); const h2 = toH().pop()
+  assert(/\(2\/2\)/.test(h2) && /`3 בוצע`/.test(h2), 'חלק 2/2: דיווח וסדר למחר')
+  const hn = (t) => Number((h2.match(new RegExp('(\\d+) - ' + t)) || [])[1])
+  await hook(PH, 'הדס', hn('EOD הדס לשלוח תלושים') + ' בוצע\n' + hn('EOD הדס לבדוק שמאות'))
+  await page.waitForFunction(([a, c]) => S.tasks.get(a).status === 'done' && S.tasks.get(c).dayOrder === 1, [IDS.tasks[6], IDS.tasks[7]], { timeout: 15000 })
+  assert(true, '"N בוצע" → המשימה נסגרה · השנייה — ראשונה למחר')
+  await new Promise((x) => setTimeout(x, 500))
+  assert(/^✔️ \*סומנו כבוצעו\*\n• EOD הדס לשלוח תלושים/.test(toH().pop()), 'אישור להדס')
+  assert(/^📋 \*סגירת יום — .+\*\n\n✔️ \*סומנו כבוצעו\*/.test(lastTo(PD)), 'הדיווח של הדס — גם לדן')
+
   step('במערכת: הגדרות ← 🌙 · "שלח לי עכשיו"')
   await page.evaluate(() => { S.f.waTab = 'office'; go('wa') }); await page.waitForSelector('#eodCard')
-  assert(/פעיל · כל יום ב-00:00/.test(await page.textContent('#eodCard')), 'כרטיס 🌙 במסך מנהל המשרד')
+  assert(/פעיל · כל יום ב-00:00/.test(await page.textContent('#eodCard')) && /סגירת יום תפעולית/.test(await page.textContent('#eodCard')), 'כרטיס 🌙 במסך מנהל המשרד + הגרסה התפעולית')
+  assert(await page.inputValue('[data-eodphone="hadas"]') === PH, 'נייד לכל מקבל בכרטיס (הדס)')
+  const PH2 = '0539' + T; await page.fill('[data-eodphone="hadas"]', PH2); await page.dispatchEvent('[data-eodphone="hadas"]', 'change')
+  await page.waitForFunction((p) => (S.settings.notifyPhones || {}).hadas === p, PH2, { timeout: 10000 }); assert(true, 'שינוי הנייד נשמר בהגדרות')
   const api = await page.evaluate(() => fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'eodNow' }) }).then((x) => x.json()))
   assert(api.ok && api.started.join() === 'dan' && parts(PN).length === 2, '"שלח לי עכשיו" — רק לי (דן): ' + JSON.stringify(api))
   await page.click('[data-act="eodNow"]'); await page.waitForFunction(() => /חלק 1 נשלח אליך/.test(document.body.textContent), null, { timeout: 20000 })
@@ -115,8 +141,8 @@ try {
     for (const t of I.tasks) await write('tasks/' + t, { deletedAt: stamp() }, 'update').catch(() => {})
     for (const [c, id] of [['clients', I.client], ['leads', I.lead], ['attendance', I.att]]) await write(c + '/' + id, { deletedAt: stamp() }, 'update').catch(() => {})
     for (const m of live(S.waMsgs).filter((m) => phones.includes(m.phone))) await write('waMsgs/' + m.id, { deletedAt: stamp() }, 'update').catch(() => {})
-    if (saved) await write('settings/main', saved, 'update').catch(() => {}) }, [IDS, saved, [PD, PN]]).catch((e) => console.error('ניקוי:', e.message))
-  await sql`update crm_docs set deleted_at = now() where coll in ('waEod', 'waChats') and (data->>'phone' in (${PD}, ${PN}) or doc_id in (${PD}, ${PN}))`.catch(() => {})
+    if (saved) await write('settings/main', saved, 'update').catch(() => {}) }, [IDS, saved, [PD, PN, PH]]).catch((e) => console.error('ניקוי:', e.message))
+  await sql`update crm_docs set deleted_at = now() where coll in ('waEod', 'waChats') and (data->>'phone' in (${PD}, ${PN}, ${PH}) or doc_id in (${PD}, ${PN}, ${PH}))`.catch(() => {})
   await sql`update settings set value = ${sql.json(mode0 ? mode0.value : 'mirror')} where key = 'crm_mode'`.catch((e) => console.error('crm_mode:', e.message))
   await sql.end(); await b.close(); mock.close()
 }

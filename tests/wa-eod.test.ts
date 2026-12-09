@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { eodCfg, eodParts, isContinue, parsePriority, priorityAck, shiftHours, type EodData } from '@/lib/rules/wa-eod'
+import { askWhenText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, shiftHours, whenAck, type EodData } from '@/lib/rules/wa-eod'
 
 /* דן 9/12: סיכום סוף יום בוואטסאפ — 5 חלקים, "המשך", תעדוף למחר, עד 9 שעות במשמרת */
 const D: EodData = {
@@ -18,7 +18,7 @@ const D: EodData = {
 }
 describe('🌙 סיכום סוף יום — ההגדרות', () => {
   it('ברירת מחדל: פעיל, 20:00, דן וניסים, 10 דקות בין חלקים', () => {
-    expect(eodCfg(null)).toEqual({ on: true, time: '20:00', to: ['dan', 'nissim'], gapMin: 10 })
+    expect(eodCfg(null)).toEqual({ on: true, time: '20:00', to: ['dan', 'nissim'], gapMin: 10, opsTo: ['hadas'], opsTime: '17:30', opsLatest: '20:00' })
     expect(eodCfg({ time: '25:00', gapMin: -5 })).toMatchObject({ time: '20:00', gapMin: 1 })
     expect(eodCfg({ on: false }).on).toBe(false)
   })
@@ -84,7 +84,7 @@ describe('🌙 התשובה', () => {
   it('שלבי ביצוע + משימה חדשה לי או לעובד', () => {
     const p = parsePriority('2\n1: קודם לאסוף תלושים\n+ ניסים: להתקשר לכהן\n+ לשלוח הצעה ללוי\n+ לנסים: שמאות', 3, staff)!
     expect(p.order).toEqual([2, 1]); expect(p.notes).toEqual([{ n: 1, text: 'קודם לאסוף תלושים' }])
-    expect(p.adds).toEqual([{ who: 'nissim', text: 'להתקשר לכהן' }, { who: null, text: 'לשלוח הצעה ללוי' }, { who: 'nissim', text: 'שמאות' }])
+    expect(p.done).toEqual([]); expect(p.adds).toEqual([{ who: 'nissim', text: 'להתקשר לכהן' }, { who: null, text: 'לשלוח הצעה ללוי' }, { who: 'nissim', text: 'שמאות' }])
   })
   it('לא תעדוף: טקסט חופשי / מספר שאין', () => {
     expect(parsePriority('תודה', 3, staff)).toBe(null)
@@ -92,7 +92,43 @@ describe('🌙 התשובה', () => {
     expect(parsePriority('4: משהו', 3, staff)).toBe(null)
   })
   it('האישור', () => {
-    const t = priorityAck(D.tasks, { order: [2, 1], notes: [{ n: 1, text: 'x' }], adds: [{ who: 'nissim', text: 'להתקשר' }] }, { nissim: 'ניסים' }, 'dan')
+    const t = priorityAck(D.tasks, { order: [2, 1], notes: [{ n: 1, text: 'x' }], adds: [{ who: 'nissim', text: 'להתקשר' }], done: [] }, { nissim: 'ניסים' }, 'dan')
     expect(t).toBe('✅ *סדר העדיפויות למחר*\n1. לחזור לכהן\n2. להגיש את יוסי למכלול\n\n📝 שלבי ביצוע נוספו ל: 1\n\n➕ *משימות חדשות*\n• ניסים: להתקשר\n\n_המשימות האלה למחר, בסדר הזה — ב"היום שלי" במערכת_')
+  })
+})
+
+/* דן 9/12 (2): הדס — סגירת יום תפעולית, שואל מתי לסכם (עד 20:00) */
+describe('🛠 סגירת יום תפעולית', () => {
+  it('ההגדרות: הדס, 17:30, עד 20:00; מי שמקבל את המלא לא מקבל גם את התפעולי', () => {
+    expect(eodCfg(null)).toMatchObject({ opsTo: ['hadas'], opsTime: '17:30', opsLatest: '20:00' })
+    expect(eodCfg({ to: ['dan', 'hadas'] }).opsTo).toEqual([])
+    expect(eodCfg({ opsTime: '18:00', opsLatest: '17:00' }).opsLatest).toBe('18:00')
+  })
+  it('"מתי נסכם?" — עכשיו / שעה / "6 וחצי" / "בעוד חצי שעה"; אחרי 20:00 → 20:00', () => {
+    expect(parseWhen('עכשיו', '17:30', '20:00')).toEqual({ now: true })
+    expect(parseWhen('18:30', '17:30', '20:00')).toEqual({ at: '18:30', clamped: false })
+    expect(parseWhen('ב-19', '17:30', '20:00')).toEqual({ at: '19:00', clamped: false })
+    expect(parseWhen('6 וחצי', '17:30', '20:00')).toEqual({ at: '18:30', clamped: false })
+    expect(parseWhen('בעוד חצי שעה', '17:30', '20:00')).toEqual({ at: '18:00', clamped: false })
+    expect(parseWhen('בעוד 40 דקות', '17:35', '20:00')).toEqual({ at: '18:15', clamped: false })
+    expect(parseWhen('21:00', '17:30', '20:00')).toEqual({ at: '20:00', clamped: true })
+    expect(parseWhen('17:00', '17:30', '20:00')).toEqual({ now: true })
+    expect(parseWhen('מה?', '17:30', '20:00')).toBe(null)
+    expect(hmMinus('18:30', 10)).toBe('18:20')
+    expect(askWhenText('הדס', '20:00')).toContain('עד 20:00 הכי מאוחר'); expect(whenAck({ at: '20:00', clamped: true })).toBe('👍 נסכם ב-*20:00* (הכי מאוחר). אזכיר לך 10 דקות לפני.')
+  })
+  it('2 חלקים: מה בוצע / לא נעשה · דיווח וסדר — בלי שיווק ובלי כספים', () => {
+    const P = opsParts({ ...D, me: { key: 'hadas', label: 'הדס' }, myDone: ['הגשה למכלול — כהן'], myMissed: ['לשלוח תלושים — לוי ⚠️'], myAdvanced: ['כהן — תוכנית ← הגשה'] })
+    expect(P).toHaveLength(2)
+    expect(P[0]).toContain('🌙 *סגירת יום — הדס · יום ד׳ 9/12*  _(1/2)_'); expect(P[0]).toContain('✅ *מה בוצע היום* (1)\n• הגשה למכלול — כהן')
+    expect(P[0]).toContain('⏳ *לא נעשה מהיום* (1)\n• לשלוח תלושים — לוי ⚠️'); expect(P[0]).toContain('📈 *תיקים שקידמת* (1)')
+    expect(P[1]).toContain('1 - להגיש את יוסי למכלול'); expect(P[1]).toContain('`3 בוצע`')
+    for (const p of P) { expect(p).not.toMatch(/לידים|קמפיין|כספים|₪|מצב החשבון|בגלגל/) }
+  })
+  it('דיווח: "3 בוצע" = בוצע (לא בסדר), ואז הסדר', () => {
+    const p = parsePriority('3 בוצע\n1 ✓\n2\n4', 4, [])!
+    expect(p.done).toEqual([3, 1]); expect(p.order).toEqual([2, 4]); expect(p.notes).toEqual([])
+    const ack = priorityAck(D.tasks, { order: [2], notes: [], adds: [], done: [3] }, {}, 'hadas')
+    expect(ack.startsWith('✔️ *סומנו כבוצעו*\n• שמאות לוי\n\n✅ *סדר העדיפויות למחר*\n1. לחזור לכהן')).toBe(true)
   })
 })
