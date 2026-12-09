@@ -122,6 +122,13 @@ try {
   assert(/^✔️ \*סומנו כבוצעו\*\n• EOD הדס לשלוח תלושים/.test(toH().pop()), 'אישור להדס')
   assert(/^📋 \*סגירת יום — .+\*\n\n✔️ \*סומנו כבוצעו\*/.test(lastTo(PD)), 'הדיווח של הדס — גם לדן')
 
+  step('אחרי השעה האחרונה — לא שואלים את הדס בלילה')
+  const nH = toH().length
+  await page.evaluate(async () => { await write('settings/main', { waEod: { ...S.settings.waEod, opsTime: '00:00', opsLatest: '00:01' } }, 'update') })
+  await sql`update crm_docs set deleted_at = now() where coll = 'waEod' and data->>'phone' = ${PH} and deleted_at is null`
+  const jl = await job(); assert(toH().length === nH && /מחר/.test(String((jl.detail.skipped || {}).hadas || '')), 'אחרי 00:01: לא נשלח ("' + (jl.detail.skipped || {}).hadas + '")')
+  await page.evaluate(async () => { await write('settings/main', { waEod: { ...S.settings.waEod, opsLatest: '23:59' } }, 'update') })
+
   step('במערכת: הגדרות ← 🌙 · "שלח לי עכשיו"')
   await page.evaluate(() => { S.f.waTab = 'office'; go('wa') }); await page.waitForSelector('#eodCard')
   assert(/פעיל · כל יום ב-00:00/.test(await page.textContent('#eodCard')) && /סגירת יום תפעולית/.test(await page.textContent('#eodCard')), 'כרטיס 🌙 במסך מנהל המשרד + הגרסה התפעולית')

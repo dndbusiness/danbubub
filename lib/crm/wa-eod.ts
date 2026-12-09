@@ -160,6 +160,8 @@ export async function eodTick(now: Date, opts: { force?: boolean; only?: string 
     if (!opts.force && hm < cfg.opsTime) continue
     const id = today + '-' + key + (opts.force ? '-m' + now.getTime() : ''), d = await docById('waEod', id)
     if (!d) {
+      /* אחרי השעה האחרונה (20:00) כבר לא שואלים — לא מעירים את איש הצוות בלילה; מחר ב-opsTime */
+      if (!opts.force && hm >= cfg.opsLatest) { skipped[key] = 'אחרי ' + cfg.opsLatest + ' — מחר'; continue }
       const nd: Doc = { id, key, who: st.label, phone: st.phone, day: today, kind: 'ops', state: 'asked', askedAt: now.toISOString(), sent: 0, createdAt: now.toISOString(), createdBy: 'wa-eod' }
       await writeDoc('waEod/' + id, 'set', nd)
       const r = await sendWa({ phone: st.phone, text: askWhenText(st.label, cfg.opsLatest), by: 'wa-eod', dedup: 'eod-ask:' + id + ':' + st.phone }, now)
