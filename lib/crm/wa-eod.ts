@@ -11,7 +11,7 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
-import { askWhenText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, remindText, shiftHours, whenAck, type EodCfg, type EodData, type EodTask } from '@/lib/rules/wa-eod'
+import { askWhenText, newTaskText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, remindText, shiftHours, whenAck, type EodCfg, type EodData, type EodTask } from '@/lib/rules/wa-eod'
 
 type Doc = Record<string, unknown>
 type Send = (phone: string, text: string, dedup: string) => Promise<unknown>
@@ -239,6 +239,10 @@ export async function eodReply(staff: { key: string; label: string }, phone: str
   for (const a of p.adds) {
     const id = 'eodt-' + randomUUID().slice(0, 12)
     await writeDoc('tasks/' + id, 'set', { id, title: a.text.slice(0, 200), resp: a.who || staff.key, due: tomorrow, status: 'open', priority: 'normal', createdAt: at, createdBy: staff.key, src: 'wa-eod', division: 'finance' })
+    /* משימה לאיש צוות אחר — הודעה אליו (דן מקבל ממילא עותק של הדיווח התפעולי) */
+    if (a.who && a.who !== staff.key && !(d.kind === 'ops' && a.who === 'dan')) {
+      const to = staffAll(s as StaffSettings).find((x) => x.key === a.who); if (to && to.phone !== phone) await send(to.phone, newTaskText(staff.label, a.text.slice(0, 300)), 'eod-task:' + id)
+    }
   }
   await writeDoc('waEod/' + r.doc_id, 'update', { reply: { text: text.slice(0, 1000), at, order: p.order, done: p.done, notes: p.notes.length, adds: p.adds.length } })
   const ack = priorityAck(tasks, p, L, staff.key)

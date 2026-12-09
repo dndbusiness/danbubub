@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { askWhenText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, shiftHours, whenAck, type EodData } from '@/lib/rules/wa-eod'
+import { newTaskText, askWhenText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, shiftHours, whenAck, type EodData } from '@/lib/rules/wa-eod'
 
 /* דן 9/12: סיכום סוף יום בוואטסאפ — 5 חלקים, "המשך", תעדוף למחר, עד 9 שעות במשמרת */
 const D: EodData = {
@@ -122,7 +122,7 @@ describe('🛠 סגירת יום תפעולית', () => {
     expect(P).toHaveLength(2)
     expect(P[0]).toContain('🌙 *סגירת יום — הדס · יום ד׳ 9/12*  _(1/2)_'); expect(P[0]).toContain('✅ *מה בוצע היום* (1)\n• הגשה למכלול — כהן')
     expect(P[0]).toContain('⏳ *לא נעשה מהיום* (1)\n• לשלוח תלושים — לוי ⚠️'); expect(P[0]).toContain('📈 *תיקים שקידמת* (1)')
-    expect(P[1]).toContain('1 - להגיש את יוסי למכלול'); expect(P[1]).toContain('`3 בוצע`')
+    expect(P[1]).toContain('1 - להגיש את יוסי למכלול'); expect(P[1]).toContain('`3 בוצע`'); expect(P[1]).toContain('`+ דן: לאשר את התוכנית של לוי` — משימה לדן / לניסים / לכל אחד בצוות')
     for (const p of P) { expect(p).not.toMatch(/לידים|קמפיין|כספים|₪|מצב החשבון|בגלגל/) }
   })
   it('דיווח: "3 בוצע" = בוצע (לא בסדר), ואז הסדר', () => {
@@ -130,5 +130,12 @@ describe('🛠 סגירת יום תפעולית', () => {
     expect(p.done).toEqual([3, 1]); expect(p.order).toEqual([2, 4]); expect(p.notes).toEqual([])
     const ack = priorityAck(D.tasks, { order: [2], notes: [], adds: [], done: [3] }, {}, 'hadas')
     expect(ack.startsWith('✔️ *סומנו כבוצעו*\n• שמאות לוי\n\n✅ *סדר העדיפויות למחר*\n1. לחזור לכהן')).toBe(true)
+  })
+})
+
+describe('📌 משימה מאיש צוות לאחר', () => {
+  it('"+ דן: …" מהדס → משימה לדן; ההודעה אליו', () => {
+    expect(parsePriority('+ דן: לאשר תוכנית ללוי', 2, [{ key: 'dan', label: 'דן' }, { key: 'hadas', label: 'הדס' }])!.adds).toEqual([{ who: 'dan', text: 'לאשר תוכנית ללוי' }])
+    expect(newTaskText('הדס', 'לאשר תוכנית ללוי')).toBe('📌 *משימה חדשה מהדס* — למחר\nלאשר תוכנית ללוי\n\n_במערכת ← משימות_')
   })
 })

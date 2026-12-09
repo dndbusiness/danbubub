@@ -36,6 +36,8 @@ export function parseWhen(text: string, nowHm: string, latest: string): { now: t
 }
 export const askWhenText = (label: string, latest: string) => '🌙 *היי ' + label + ', מתחילים לסגור את היום*\n\nמתי נסכם?\n• *עכשיו* — מתחילים\n• או שעה, למשל *18:30* (עד ' + latest + ' הכי מאוחר)\n\n_בלי תשובה — נתחיל בעוד 10 דקות_'
 export const whenAck = (w: { at: string; clamped: boolean }) => '👍 נסכם ב-*' + w.at + '*' + (w.clamped ? ' (הכי מאוחר)' : '') + '. אזכיר לך 10 דקות לפני.'
+/** משימה שנוספה בסיכום לאיש צוות אחר — הודעה אליו (דן 9/12: "הדס גם יכולה להכניס לנו משימות") */
+export const newTaskText = (from: string, text: string) => '📌 *משימה חדשה מ' + from + '* — למחר\n' + text + '\n\n_במערכת ← משימות_'
 export const remindText = (at: string) => '⏰ *תזכורת:* ב-' + at + ' סוגרים את היום — עוד 10 דקות. כדאי לסמן במערכת מה בוצע.'
 
 export interface EodPerson { key: string; label: string; open: number; overdue: number; today: number; top: string[] }
@@ -135,7 +137,7 @@ export function opsParts(d: EodData, gapMin = 10): string[] {
   const p2 = '🗓 *סגירת יום — דיווח וסדר למחר*  _(2/2)_\n\n' +
     (d.tasks.length ? d.tasks.map((t) => t.n + ' - ' + t.title).join('\n') + (d.moreTasks ? '\n_ועוד ' + d.moreTasks + ' במערכת_' : '') +
       '\n\n✍️ *מה בוצע:* `3 בוצע`\n*סדר למחר* — המספרים לפי הסדר, למשל:\n1\n4\n2' +
-      '\n\n_לא חובה:_\n`2: חסר תלוש מהלקוח` — הערה / שלבי ביצוע\n`+ להתקשר לבנק` — משימה חדשה' : 'אין משימות פתוחות 🎉\n\n_אפשר להוסיף:_ `+ להתקשר לבנק`')
+      '\n\n_לא חובה:_\n`2: חסר תלוש מהלקוח` — הערה / שלבי ביצוע\n`+ דן: לאשר את התוכנית של לוי` — משימה לדן / לניסים / לכל אחד בצוות\n`+ להתקשר לבנק` — משימה לעצמך' : 'אין משימות פתוחות 🎉\n\n_אפשר להוסיף:_ `+ להתקשר לבנק`')
   return [p1, p2]
 }
 

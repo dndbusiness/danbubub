@@ -115,12 +115,16 @@ try {
   await hook(PH, 'הדס', 'המשך'); await new Promise((x) => setTimeout(x, 800)); const h2 = toH().pop()
   assert(/\(2\/2\)/.test(h2) && /`3 בוצע`/.test(h2), 'חלק 2/2: דיווח וסדר למחר')
   const hn = (t) => Number((h2.match(new RegExp('(\\d+) - ' + t)) || [])[1])
-  await hook(PH, 'הדס', hn('EOD הדס לשלוח תלושים') + ' בוצע\n' + hn('EOD הדס לבדוק שמאות'))
+  await hook(PH, 'הדס', hn('EOD הדס לשלוח תלושים') + ' בוצע\n' + hn('EOD הדס לבדוק שמאות') + '\n+ ניסים: EOD לבדוק מול הבנק\n+ דן: EOD לאשר תוכנית')
   await page.waitForFunction(([a, c]) => S.tasks.get(a).status === 'done' && S.tasks.get(c).dayOrder === 1, [IDS.tasks[6], IDS.tasks[7]], { timeout: 15000 })
   assert(true, '"N בוצע" → המשימה נסגרה · השנייה — ראשונה למחר')
   await new Promise((x) => setTimeout(x, 500))
   assert(/^✔️ \*סומנו כבוצעו\*\n• EOD הדס לשלוח תלושים/.test(toH().pop()), 'אישור להדס')
   assert(/^📋 \*סגירת יום — .+\*\n\n✔️ \*סומנו כבוצעו\*/.test(lastTo(PD)), 'הדיווח של הדס — גם לדן')
+  const nt = await page.evaluate(() => ({ n: live(S.tasks).find((t) => t.title === 'EOD לבדוק מול הבנק'), d: live(S.tasks).find((t) => t.title === 'EOD לאשר תוכנית') }))
+  assert(nt.n && nt.n.resp === 'nissim' && nt.d && nt.d.resp === 'dan', 'הדס הכניסה משימות: לניסים ולדן'); IDS.tasks.push(nt.n.id, nt.d.id)
+  assert(/^📌 \*משימה חדשה מ.+\* — למחר\nEOD לבדוק מול הבנק/.test(lastTo(PN)), 'ניסים קיבל הודעה על המשימה')
+  assert(/• ניסים: EOD לבדוק מול הבנק/.test(lastTo(PD)) && /• דן: EOD לאשר תוכנית/.test(lastTo(PD)), 'בעותק לדן — שתי המשימות החדשות')
 
   step('אחרי השעה האחרונה — לא שואלים את הדס בלילה')
   const nH = toH().length
