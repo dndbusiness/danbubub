@@ -6,6 +6,7 @@
  *   4. דוח אשראי שנמצא בתיקייה — intakes/<id>.repAuto: כרטיס הלקוח מושך אותו לסריקת דוח האשראי לבד (בלי להעלות שוב).
  * Claude = הצעה בלבד (הנחיה 17). תקרה יומית: reserve('doc_review' / 'intake_analysis').
  */
+import { clientFolders, saveFolderOf } from '@/lib/rules/client-folder'
 import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { z } from 'zod'
@@ -99,7 +100,6 @@ async function saveSummary(token: string, folderId: string, name: string, r: Doc
   return { id: j.id, url: j.webViewLink ?? 'https://docs.google.com/document/d/' + j.id }
 }
 
-const folderOf = (c: Doc): string | null => isFolderId(c.driveFolder) ? String(c.driveFolder) : ((Array.isArray(c.driveLinks) ? c.driveLinks as Doc[] : []).map((l) => l?.id).find(isFolderId) as string | undefined) ?? null
 
 export interface RunResult { clients: number; scanned: number; read: number; errors: number; analyzed: number; credit: number; skipped?: string; budget?: boolean }
 /** ריצה אחת: עד maxFiles קבצים חדשים, ניתוח ומסמך מסכם למי שגמר. clientId = רק הלקוח הזה (מהכרטיס: "סקור עכשיו") */
@@ -113,13 +113,14 @@ export async function docReviewRun(now: Date, opts: { maxFiles?: number; maxScan
   let budget = opts.maxFiles ?? 4, scans = opts.maxScan ?? 12
   for (const { doc_id: id, data: c, ik } of rows) {
     if (!opts.clientId && (CLOSED.has(String(c.status ?? '')) || c.division === 'realestate')) continue
-    const folder = folderOf(c); if (!folder) continue
+    /* קוראים מכל התיקיות (האישית + המערכת); המסמך המסכם — לתיקייה האישית (דן 10/12) */
+    const folders = clientFolders(c), folder = saveFolderOf(c); if (!folder) continue
     const prev = ((ik?.docReview as DocReview) ?? null), scanAt = String((ik?.docReviewScan as Doc | undefined)?.at ?? '')
     const due = opts.force || !scanAt || now.getTime() - Date.parse(scanAt) > SCAN_EVERY_MS || String(c.updatedAt ?? '') > scanAt
     if (!due) continue
     if (scans-- <= 0) break
     out.clients++
-    let files: DriveFile[]; try { files = await listTree(token, folder, 2, fx) } catch (e) { await writeDoc('intakes/' + id, 'update', { id, clientId: id, docReviewScan: { at, error: (e as Error).message.slice(0, 160) } }); continue }
+    let files: DriveFile[]; try { const seenF = new Set<string>(); files = (await Promise.all(folders.map((f) => listTree(token, f, 2, fx)))).flat().filter((f) => !seenF.has(f.id) && !!seenF.add(f.id)) } catch (e) { await writeDoc('intakes/' + id, 'update', { id, clientId: id, docReviewScan: { at, error: (e as Error).message.slice(0, 160) } }); continue }
     out.scanned += files.length
     const todo = toReview(files, prev), fresh: ReviewItem[] = []
     for (const f of todo) {
