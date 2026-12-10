@@ -6,6 +6,7 @@
  *   קבצים מצורפים (PDF / תמונה) נשמרים בתיקיית הלקוח בדרייב ← "מהמייל" — והסקירה האוטומטית (doc_review) קוראת אותם.
  * לא עונים ולא מוחקים — רק קוראים.
  */
+import { saveFolderOf } from '@/lib/rules/client-folder'
 import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { z } from 'zod'
@@ -74,7 +75,7 @@ export async function mailClientsRun(now: Date, opts: { client?: Anthropic; fetc
       const rec: MailRec = { id, threadId: m.threadId, at: m.date || now.toISOString(), dir: hit.dir, from: mailAddr(m.sender), to: m.toRecipients.map(mailAddr).join(', '), subject: m.subject.slice(0, 200), snippet: m.snippet.slice(0, 300),
         via: hit.via, party: hit.dir === 'out' ? 'us' : partyOf(m.sender, hit.via === 'email', doms), account: a.account, url: m.viewUrl }
       /* קבצים מצורפים → תיקיית הלקוח ← "מהמייל" (רק לקוח עם תיקייה) */
-      const folder = hit.kind === 'client' ? (isFolderId(d.driveFolder) ? String(d.driveFolder) : ((Array.isArray(d.driveLinks) ? d.driveLinks as Doc[] : []).map((l) => l?.id).find(isFolderId) as string | undefined)) : undefined
+      const folder = hit.kind === 'client' ? saveFolderOf(d) ?? undefined : undefined /* התיקייה האישית שמשויכת קודם (דן 10/12) */
       const atts = m.attachments.filter((x) => x.attachmentId && FILES.test(x.mimeType) && x.size <= MAX_FILE && x.filename)
       if (folder && atts.length && hit.dir === 'in') {
         try { const sub = await ensureChildFolder(a.token, folder, 'מהמייל', fx); rec.files = []

@@ -11,6 +11,7 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { googleAccessToken } from '@/lib/google/store'
 import { ensureChildFolder, uploadFile } from '@/lib/google/drive'
+import { saveFolderOf } from '@/lib/rules/client-folder'
 import { storeFile, storedFileUrl } from '@/lib/files'
 import { staffCommand, suggestDocType } from '@/lib/crm/wa-bot'
 import { eodReply } from '@/lib/crm/wa-eod'
@@ -39,12 +40,11 @@ async function clientDoc(id: string, coll: 'clients' | 'leads' = 'clients'): Pro
 const SCAN_ROOT = '1smk0GUKWz5eFAyrOe7e2sxAHphemmPoU'
 const isFolderId = (v: unknown) => /^[A-Za-z0-9_-]{10,}$/.test(String(v ?? ''))
 /**
- * התיקייה של הלקוח / הליד בדרייב (דן 1/12: "שלחתי מסמך ואין קבלה בדרייב"):
- * התיקייה הראשית (driveFolder) → תיקייה מקושרת (driveLinks) → אין — נפתחת "הר-אל — <שם>" בתיקיית הסריקות ונשמרת בכרטיס, כמו בדף.
+ * התיקייה של הלקוח / הליד בדרייב (דן 1/12: "שלחתי מסמך ואין קבלה בדרייב"; דן 10/12: "לא לתיקייה הפרסונלית של הלקוח שמשויכת למערכת"):
+ * התיקייה האישית שמשויכת (driveLinks) → תיקיית המערכת (driveFolder) → אין — נפתחת "הר-אל — <שם>" בתיקיית הסריקות ונשמרת בכרטיס, כמו בדף.
  */
 async function folderFor(coll: 'clients' | 'leads', id: string, c: Doc, token: string, now: Date, fetchImpl: typeof fetch): Promise<string> {
-  if (isFolderId(c.driveFolder)) return String(c.driveFolder)
-  const link = (Array.isArray(c.driveLinks) ? c.driveLinks as Doc[] : []).find((l) => isFolderId(l?.id)); if (link) return String(link.id)
+  const own = saveFolderOf(c); if (own) return own
   const [st] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'settings' and doc_id = 'main' and deleted_at is null`.catch(() => [])
   const root = isFolderId(st?.data?.scanFolderId) ? String(st!.data.scanFolderId) : SCAN_ROOT
   const fid = await ensureChildFolder(token, root, (coll === 'leads' && c.division === 'realestate' ? 'הר-אל השקעות — ' : 'הר-אל — ') + String(c.name ?? id).replace(/[\\/]/g, ' ').slice(0, 80), fetchImpl)
