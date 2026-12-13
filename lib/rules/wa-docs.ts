@@ -78,3 +78,17 @@ export function staffAll(s: StaffSettings | null | undefined): { key: string; la
   for (const u of users) add(keyOf(u), u.label || label(keyOf(u)), u.phone)
   return [...out.values()]
 }
+
+/**
+ * דן 13/12: "הדס לא תהיה חשופה לכלל הנתונים — רק דברים טכניים, בלי כספים, בוואטסאפ".
+ * שיחה פנימית = עם טלפון של איש צוות אחר (דן, ניסים…): שם מגיעים סיכום היום עם הכספים, שאלות הגבייה, הדוחות. מי שאין לו גישה לכספים לא מקבל אותן מהשרת.
+ * השיחה של הצופה עצמו (מה שנשלח אליו) — כן.
+ */
+export function waInternalFor(s: StaffSettings | null | undefined, doc: { phone?: unknown; staff?: unknown } | null | undefined, viewerKey: string): boolean {
+  if (!doc) return false
+  const st = staffOf(s, String(doc.phone ?? ''))
+  if (st) return st.key !== viewerKey
+  return !!doc.staff && String(doc.staff) !== viewerKey
+}
+/** סכומים בטקסט שיוצא לאיש צוות בלי גישה לכספים: "15,000 ₪" / "₪15,000" / "15000 ש״ח" → [סכום] */
+export const noMoney = (t: string) => String(t ?? '').replace(/₪\s?-?[\d][\d,.]*(?:\s?(?:אלף|K|k))?|-?\d[\d,.]*\s?(?:אלף\s?)?(?:₪|ש["״]ח|שקלים|שקל|ש'ח|NIS)/g, '[סכום]')

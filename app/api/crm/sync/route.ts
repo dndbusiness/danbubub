@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { changesSince } from '@/lib/crm/store'
+import { waInternalFor, type StaffSettings } from '@/lib/rules/wa-docs'
+import { staffHasMoney } from '@/lib/crm/auth'
 import { canRead, crmSettings, effectiveSession, gateCookie, gatePassed, sanitizeSettings, sessionPerms } from '@/lib/crm/auth'
 
 export const dynamic = 'force-dynamic'
@@ -21,8 +23,10 @@ export async function GET(req: Request) {
       return NextResponse.json({ changes: lk.lock ? [{ coll: 'settings', id: 'main', seq: 0, data: { lock: lk.lock } }] : [], seq: after, more: false, session: null })
     }
     const { changes: all, more } = await changesSince(after, colls)
-    const perms = s ? sessionPerms(s, s.r === 'owner' ? null : await crmSettings()) : null
-    const changes = all.filter((c) => canRead(s, c.coll, perms)).map((c) => (c.coll === 'settings' && c.data ? { ...c, data: sanitizeSettings(c.data) } : c))
+    const st = s && s.r !== 'owner' ? await crmSettings() : null, perms = s ? sessionPerms(s, st) : null
+    /* דן 13/12: בלי גישה לכספים — בלי השיחות הפנימיות בוואטסאפ (סיכום יום עם כספים, גבייה, דוחות לדן / לניסים) */
+    const hideWa = s && st && !staffHasMoney(st, s.k) ? (c: { coll: string; data: unknown }) => (c.coll === 'waMsgs' || c.coll === 'waChats') && waInternalFor(st as StaffSettings, c.data as never, s.k) : null
+    const changes = all.filter((c) => canRead(s, c.coll, perms) && !(hideWa && hideWa(c))).map((c) => (c.coll === 'settings' && c.data ? { ...c, data: sanitizeSettings(c.data) } : c))
     // seq מתקדם גם על מה שסונן — אחרת הדף היה מבקש אותו שוב ושוב
     const seq = all.reduce((m, c) => Math.max(m, c.seq), after) /* מה שנשלח שוב מהדקות האחרונות לא מחזיר אחורה */
     const res = NextResponse.json({ changes, seq, more, session: s ? { key: s.k, role: s.r, divs: s.d, perms } : null })
