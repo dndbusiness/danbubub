@@ -617,6 +617,8 @@ body.locked { padding-inline-start: 0; }
 .pxa.sel .rz { display: block; }
 .pxa svg, .pxa img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .pxa.k-highlight { background: rgba(255, 225, 77, .45); mix-blend-mode: multiply; }
+.pxa.k-redact { background: #000; } /* השחרה: בקובץ — מלבן שחור, ומה שמתחתיו נמחק מהקובץ */
+.pdfbar .hist { min-width: 34px; }
 .pxa.k-text, .pxa.k-date { line-height: 1.25; white-space: pre; }
 .pxa .mvh { position: absolute; top: -15px; font: 700 12px/14px Arial, sans-serif; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 3px; cursor: move; display: none; user-select: none; }
 .pxa .mvh.r { right: -2px; } .pxa .mvh.l { left: -2px; }
@@ -6466,8 +6468,8 @@ function docTile(f, w, sel) {
    הגליפים הישנים מהקובץ וכותב חדשים — לא מכסה בלבן). כלים: טקסט, ✓, ✗, תאריך, חתימה/חותמת, תמונה, סימון, ציור, מחיקת אזור.
    שדות ריקים (קווים, ריבועים, משבצות) מזוהים בשרת — לחיצה ממלאת. שדות טופס (AcroForm) — ממלאים במקום, אפשר לשטח.
    עמודים: סיבוב, מחיקה, דחיסה. השמירה = קובץ חדש "(ערוך)" ליד המקור; המקור לא נדרס. המנוע: lib/pdfedit/engine.ts ═════ */
-const PX_TOOLS = [['edit', 'עריכת טקסט'], ['text', 'טקסט'], ['check', '✓'], ['cross', '✗'], ['date', 'תאריך'], ['sign', 'חתימה'], ['image', 'תמונה'], ['hl', 'סימון'], ['draw', 'ציור'], ['erase', 'מחיקה'], ['magic', '✨ מחק קסם']];
-const PX_HINT = { edit: 'לחיצה על טקסט קיים — עורכים אותו במקום, באותו גופן', text: 'לחיצה על העמוד מוסיפה תיבת טקסט', check: 'לחיצה מוסיפה ✓', cross: 'לחיצה מוסיפה ✗', date: 'לחיצה מוסיפה את התאריך של היום', sign: 'לחיצה מוסיפה את החתימה (נחתם פעם אחת, נשמר לשימוש חוזר)', image: 'לחיצה בוחרת תמונה ומוסיפה אותה', hl: 'גוררים מלבן לסימון בצהוב', draw: 'מציירים ביד חופשית', erase: 'גוררים מלבן — כל מה שבתוכו נמחק מהקובץ (טקסט, תמונה, קווים)', magic: 'מסמנים בדיוק את מה שרוצים למחוק — הרקע נשאר (או נצבע בצבע שמסביב), ונפתחת תיבה באותו גופן, גודל וצבע לכתוב במקום' };
+const PX_TOOLS = [['edit', 'עריכת טקסט'], ['text', 'טקסט'], ['check', '✓'], ['cross', '✗'], ['date', 'תאריך'], ['sign', 'חתימה'], ['image', 'תמונה'], ['hl', 'סימון'], ['draw', 'ציור'], ['erase', 'מחיקה'], ['redact', '⬛ השחרה'], ['magic', '✨ מחק קסם']];
+const PX_HINT = { redact: 'גוררים מלבן על מידע רגיש (ת״ז, מספר חשבון) — בשמירה מה שמתחתיו נמחק מהקובץ ובמקומו מלבן שחור', edit: 'לחיצה על טקסט קיים — עורכים אותו במקום, באותו גופן', text: 'לחיצה על העמוד מוסיפה תיבת טקסט', check: 'לחיצה מוסיפה ✓', cross: 'לחיצה מוסיפה ✗', date: 'לחיצה מוסיפה את התאריך של היום', sign: 'לחיצה מוסיפה את החתימה (נחתם פעם אחת, נשמר לשימוש חוזר)', image: 'לחיצה בוחרת תמונה ומוסיפה אותה', hl: 'גוררים מלבן לסימון בצהוב', draw: 'מציירים ביד חופשית', erase: 'גוררים מלבן — כל מה שבתוכו נמחק מהקובץ (טקסט, תמונה, קווים)', magic: 'מסמנים בדיוק את מה שרוצים למחוק — הרקע נשאר (או נצבע בצבע שמסביב), ונפתחת תיבה באותו גופן, גודל וצבע לכתוב במקום' };
 const pxFam = (s) => 'HE-' + (s.family || 'sans') + (s.bold && s.italic ? '-bolditalic' : s.bold ? '-bold' : s.italic ? '-italic' : '');
 function pxFonts() { if (document.getElementById('pxFonts')) return; const st = document.createElement('style'); st.id = 'pxFonts';
   st.textContent = ['sans', 'serif', 'mono'].flatMap((f) => ['', '-bold', '-italic', '-bolditalic'].map((v) => "@font-face{font-family:'HE-" + f + v + "';src:url('/api/crm/pdf/font?k=" + f + v + "') format('truetype');font-display:swap}")).join('');
@@ -6521,6 +6523,7 @@ function pdfEdit(o) {
   $('layer').innerHTML = '<div class="pdfed" id="pxEd" role="dialog" aria-modal="true" aria-label="עורך PDF">' +
     '<div class="pdfbar"><b class="grow" style="min-width:140px"><bdi>' + esc(E.name) + '</bdi></b>' +
       '<div class="seg" role="group" aria-label="כלי" style="flex-wrap:wrap">' + PX_TOOLS.map(([k, t]) => '<button type="button" data-pxt="' + k + '" aria-pressed="' + (k === 'edit') + '">' + t + '</button>').join('') + '</div>' +
+      '<span class="seg" role="group" aria-label="היסטוריה"><button type="button" class="hist" data-px="hundo" disabled title="בטל (Ctrl+Z)" aria-label="בטל">↶</button><button type="button" class="hist" data-px="hredo" disabled title="בצע שוב (Ctrl+Y)" aria-label="בצע שוב">↷</button></span>' +
       '<button type="button" class="btn small" data-px="ocr" hidden title="זיהוי הטקסט בעמודים סרוקים (עברית ואנגלית) — כדי לערוך, לחפש ולמלא שדות">🔎 OCR</button>' +
       '<button type="button" class="btn small" data-px="blanks" aria-pressed="false" title="קווים ריקים, ריבועי סימון ומשבצות שזוהו בטופס — לחיצה ממלאת">✨ שדות ריקים</button>' +
       '<button type="button" class="btn small" data-px="pages">עמודים</button>' +
@@ -6535,15 +6538,16 @@ function pdfEdit(o) {
   const selBar = () => {
     const el = $('pxSel'); if (!el) return; const a = E.adds.find((x) => x.id === E.sel), n = dirty();
     let h = '<span class="hint">' + esc(PX_HINT[E.tool]) + '</span><span class="grow"></span>';
-    if (a) { h = '<b>' + esc({ text: 'טקסט', date: 'תאריך', check: '✓', cross: '✗', image: 'תמונה', sign: 'חתימה', hl: 'סימון', draw: 'ציור' }[a.ui] || '') + '</b>' +
+    if (a) { h = '<b>' + esc({ text: 'טקסט', date: 'תאריך', check: '✓', cross: '✗', image: 'תמונה', sign: 'חתימה', hl: 'סימון', draw: 'ציור', redact: '⬛ השחרה' }[a.ui] || '') + '</b>' +
       (a.kind === 'text' || a.kind === 'date' ? (a.likeText ? '<span class="chip soft" title="הגופן, הגודל והצבע של הטקסט הזה במסמך">' + (a.magicOf ? 'במקום: ' : 'בסגנון של: ') + '<bdi>' + esc(a.likeText) + '</bdi></span><button type="button" class="btn small ghost" data-px="plain">סגנון רגיל</button>' : '') +
         '<button type="button" class="btn small ghost" data-px="pick" title="לוחצים על טקסט במסמך — והתיבה מקבלת את הגופן, הגודל והצבע שלו">' + (E.picking === a.id ? 'לחץ על טקסט במסמך…' : 'בחר סגנון מהמסמך') + '</button>' +
         '<span class="seg" role="group" aria-label="יישור"><button type="button" data-px="al-right" aria-pressed="' + (a.align !== 'left') + '" title="הטקסט מתחיל מהנקודה ונכתב שמאלה">⇤ מימין</button><button type="button" data-px="al-left" aria-pressed="' + (a.align === 'left') + '" title="הטקסט מתחיל מהנקודה ונכתב ימינה">משמאל ⇥</button></span>' +
         (a.ax != null ? '<label class="row" style="gap:4px;align-items:center" title="מרחק נקודת ההתחלה מקצה הדף">' + (a.align === 'left' ? 'משמאל' : 'מימין') + '<input class="f small num" id="pxPosX" style="width:64px" inputmode="decimal" value="' + ((a.align === 'left' ? a.ax : P(a.page).w - a.ax) * PT_MM).toFixed(1) + '">מ״מ</label>' +
           '<label class="row" style="gap:4px;align-items:center" title="מרחק קו הבסיס (תחתית האותיות) מראש הדף">מלמעלה<input class="f small num" id="pxPosY" style="width:64px" inputmode="decimal" value="' + (a.baseline * PT_MM).toFixed(1) + '">מ״מ</label>' : '') +
         '<label class="row" style="gap:4px;align-items:center">גודל<select class="f small" id="pxSize">' + [...new Set([7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, a.size])].sort((x, y) => x - y).map((s) => '<option value="' + s + '"' + (s === a.size ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label>' +
+        '<label class="row" style="gap:4px;align-items:center">גופן<select class="f small" id="pxFam">' + [['sans', 'רגיל (Arial)'], ['serif', 'רשמי (Times)'], ['mono', 'קבוע (Courier)']].map(([v, t]) => '<option value="' + v + '"' + ((a.family || 'sans') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
         '<label class="row" style="gap:4px;align-items:center"><input type="checkbox" class="cb" id="pxBold"' + (a.bold ? ' checked' : '') + '> מודגש</label>' : '') +
-      (['text', 'date', 'check', 'cross', 'draw'].includes(a.kind) ? '<label class="row" style="gap:4px;align-items:center">צבע<select class="f small" id="pxColor">' + [['#111827', 'שחור'], ['#1d4ed8', 'כחול'], ['#b42318', 'אדום'], ...(a.color && !['#111827', '#1d4ed8', '#b42318'].includes(a.color) ? [[a.color, 'כמו במסמך']] : [])].map(([v, t]) => '<option value="' + v + '"' + ((a.color || '#111827') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' : '') +
+      (['text', 'date', 'check', 'cross', 'draw'].includes(a.kind) ? '<label class="row" style="gap:4px;align-items:center">צבע<select class="f small" id="pxColor">' + [['#111827', 'שחור'], ['#1d4ed8', 'כחול'], ['#b42318', 'אדום'], ...(a.color && !['#111827', '#1d4ed8', '#b42318'].includes(a.color) ? [[a.color, 'כמו במסמך']] : [])].map(([v, t]) => '<option value="' + v + '"' + ((a.color || '#111827') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select><input type="color" id="pxColorPick" value="' + esc(/^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : '#111827') + '" title="צבע אחר" aria-label="צבע אחר" style="width:28px;height:24px;padding:0;border:0;background:none"></label>' : '') +
       '<button type="button" class="btn small ghost danger" data-px="del">מחק</button><span class="grow"></span>'; }
     else if (E.saved && !n) { const j = E.saved, w = (j.checks && j.checks.warnings) || [];
       h = '<b>נשמר ✓</b> <bdi>' + esc(j.saved.name) + '</bdi>' + (j.checks && j.checks.edits ? ' <span class="hint">· ' + j.checks.verified + ' מתוך ' + j.checks.edits + ' עריכות נבדקו: הטקסט הישן נמחק מהקובץ</span>' : '') +
@@ -6664,6 +6668,23 @@ function pdfEdit(o) {
     const fin = (keep) => { if (done || !inp.isConnected) return; done = true; const v = inp.value.replace(/\s+/g, ' ').trim(); if (keep && v !== sp.text) E.edits[k] = v; else if (keep && v === sp.text) delete E.edits[k]; el.classList.remove('on'); drawPage(el.closest('.pg')); setK(); selBar(); };
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') { e.preventDefault(); fin(false); } });
     inp.addEventListener('blur', () => fin(true)); };
+  /* ביטול / ביצוע שוב (דן 13/12: "שיחקה תוכנות שאני משתמש בהן" — כמו pdfFiller / Acrobat): כל שינוי במצב העריכה נשמר כצעד.
+     הצעד נרשם אחרי כל פעולה (לחיצה, גרירה, שינוי בשדה; הקלדה — אחרי הפסקה קצרה). Ctrl+Z / Ctrl+Y (או Ctrl+Shift+Z) מחוץ לתיבת הקלדה */
+  const histState = () => JSON.stringify({ edits: E.edits, erase: E.erase, adds: E.adds, form: E.form, rot: E.rot, del: [...E.del] });
+  const histBtns = () => { const u = root.querySelector('[data-px="hundo"]'), r = root.querySelector('[data-px="hredo"]'); if (u) u.disabled = E.hist.length < 2; if (r) r.disabled = !E.fut.length; };
+  const histReset = () => { E.hist = [histState()]; E.fut = []; histBtns(); };
+  const histCommit = () => { if (!E.hist || E.restoring) return; const st = histState(); if (st === E.hist[E.hist.length - 1]) return; E.hist.push(st); if (E.hist.length > 150) E.hist.shift(); E.fut = []; histBtns(); };
+  const histApply = (st) => { const o = JSON.parse(st); E.restoring = true; if (document.activeElement && root.contains(document.activeElement)) document.activeElement.blur();
+    Object.assign(E, { edits: o.edits, erase: o.erase, adds: o.adds, form: o.form, rot: o.rot, del: new Set(o.del), sel: null }); E.restoring = false; drawAll(); pagesPanel(); histBtns(); };
+  const histUndo = () => { histCommit(); if (E.hist.length < 2) return toast('אין מה לבטל'); E.fut.push(E.hist.pop()); histApply(E.hist[E.hist.length - 1]); };
+  const histRedo = () => { if (!E.fut.length) return toast('אין מה לבצע שוב'); const st = E.fut.pop(); E.hist.push(st); histApply(st); };
+  let histT = null; const histSoon = (ms) => { clearTimeout(histT); histT = setTimeout(histCommit, ms); };
+  for (const ev of ['pointerup', 'change', 'click', 'keyup']) root.addEventListener(ev, () => histSoon(ev === 'keyup' ? 700 : 30));
+  root.addEventListener('input', () => histSoon(700));
+  const histKey = (e) => { if (S.px !== E || !root.isConnected) return document.removeEventListener('keydown', histKey); if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.target.closest && e.target.closest('input,textarea,[contenteditable="true"]')) return; /* בתוך תיבת הקלדה — הביטול של הדפדפן */
+    const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); histUndo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histRedo(); } };
+  document.addEventListener('keydown', histKey);
   let drag = null;
   pagesEl.addEventListener('pointerdown', async (e) => {
     const pg = e.target.closest('.pg'); if (!pg || !E.A || e.target.closest('.pxw') || e.target.closest('.pxin')) return;
@@ -6688,7 +6709,7 @@ function pdfEdit(o) {
     if (['check', 'cross', 'date'].includes(E.tool)) { e.preventDefault(); return place(pg, E.tool, x, y); } // בלי preventDefault הדפדפן מעביר את המיקוד מהתיבה החדשה
     if (E.tool === 'sign') { const s = await pxSignPad(); if (!s) return; const k = Math.min(130 / s.w, 48 / s.h); return place(pg, 'sign', x, y, { image: s.data, wh: [s.w * k, s.h * k] }); }
     if (E.tool === 'image') { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { const im = await pxImageData(f); const k = Math.min(160 / im.w, 120 / im.h); place(pg, 'image', x, y, { image: im.data, wh: [im.w * k, im.h * k] }); } catch (x2) { toast(x2.message); } }; inp.click(); return; }
-    if (E.tool === 'hl' || E.tool === 'erase' || E.tool === 'magic') { const d = document.createElement('div'); d.className = E.tool === 'hl' ? 'pxa k-highlight' : 'pxe' + (E.tool === 'magic' ? ' magic' : ''); pg.appendChild(d); drag = { mode: 'box', x0: x, y0: y, el: d, pg, p }; pg.setPointerCapture(e.pointerId); return; }
+    if (E.tool === 'hl' || E.tool === 'erase' || E.tool === 'magic' || E.tool === 'redact') { const d = document.createElement('div'); d.className = E.tool === 'hl' ? 'pxa k-highlight' : E.tool === 'redact' ? 'pxa k-redact' : 'pxe' + (E.tool === 'magic' ? ' magic' : ''); pg.appendChild(d); drag = { mode: 'box', x0: x, y0: y, el: d, pg, p }; pg.setPointerCapture(e.pointerId); return; }
     if (E.tool === 'draw') { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 ' + p.w + ' ' + p.h); svg.setAttribute('preserveAspectRatio', 'none'); svg.classList.add('pxdraw'); const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#111827'); pl.setAttribute('stroke-width', '1.5'); pl.setAttribute('stroke-linecap', 'round'); svg.appendChild(pl); pg.appendChild(svg);
       drag = { mode: 'draw', pts: [[x, y]], svg, pl, pg }; pg.setPointerCapture(e.pointerId); }
   });
@@ -6702,7 +6723,7 @@ function pdfEdit(o) {
     else if (a.ax == null) { const keep = a.kind === 'image' || a.kind === 'check' || a.kind === 'cross', w0 = r0[2] - r0[0], h0 = r0[3] - r0[1]; let w = Math.max(6, Math.min(p.w - r0[0], w0 + dx)), h = Math.max(6, Math.min(p.h - r0[1], h0 + dy)); if (keep) { const k = Math.max(w / w0, h / h0); w = w0 * k; h = h0 * k; } a.rect = [r0[0], r0[1], r0[0] + w, r0[1] + h]; }
     const el = drag.pg.querySelector('.pxa[data-pa="' + a.id + '"]'); if (el) el.style.cssText = pxR(a.rect, p); });
   pagesEl.addEventListener('pointerup', () => { if (!drag) return; const d = drag; drag = null; const i = +d.pg.dataset.pg;
-    if (d.mode === 'box') { d.el.remove(); if (E.tool === 'magic' && d.r && d.r[2] - d.r[0] > 1.5 && d.r[3] - d.r[1] > 1.5) return pxMagic(d.pg, i, d.r); if (d.r && d.r[2] - d.r[0] > 3 && d.r[3] - d.r[1] > 3) { if (E.tool === 'erase') E.erase.push({ page: i, rect: d.r }); else { const a = { id: 'a' + uid(), page: i, ui: 'hl', kind: 'highlight', rect: d.r }; E.adds.push(a); E.sel = a.id; } } drawPage(d.pg); setK(); return selBar(); }
+    if (d.mode === 'box') { d.el.remove(); if (E.tool === 'magic' && d.r && d.r[2] - d.r[0] > 1.5 && d.r[3] - d.r[1] > 1.5) return pxMagic(d.pg, i, d.r); if (d.r && d.r[2] - d.r[0] > 3 && d.r[3] - d.r[1] > 3) { if (E.tool === 'erase') E.erase.push({ page: i, rect: d.r }); else { const a = E.tool === 'redact' ? { id: 'a' + uid(), page: i, ui: 'redact', kind: 'redact', rect: d.r } : { id: 'a' + uid(), page: i, ui: 'hl', kind: 'highlight', rect: d.r }; E.adds.push(a); E.sel = a.id; } } drawPage(d.pg); setK(); return selBar(); }
     if (d.mode === 'draw') { d.svg.remove(); if (d.pts.length > 1) { const pts = d.pts.filter((q, k) => k === 0 || Math.hypot(q[0] - d.pts[k - 1][0], q[1] - d.pts[k - 1][1]) > 0.6); const last = E.adds.find((a) => a.kind === 'draw' && a.page === i && a.id === E.sel);
         if (last) last.points.push(pts); else { const a = { id: 'a' + uid(), page: i, ui: 'draw', kind: 'draw', rect: [0, 0, P(i).w, P(i).h], points: [pts], width: 1.5 }; E.adds.push(a); E.sel = a.id; } } drawPage(d.pg); setK(); return selBar(); }
     if (d.a && !d.moved && d.a.kind === 'text') { const t = d.pg.querySelector('.pxa[data-pa="' + d.a.id + '"] .pxt'); if (t) t.focus(); } });
@@ -6714,10 +6735,10 @@ function pdfEdit(o) {
   root.addEventListener('change', (e) => { const t = e.target, a = E.adds.find((q) => q.id === E.sel);
     if (t.dataset.pw != null) { E.form[t.dataset.pw] = t.type === 'checkbox' ? t.checked : t.value; return selBar(); }
     if (t.id === 'pxCompress') E.compress = t.checked; if (t.id === 'pxFlatten') E.flatten = t.checked; if (t.id === 'pxOcrLayer') { E.ocrLayer = t.checked; selBar(); }
-    if (a && t.id === 'pxSize') { a.size = +t.value; pxFit(a); } if (a && t.id === 'pxBold') { a.bold = t.checked; delete a.match; } if (a && t.id === 'pxColor') a.color = t.value;
+    if (a && t.id === 'pxSize') { a.size = +t.value; pxFit(a); } if (a && t.id === 'pxBold') { a.bold = t.checked; delete a.match; } if (a && (t.id === 'pxColor' || t.id === 'pxColorPick')) a.color = t.value; if (a && t.id === 'pxFam') { a.family = t.value; delete a.match; delete a.likeText; }
     if (a && (t.id === 'pxPosX' || t.id === 'pxPosY') && a.ax != null) { const v = Number(String(t.value).replace(',', '.')) / PT_MM; if (!isFinite(v)) return toast('מספר לא תקין');
       if (t.id === 'pxPosX') a.ax = a.align === 'left' ? v : P(a.page).w - v; else a.baseline = v; pxFit(a); pxRedraw(a); return selBar(); }
-    if (a && ['pxSize', 'pxBold', 'pxColor'].includes(t.id)) { const pg = root.querySelector('.pg[data-pg="' + a.page + '"]'); drawPage(pg); setK(); selBar(); } });
+    if (a && ['pxSize', 'pxBold', 'pxColor', 'pxColorPick', 'pxFam'].includes(t.id)) { const pg = root.querySelector('.pg[data-pg="' + a.page + '"]'); drawPage(pg); setK(); selBar(); } });
   root.addEventListener('keydown', (e) => {
     if (/^Arrow/.test(e.key) && E.sel) { const a = E.adds.find((q) => q.id === E.sel), editing = e.target.closest && e.target.closest('input,select,textarea,[contenteditable]');
       if (a && (!editing || e.altKey) && a.kind !== 'draw') { e.preventDefault(); const st = e.shiftKey ? 5 : 0.5, dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? -st : e.key === 'ArrowDown' ? st : 0;
@@ -6732,6 +6753,8 @@ function pdfEdit(o) {
     const r = e.target.closest('[data-pxrot]'); if (r) { const i = +r.dataset.pxrot; E.rot[i] = ((E.rot[i] || 0) + 90) % 360; if (!E.rot[i]) delete E.rot[i]; pagesPanel(); drawPage(root.querySelector('.pg[data-pg="' + i + '"]')); return selBar(); }
     const dl = e.target.closest('[data-pxdel]'); if (dl) { const i = +dl.dataset.pxdel; if (E.del.has(i)) E.del.delete(i); else { if (E.del.size + 1 >= E.A.pages.length) return toast('צריך להשאיר לפחות עמוד אחד'); E.del.add(i); } pagesPanel(); drawPage(root.querySelector('.pg[data-pg="' + i + '"]')); return selBar(); }
     const b = e.target.closest('[data-px]'); if (!b) return; const act = b.dataset.px;
+    if (act === 'hundo') return histUndo();
+    if (act === 'hredo') return histRedo();
     if (act === 'close') { if (dirty() && !confirm('לצאת בלי לשמור את השינויים?')) return; $('layer').innerHTML = ''; S.px = null; return; }
     if (act === 'ocr') return runOcr();
     if (act === 'blanks') { E.blanks = !E.blanks; b.setAttribute('aria-pressed', String(E.blanks)); const n = E.A ? E.A.pages.reduce((s, p) => s + p.blanks.length, 0) : 0; if (E.blanks) toast(n ? 'זוהו ' + n + ' שדות ריקים — לחיצה על שדה ממלאת אותו' : 'לא זוהו שדות ריקים'); return drawAll(); }
@@ -6750,7 +6773,7 @@ function pdfEdit(o) {
         // סרוק: מוחקים את הפיקסלים, צובעים בצבע הנייר וכותבים בצבע הדיו
         ocrEdits: ed.filter((x) => x.s.ocr || x.s.hidden).map((x) => ({ page: x.page, rect: rr(x.s.rect), text: x.text, size: x.s.size, baseline: r2(x.s.baseline), color: x.s.color, old: x.s.text, ...(x.s.paper ? { paper: x.s.paper } : {}) })),
         ocrLayer: E.ocrLayer ? Object.entries(E.ocr).map(([page, sp]) => ({ page: +page, lines: sp.map((x) => ({ rect: rr(x.rect), baseline: r2(x.baseline), size: x.size, text: x.text })) })) : [],
-        erase: E.erase.map((x) => ({ page: x.page, rect: x.rect, ...(x.magic ? { magic: true } : {}) })), adds: E.adds.filter((a) => !(a.kind === 'text' && !String(a.text || '').trim())).map((a) => { const o = { page: a.page, kind: a.kind, rect: a.rect.map((v) => Math.round(v * 100) / 100) };
+        erase: [...E.erase.map((x) => ({ page: x.page, rect: x.rect, ...(x.magic ? { magic: true } : {}) })), ...E.adds.filter((a) => a.kind === 'redact').map((a) => ({ page: a.page, rect: rr(a.rect) }))], adds: E.adds.filter((a) => !(a.kind === 'text' && !String(a.text || '').trim())).map((a) => { const o = { page: a.page, kind: a.kind, rect: a.rect.map((v) => Math.round(v * 100) / 100) };
           if (a.kind === 'text' || a.kind === 'date') { o.text = a.text; o.size = a.size; if (a.bold) o.bold = true; if (a.family && a.family !== 'sans') o.family = a.family; if (a.match != null) o.match = a.match; if (a.baseline != null) o.baseline = Math.round(a.baseline * 100) / 100; if (a.align) o.align = a.align; } if (a.color) o.color = a.color; if (a.kind === 'image') o.image = a.image; if (a.kind === 'draw') { o.points = a.points.map((s) => s.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10])); o.width = a.width; } return o; }),
         form: E.form, flatten: E.flatten, compress: E.compress, pages: { ...(Object.keys(E.rot).length ? { rotate: E.rot } : {}), ...(E.del.size ? { order: keep } : {}) } };
       E.busy = true; b.disabled = true; b.textContent = 'שומר…';
@@ -6760,7 +6783,7 @@ function pdfEdit(o) {
         if (c && S.canWrite) logClient(c.id, 'עריכת PDF: ' + E.name + ' → ' + j.saved.name + (j.saved.where === 'drive' ? ' (נשמר בדרייב)' : ''), false).catch(() => {});
         E.saved = j; if (w.length) toast(w.length + ' אזהרות — ראו בשורה למעלה'); else toast('נשמר כקובץ חדש — המקור לא השתנה');
         if (c && j.saved.where === 'drive' && typeof docsLoad === 'function') setTimeout(() => docsLoad(c, true), 400);
-        E.edits = {}; E.erase = []; E.adds = []; E.form = {}; E.rot = {}; E.del = new Set(); E.sel = null; E.ocr = {};
+        E.edits = {}; E.erase = []; E.adds = []; E.form = {}; E.rot = {}; E.del = new Set(); E.sel = null; E.ocr = {}; histReset();
         E.src = j.saved.where === 'drive' ? { drive: j.saved.id } : { file: j.saved.id }; E.name = j.saved.name; const nb = root.querySelector('.pdfbar bdi'); if (nb) nb.textContent = E.name; selBar(); await load(); }
       catch (x) { toast(x.message || String(x)); }
       finally { E.busy = false; b.disabled = false; b.textContent = 'שמור כקובץ חדש'; }
@@ -6795,7 +6818,7 @@ function pdfEdit(o) {
     try {
       const res = await fetch('/api/crm/pdf/analyze', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ src: E.src }) }); const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.message || 'המסמך לא נקרא (' + res.status + ')');
-      E.A = j; const scanned = j.pages.some((p) => p.scanned);
+      E.A = j; const scanned = j.pages.some((p) => p.scanned); histReset();
       pagesEl.innerHTML = j.pages.map((p, i) => '<div class="pg" data-pg="' + i + '" style="aspect-ratio:' + p.w + '/' + p.h + '"><canvas></canvas><span class="pgn">' + (i + 1) + '/' + j.pages.length + '</span><span class="pgbadge"></span></div>').join('') +
         (j.truncated ? '<p class="hint">מוצגים ' + j.pages.length + ' העמודים הראשונים.</p>' : '');
       const needOcr = j.pages.filter((p) => p.scanned && !p.spans.length).length, ob = root.querySelector('[data-px="ocr"]'); if (ob) ob.hidden = !j.pages.some((p) => p.scanned);

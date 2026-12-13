@@ -382,6 +382,9 @@ export async function applyPdf(bytes: Uint8Array, req: ApplyReq): Promise<ApplyR
           const P = (fx: number, fy: number): [number, number] => [x0 + W * fx, y0 + H * fy]
           const body = a.kind === 'check' ? pathOps([P(0.14, 0.55), P(0.4, 0.82), P(0.88, 0.16)], false) : pathOps([P(0.18, 0.18), P(0.82, 0.82)], false) + ' ' + pathOps([P(0.82, 0.18), P(0.18, 0.82)], false)
           ops.push(`q ${rg(color)} RG ${f3(lw)} w 1 J 1 j ${body} S Q`)
+        } else if (a.kind === 'redact') {
+          // השחרה: מה שמתחת כבר נמחק (הדף שולח גם erase לאותו מלבן) — כאן רק המלבן השחור
+          fillRect(a.rect, a.color ?? '#000000')
         } else if (a.kind === 'highlight') {
           const gs = pdf.newDictionary(); gs.put('Type', pdf.newName('ExtGState')); gs.put('ca', pdf.newReal(0.38)); gs.put('BM', pdf.newName('Multiply'))
           const n = newRes('ExtGState', 'HEg', pdf.addObject(gs))
