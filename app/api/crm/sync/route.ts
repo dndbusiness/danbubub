@@ -20,12 +20,12 @@ export async function GET(req: Request) {
       const lk = sanitizeSettings({ lock: (await crmSettings()).lock } as never) as { lock?: unknown }
       return NextResponse.json({ changes: lk.lock ? [{ coll: 'settings', id: 'main', seq: 0, data: { lock: lk.lock } }] : [], seq: after, more: false, session: null })
     }
-    const all = await changesSince(after, colls)
+    const { changes: all, more } = await changesSince(after, colls)
     const perms = s ? sessionPerms(s, s.r === 'owner' ? null : await crmSettings()) : null
     const changes = all.filter((c) => canRead(s, c.coll, perms)).map((c) => (c.coll === 'settings' && c.data ? { ...c, data: sanitizeSettings(c.data) } : c))
     // seq מתקדם גם על מה שסונן — אחרת הדף היה מבקש אותו שוב ושוב
-    const seq = all.at(-1)?.seq ?? after
-    const res = NextResponse.json({ changes, seq, more: all.length >= 5000, session: s ? { key: s.k, role: s.r, divs: s.d, perms } : null })
+    const seq = all.reduce((m, c) => Math.max(m, c.seq), after) /* מה שנשלח שוב מהדקות האחרונות לא מחזיר אחורה */
+    const res = NextResponse.json({ changes, seq, more, session: s ? { key: s.k, role: s.r, divs: s.d, perms } : null })
     if (s && !gate) { const gc = await gateCookie(new URL(req.url).protocol === 'https:'); if (gc) res.headers.append('set-cookie', gc) }
     return res
   } catch (e) {

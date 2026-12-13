@@ -15,15 +15,43 @@ export interface Change { coll: string; id: string; seq: number; data: CrmDoc | 
  * הייתה מקבלת seq נמוך ממה שהדף כבר ראה — ונעלמת. לכן מוחזרות שוב גם הכתיבות של שתי הדקות
  * האחרונות (הדף מתעלם ממה שלא השתנה).
  */
-export async function changesSince(after: number, colls: string[] | null, limit = 5000): Promise<Change[]> {
+/**
+ * דף אחד של שינויים אחרי seq. דן 13/12 "למה לא עובד לי מהטלפון": טעינה ראשונה (מהטלפון — בלי לשונית פתוחה) מושכת הכל מ-0;
+ * 5000 מסמכים בדף (הודעות וואטסאפ, מיילים, שיחות) עברו את תקרת התשובה של Vercel (4.5MB) והדף נתקע על "טוען…".
+ * לכן: הדף נחתך גם לפי גודל (maxBytes, תמיד לפחות מסמך אחד), ובטעינה ראשונה לא שולחים מסמכים שנמחקו (לדף אין מה למחוק).
+ */
+export const SYNC_PAGE_BYTES = 2_500_000
+export async function changesSince(after: number, colls: string[] | null, limit = 5000, maxBytes = SYNC_PAGE_BYTES): Promise<{ changes: Change[]; more: boolean }> {
   void ensureCrmIndexes() /* פעם אחת לשרת — אינדקס על updated_at, בלעדיו המשיכה סורקת את כל הטבלה */
-  const rows = await sql<{ coll: string; doc_id: string; seq: string; data: CrmDoc; deleted: boolean }[]>`
-    select coll, doc_id, seq::text, data, deleted_at is not null as deleted
-    from crm_docs
-    where (seq > ${after} or (${after} > 0 and updated_at > now() - interval '2 minutes'))
-      and (${colls}::text[] is null or coll = any(${colls}::text[]))
-    order by seq limit ${limit}`
-  return rows.map((r) => ({ coll: r.coll, id: r.doc_id, seq: Number(r.seq), data: r.deleted ? null : r.data }))
+  type Row = { coll: string; doc_id: string; seq: string; data: CrmDoc | null; deleted: boolean; cum: string }
+  const toChange = (r: Row): Change => ({ coll: r.coll, id: r.doc_id, seq: Number(r.seq), data: r.deleted ? null : r.data })
+  /* מה שחדש אחרי seq — לפי הסדר, נחתך לפי כמות ולפי גודל. בטעינה ראשונה בלי מסמכים שנמחקו */
+  const fresh = await sql<Row[]>`
+    select coll, doc_id, seq::text, data, deleted, (sum(len) over (order by seq))::text as cum from (
+      select coll, doc_id, seq, case when deleted_at is null then data end as data, deleted_at is not null as deleted,
+        case when deleted_at is null then octet_length(data::text) else 64 end as len
+      from crm_docs
+      where seq > ${after} and (${after} > 0 or deleted_at is null)
+        and (${colls}::text[] is null or coll = any(${colls}::text[]))
+      order by seq limit ${limit + 1}) t
+    order by seq`
+  const out: Change[] = []; let more = false
+  for (const r of fresh) { if (out.length >= limit || (out.length && Number(r.cum) > maxBytes)) { more = true; break } out.push(toChange(r)) }
+  /* שוב מה שנכתב בשתי הדקות האחרונות (כתיבה שהתחייבה אחרי שמישהו כבר משך seq גבוה יותר) — לא חוסם את ההתקדמות, ובתקרת גודל משלו */
+  if (after > 0) {
+    const again = await sql<Row[]>`
+      select coll, doc_id, seq::text, data, deleted, (sum(len) over (order by seq desc))::text as cum from (
+        select coll, doc_id, seq, case when deleted_at is null then data end as data, deleted_at is not null as deleted,
+          case when deleted_at is null then octet_length(data::text) else 64 end as len
+        from crm_docs
+        where seq <= ${after} and updated_at > now() - interval '2 minutes'
+          and (${colls}::text[] is null or coll = any(${colls}::text[]))
+        order by seq desc limit 500) t
+      order by seq`
+    const re = again.filter((r) => Number(r.cum) <= maxBytes / 2).map(toChange)
+    if (re.length) out.unshift(...re)
+  }
+  return { changes: out, more }
 }
 
 export type WriteOp = 'set' | 'update' | 'delete'
