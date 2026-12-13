@@ -4618,13 +4618,17 @@ const leadAssetsOf = (l) => Array.isArray(l && l.assets) ? ['property', 'car', '
 const leadClass = (l) => { const a = leadAssetsOf(l); return a.length >= 3 ? 'הכל' : a.length === 2 ? a.map((k) => ASSET_HE[k]).join(' + ') : leadType(l); };
 /* הסינון לפי סוג: גם ליד שיש לו את הסוג בין כמה ("רכב" מציג גם "נכס + רכב"); "+" — רק לידים עם כמה סוגים */
 const leadTypeIs = (l, t) => t === '+' ? leadAssetsOf(l).length >= 2 : leadType(l) === t || leadAssetsOf(l).includes(TYPE_ASSET[t]);
-const LEAD_CHANNELS = ['אבינועם', 'פייסבוק רכב', 'פייסבוק עסקים', 'פייסבוק נכסים', 'SMS נכסים', 'SMS עסקים', 'SMS רכב'];
+const LEAD_CHANNELS = ['אבינועם', 'אפטר יו', 'פייסבוק רכב', 'פייסבוק עסקים', 'פייסבוק נכסים', 'SMS נכסים', 'SMS עסקים', 'SMS רכב'];
 const srcKey = (s) => s.key || s.fileId.slice(0, 12);
 /* דן 3/12: "אם מקור הלידים ידני (כמו עביר) — שלא יירשם על אבינועם, זה מבלבל את החישוב". טבלה שסומנה "ידני" לא שייכת לאף ספק:
    בלי מחיר לליד, לא בחשבון של אבינועם, והמקור בליד = שם הטבלה. ספק לכל טבלה — בכרטיס "לידים מהטבלאות" (דן בלבד) */
 const srcManual = (s) => !!(s && (s.manual || s.marketer === 'ידני'));
-const srcChannel = (s) => s.channel || (srcManual(s) ? (s.label || 'ידני') : (s.marketer || 'אבינועם') === 'אבינועם' ? 'אבינועם' : (s.marketer + ' ' + (s.ctype || '')).trim());
-const leadChannel = (l) => (l.source === 'api' && apiSup()) || l.channel || (l.source === 'sheet' && srcManual(srcOfLead(l)) ? (srcOfLead(l).label || 'ידני') : !l.marketer || l.marketer === 'אבינועם' ? (l.source === 'sheet' ? 'אבינועם' : l.marketer || l.platform || 'ידני') : (l.marketer + ' ' + (l.ctype || '')).trim());
+/* דן 13/12: "אפטר יו יש מקור לידים — למה לא מזהה במערכת". ליד / טבלה שהשם "אפטר יו" (או After You) מופיע בהם — של אפטר יו, לא של אבינועם */
+const AFTERU = 'אפטר יו', AFTERU_RE = /אפטר[\s־-]*יו|after[\s-]*you/i;
+const afterYouIn = (...xs) => xs.some((x) => AFTERU_RE.test(String(x || '')));
+const supByText = (l) => l && afterYouIn(l.marketer, l.channel, l.platform, l.campaign, l.sheet, l.utm_source, l.source_name) ? AFTERU : null;
+const srcChannel = (s) => s.channel || (srcManual(s) ? (s.label || 'ידני') : supOfSrc(s) === 'אבינועם' ? 'אבינועם' : (supOfSrc(s) + ' ' + (s.ctype || '')).trim());
+const leadChannel = (l) => (l.source === 'api' && apiSup()) || (l.source === 'sheet' ? (supOfSrc(srcOfLead(l)) === AFTERU && AFTERU) : supByText(l)) || l.channel || (l.source === 'sheet' && srcManual(srcOfLead(l)) ? (srcOfLead(l).label || 'ידני') : !l.marketer || l.marketer === 'אבינועם' ? (l.source === 'sheet' ? 'אבינועם' : l.marketer || l.platform || 'ידני') : (l.marketer + ' ' + (l.ctype || '')).trim());
 const leadType = (l) => { if (l.ctype) return l.ctype; if (l.source === 'sheet' && (!l.marketer || l.marketer === 'אבינועם') && !srcManual(srcOfLead(l))) return 'נכסים'; const t = [l.campaign, l.ad, l.platform].join(' '); return /רכב/.test(t) ? 'רכב' : /עסק/.test(t) ? 'עסקים' : /נכס|משכנתא|דירה/.test(t) ? 'נכסים' : ''; };
 const srcOfLead = (l) => leadSources().find((s) => l.srcKey ? srcKey(s) === l.srcKey : (s.label || 'טבלת לידים') === l.sheet);
 const leadCostOf = (l) => (l.source === 'sheet' ? leadPriceOf(l) : 0) || monthlyLeadCost(l); /* דן 20/11: המחיר לפי חודש הליד (leadTerms) */
@@ -4751,7 +4755,7 @@ function leadSyncWhy(e) {
   return t;
 }
 /* הספק של כל טבלה: אבינועם / ספק אחר / ידני — בלי עלות. ברירת המחדל (בלי בחירה) נשארת אבינועם, כמו שהיה */
-const srcSupOpts = () => [...new Set(['אבינועם', 'אלכס', ...Object.keys(S.settings.leadTerms || {}), ...leadSources().map((s) => s.marketer).filter((m) => m && m !== 'ידני')])];
+const srcSupOpts = () => [...new Set(['אבינועם', AFTERU, 'אלכס', ...monthlySups(), ...Object.keys(S.settings.leadTerms || {}), ...leadSources().map((s) => s.marketer).filter((m) => m && m !== 'ידני')])];
 function srcSupRow(srcs) {
   return '<div class="row" style="align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px"><b class="hint">הספק של כל טבלה:</b>' + srcs.map((s) => '<label class="fl" style="max-width:240px">' + esc(s.label || 'טבלה') +
     '<select class="f" data-srcsup="' + esc(srcKey(s)) + '">' + srcSupOpts().map((m) => '<option value="' + esc(m) + '"' + (!srcManual(s) && (s.marketer || 'אבינועם') === m ? ' selected' : '') + '>' + esc(m) + '</option>').join('') +
@@ -10735,7 +10739,7 @@ function monthlyReview(t, leads, o) {
     short: min && pace < min ? min - pace : 0, over: max && pace > max ? pace - max : 0 };
 }
 /* ══ סוף חבילה חודשית — פונקציות טהורות ══ */
-const supOfSrc = (src) => srcManual(src) ? '' : (src && src.marketer) || 'אבינועם';
+const supOfSrc = (src) => srcManual(src) ? '' : (src && src.marketer) || (src && afterYouIn(src.label, src.channel) ? AFTERU : 'אבינועם');
 /* ברירת מחדל מדן (22/11): אבינועם — 160 לליד מ-01/11/2026; ליד לזיכוי = ליד מול ליד (בלי זיכוי כספי) מהחודש הקודם. ההגדרות (leadTerms) גוברות */
 const LEAD_TERMS_DEFAULT = { 'אבינועם': [{ from: '2026-10', credit: 'leads' }, { from: '2026-11', price: 160, credit: 'leads' }] };
 const leadTermsOf = (sup) => ((S.settings.leadTerms || {})[sup]) || LEAD_TERMS_DEFAULT[sup] || [];
@@ -10757,7 +10761,7 @@ function apiSup() {
     if (t && t.allApi && (!best || String(t.at || '') > String(best.t.at || ''))) best = { x, t }; }
   _apiSup.ref = ref; _apiSup.v = best ? best.x : null; return _apiSup.v;
 }
-const leadSupOf = (l) => l.source === 'sheet' ? supOfSrc(srcOfLead(l)) : l.source === 'api' && apiSup() ? apiSup() : String(l.marketer || l.platform || '');
+const leadSupOf = (l) => l.source === 'sheet' ? (srcOfLead(l) ? supOfSrc(srcOfLead(l)) : supByText(l) || 'אבינועם') : l.source === 'api' && apiSup() ? apiSup() : supByText(l) || String(l.marketer || l.platform || '');
 function leadMonthlyReview(sup, month, div) {
   const t = monthlyTermAt(leadMonthlyOf(sup), month); if (!t || (t.division || 'finance') !== div) return null;
   const ls = live(S.leads).filter((l) => leadDiv(l) === div && billMonthOf(l) === month && leadSupOf(l) === sup).map((l) => { const m = leadRevenue(l);
