@@ -15,7 +15,8 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { llmAvailable, markKeyRejected } from '@/lib/intake/llm'
 import { costIls, reserve, settle } from '@/lib/ai/budget'
-import { matchClients, type ClientLite } from '@/lib/rules/wa-docs'
+import { matchClients, noMoney, type ClientLite } from '@/lib/rules/wa-docs'
+import { crmSettings, staffHasMoney } from '@/lib/crm/auth'
 import {
   DOC_TYPES, HELP_TEXT, ackText, botCfg, botStep, botSummary, docTypeLabel, isWorkHours, matchChecklist, missingOf, needToType, nextOpenDate, parseStaffCmd, statusText,
   type BotCfg, type BotState, type CheckItem,
@@ -147,7 +148,8 @@ export async function staffCommand(staff: { key: string; label: string }, phone:
   const c = hits[0]!, d = c.data
   if (cmd.cmd === 'status') {
     const tasks = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'tasks' and deleted_at is null and data->>'clientId' = ${c.id} and coalesce(data->>'status', '') <> 'done' and coalesce(data->>'deletedAt', '') = '' order by data->>'due' limit 5`
-    return reply(statusText({ name: c.name, stage: d.stage as string, status: d.status as string, nextAction: d.nextAction as never, checklist: d.checklist as CheckItem[] }, tasks.map((t) => ({ title: String(t.data.title ?? ''), due: (t.data.due as string) || null }))), 'status', c.id)
+    const stx = statusText({ name: c.name, stage: d.stage as string, status: d.status as string, nextAction: d.nextAction as never, checklist: d.checklist as CheckItem[] }, tasks.map((t) => ({ title: String(t.data.title ?? ''), due: (t.data.due as string) || null })))
+    return reply(staffHasMoney(await crmSettings() as never, staff.key) ? stx : noMoney(stx), 'status', c.id) /* בלי סכומים למי שאין לו גישה לכספים (דן 13/12) */
   }
   if (cmd.cmd === 'missing') {
     const items = (Array.isArray(d.checklist) ? d.checklist : []) as CheckItem[], miss = missingOf(items)

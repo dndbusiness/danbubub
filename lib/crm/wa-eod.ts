@@ -11,6 +11,8 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
+import { noMoney } from '@/lib/rules/wa-docs'
+import { staffHasMoney } from '@/lib/crm/auth'
 import { askWhenText, newTaskText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, remindText, shiftHours, whenAck, type EodCfg, type EodData, type EodTask } from '@/lib/rules/wa-eod'
 
 type Doc = Record<string, unknown>
@@ -142,8 +144,8 @@ async function sendPart(id: string, d: Doc, i: number, now: Date): Promise<boole
 
 /** תפעול: בונים את שני החלקים עכשיו (הנתונים של הרגע) ושולחים את הראשון */
 async function opsStart(id: string, d: Doc, now: Date): Promise<boolean> {
-  const cfg = await eodSettings(), data = await buildEod({ key: String(d.key), label: String(d.who) }, now)
-  const nd: Doc = { ...d, state: 'sending', parts: opsParts(data, cfg.gapMin), tasks: data.tasks, startedAt: now.toISOString() }
+  const cfg = await eodSettings(), data = await buildEod({ key: String(d.key), label: String(d.who) }, now), money = staffHasMoney(await settings() as never, String(d.key))
+  const nd: Doc = { ...d, state: 'sending', parts: opsParts(data, cfg.gapMin).map((x) => money ? x : noMoney(x)), tasks: data.tasks, startedAt: now.toISOString() }
   await writeDoc('waEod/' + id, 'update', { state: 'sending', parts: nd.parts, tasks: nd.tasks, startedAt: nd.startedAt })
   return sendPart(id, nd, 0, now)
 }
@@ -180,7 +182,8 @@ export async function eodTick(now: Date, opts: { force?: boolean; only?: string 
     const st = staff.find((x) => x.key === key); if (!st) { skipped[key] = 'אין טלפון (הגדרות)'; continue }
     const id = today + '-' + key + (opts.force ? '-m' + now.getTime() : '')
     if (await docById('waEod', id)) continue
-    const data = await buildEod({ key, label: st.label }, now), parts = eodParts(data, cfg.gapMin)
+    /* מי שאין לו גישה לכספים (דן 13/12) — גם אם נוסף לרשימה הזו, מקבל רק את הגרסה התפעולית, בלי סכומים */
+    const data = await buildEod({ key, label: st.label }, now), parts = staffHasMoney(s as never, key) ? eodParts(data, cfg.gapMin) : opsParts(data, cfg.gapMin).map(noMoney)
     const d: Doc = { id, key, who: st.label, phone: st.phone, day: today, parts, tasks: data.tasks, sent: 0, createdAt: now.toISOString(), createdBy: 'wa-eod' }
     await writeDoc('waEod/' + id, 'set', d)
     if (await sendPart(id, d, 0, now)) started.push(key); else skipped[key] = 'לא נשלח'
@@ -241,7 +244,7 @@ export async function eodReply(staff: { key: string; label: string }, phone: str
     await writeDoc('tasks/' + id, 'set', { id, title: a.text.slice(0, 200), resp: a.who || staff.key, due: tomorrow, status: 'open', priority: 'normal', createdAt: at, createdBy: staff.key, src: 'wa-eod', division: 'finance' })
     /* משימה לאיש צוות אחר — הודעה אליו (דן מקבל ממילא עותק של הדיווח התפעולי) */
     if (a.who && a.who !== staff.key && !(d.kind === 'ops' && a.who === 'dan')) {
-      const to = staffAll(s as StaffSettings).find((x) => x.key === a.who); if (to && to.phone !== phone) await send(to.phone, newTaskText(staff.label, a.text.slice(0, 300)), 'eod-task:' + id)
+      const to = staffAll(s as StaffSettings).find((x) => x.key === a.who); if (to && to.phone !== phone) await send(to.phone, (staffHasMoney(s as never, to.key) ? (x: string) => x : noMoney)(newTaskText(staff.label, a.text.slice(0, 300))), 'eod-task:' + id)
     }
   }
   await writeDoc('waEod/' + r.doc_id, 'update', { reply: { text: text.slice(0, 1000), at, order: p.order, done: p.done, notes: p.notes.length, adds: p.adds.length } })

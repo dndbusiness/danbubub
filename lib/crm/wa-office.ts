@@ -7,7 +7,8 @@
 import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { sendWa } from '@/lib/crm/whatsapp'
-import { staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
+import { noMoney, staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
+import { staffHasMoney } from '@/lib/crm/auth'
 import {
   ackText, collDue, collText, collVerdict, dmy, eodText, isApprTask, logText, officeCfg, parseAnswers, parseTime, taskVerdict,
   type CollAsk, type OfficeCfg, type OfficeItem,
@@ -81,7 +82,7 @@ export async function sendEod(now: Date, opts: { force?: boolean; only?: string 
     if (cfg.people && !cfg.people.includes(st.key)) { skipped[st.key] = 'לא ברשימה'; continue }
     const items = await eodItems(st.key, today); if (!items.length) { skipped[st.key] = 'אין פתוחים'; continue }
     const id = 'eod-' + today + '-' + st.key + (opts.force ? '-m' + now.getTime() : '')
-    const r = await sendAsk(id, st, 'eod', items, eodText(st.label, items), today, now)
+    const txt = eodText(st.label, items), r = await sendAsk(id, st, 'eod', items, staffHasMoney(s as never, st.key) ? txt : noMoney(txt), today, now) /* בלי סכומים למי שאין לו גישה לכספים (דן 13/12) */
     if (r.sent) sent.push(st.key); else skipped[st.key] = r.error || ''
   }
   return { sent, skipped }

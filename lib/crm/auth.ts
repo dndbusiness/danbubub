@@ -117,6 +117,13 @@ const ROLE_AREAS: Record<string, string[]> = { admin: ['day', 'leads', 'export',
 /** אוספים שאזור פותח: מי שאין לו את האזור לא מקבל אותם מהשרת ולא כותב אליהם */
 export const AREA_COLLS: Record<string, string[]> = { money: ['planned', 'expenses', 'payroll', 'reExpenses', 'rePlanned', 'leadBills'], marketing: ['campaigns', 'kaveretPool'] }
 
+/** איש צוות שרואה כספים בוואטסאפ: דן, שותף, או מי שדן פתח לו את הכספים. התפקיד כמו בדף: role שנשמר, אחרת ניסים = שותף, הדס = מנהלת, השאר = מוקד */
+export function staffHasMoney(settings: Settings | null | undefined, key: string): boolean {
+  if (key === 'dan') return true
+  const u = (settings?.users ?? []).find((x) => userKeyOf(x) === key && !(x as { deletedAt?: string | null }).deletedAt)
+  const r0 = (u as { role?: string } | undefined)?.role, role = (r0 && r0 in ROLE_AREAS ? r0 : key === 'nissim' ? 'partner' : key === 'hadas' ? 'admin' : 'center') as CrmRole
+  return role === 'partner' || permsOf(u, role).includes('money') /* שותף (ניסים) — מקבל את הכספים בסיכום היום (דן 9/12) */
+}
 export function permsOf(u: UserRec | null | undefined, role: CrmRole | 'team'): string[] {
   if (role === 'owner') return [...AREAS, 'private']
   const set = new Set(ROLE_AREAS[role] ?? ROLE_AREAS.team), p = u?.perms ?? {}
