@@ -323,7 +323,7 @@ export function toUnicodeCMap(pairs: [number, number][]): string {
 }
 
 /* ── בקשת השמירה: מה העורך שולח, ובדיקה לפני שנוגעים בקובץ ── */
-export type AddKind = 'text' | 'check' | 'cross' | 'date' | 'image' | 'highlight' | 'draw'
+export type AddKind = 'text' | 'check' | 'cross' | 'date' | 'image' | 'highlight' | 'draw' | 'redact'
 export interface EditOp { page: number; span: number; text: string }
 export interface EraseOp { page: number; rect: Rect; fill?: string; magic?: boolean /* מחק קסם: רק מה שבתוך האזור; הרקע (וקטורי) נשאר, בתמונה — צבע הרקע מסביב */ }
 /** עריכה בסרוק: מוחקים את הפיקסלים (וטקסט נסתר) בתיבה, צובעים בצבע הנייר, וכותבים את החדש על קו הבסיס */
@@ -340,7 +340,7 @@ const rectOf = (v: unknown): Rect | null => {
   const r = v.map((x) => num(x, -20000, 20000)); if (r.some((x) => x == null)) return null
   const [x0, y0, x1, y1] = r as Rect; return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null
 }
-const ADD_KINDS: AddKind[] = ['text', 'check', 'cross', 'date', 'image', 'highlight', 'draw']
+const ADD_KINDS: AddKind[] = ['text', 'check', 'cross', 'date', 'image', 'highlight', 'draw', 'redact']
 
 /** בדיקת הבקשה מהדפדפן. מחזיר בקשה נקייה או רשימת שגיאות — בלי לזרוק. */
 export function cleanApply(raw: unknown, pageCount: number): { req: ApplyReq; errors: string[] } {
