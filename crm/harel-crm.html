@@ -617,7 +617,8 @@ body.locked { padding-inline-start: 0; }
 .pxa.sel .rz { display: block; }
 .pxa svg, .pxa img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .pxa.k-highlight { background: rgba(255, 225, 77, .45); mix-blend-mode: multiply; }
-.pxa.k-redact { background: #000; } /* השחרה: בקובץ — מלבן שחור, ומה שמתחתיו נמחק מהקובץ */
+.pxa.k-redact { background: #000; }
+.vq { margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; } /* אימות פרטים לפני שיחה */ /* השחרה: בקובץ — מלבן שחור, ומה שמתחתיו נמחק מהקובץ */
 .pdfbar .hist { min-width: 34px; }
 .pxa.k-text, .pxa.k-date { line-height: 1.25; white-space: pre; }
 .pxa .mvh { position: absolute; top: -15px; font: 700 12px/14px Arial, sans-serif; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 3px; cursor: move; display: none; user-select: none; }
@@ -1687,7 +1688,7 @@ const ageOf = (bd, ref) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(bd || ''))) 
 const parseMoreBorrowers = (txt) => String(txt || '').split(/\n+/).map((l) => l.split(/[,،]/).map((x) => x.trim())).filter((a) => a[0]).map(([name, idNumber, phone, email]) => ({ name, idNumber: idNumber || '', phone: phone || '', email: email || '' })).slice(0, 6);
 const listOf = (txt) => String(txt || '').split(/[,،\n]/).map((x) => x.trim()).filter(Boolean);
 const L = {
-  product: { nonbank_mortgage: 'משכנתא חוץ-בנקאית', refinance: 'מיחזור', new_mortgage: 'משכנתא חדשה', deal_escort: 'ליווי עסקה', business_nonbank: 'הלוואה עסקית חוץ-בנקאית', state_guarantee: 'הלוואה בערבות המדינה', car_loan: 'הלוואת רכב', renovation_loan: 'הלוואת שיפוץ בנקאית', mortgage_declined: 'משכנתא (מסורבים)', business_credit: 'אשראי עסקי', vehicle_lien: 'שעבוד רכב', other: 'אחר', presale: 'פריסייל', secondhand: 'יד שנייה', new_mortgage: 'משכנתא חדשה', refinance: 'מיחזור' },
+  product: { nonbank_mortgage: 'משכנתא חוץ-בנקאית', refinance: 'מיחזור', new_mortgage: 'משכנתא חדשה', deal_escort: 'ליווי עסקה', business_nonbank: 'הלוואה עסקית חוץ-בנקאית', state_guarantee: 'הלוואה בערבות המדינה', car_loan: 'הלוואת רכב', renovation_loan: 'הלוואת שיפוץ בנקאית', mortgage_declined: 'משכנתא (מסורבים)', business_credit: 'אשראי עסקי', vehicle_lien: 'שעבוד רכב', private_loan: 'הלוואה פרטית לכל מטרה', other: 'אחר', presale: 'פריסייל', secondhand: 'יד שנייה', new_mortgage: 'משכנתא חדשה', refinance: 'מיחזור' },
   stage: { prospect: 'לקוח פוטנציאלי', signed_collecting_docs: 'חתם / איסוף מסמכים', submitted: 'הוגש לגוף מממן', approved_in_principle: 'אישור עקרוני', appraisal: 'שמאות', lawyer_signing: 'חתימה אצל עו״ד', execution: 'ביצוע', post_execution: 'השלמות לאחר ביצוע', completed: 'הושלמה העסקה' },
   status: { open: 'פתוח', hold: 'מדף', won: 'נסגר בהצלחה', lost: 'אבוד', cancelled: 'מבוטל' },
   nature: { income: 'הכנסה', expense: 'הוצאה', advance: 'מקדמה לניסים', draw: 'משיכת שותף' },
@@ -2294,7 +2295,7 @@ function dayBoard(ctx) {
 /* מה קרה היום — מהיומנים שכבר נשמרים: לידים שנכנסו, יומן לקוח, משימות שבוצעו, תקבולים */
 function dayFeed() {
   const t0 = today(), ev = [], seeL = !S.can || S.can('leads'), seeC = !S.can || S.can('clients');
-  if (seeL) live(S.leads).forEach((l) => { if (!canSeeDiv(leadDiv(l)) || (S.division !== 'all' && leadDiv(l) !== S.division) || (S.isCenter && l.resp !== S.myKey)) return;
+  if (seeL) live(S.leads).forEach((l) => { if (!canSeeDiv(leadDiv(l)) || (S.division !== 'all' && leadDiv(l) !== S.division) || !leadVisible(l)) return;
     if (dayOf(l.createdAt) === t0) ev.push([leadAt(l), 'lead', 'נכנס ליד · ' + (l.campaign || leadChannel(l) || ''), 'data-leadopen="' + esc(l.id) + '"', l.name]);
     (l.log || []).forEach((x) => { if (x && !x.auto && dayOf(x.at) === t0) ev.push([x.at, 'note', (l.name || 'ליד') + ' · ' + String(x.text || '').slice(0, 80), 'data-leadopen="' + esc(l.id) + '"']); }); });
   if (seeC) live(S.clients).forEach((c) => { if (!inDiv(c)) return; (c.log || []).forEach((x) => { if (x && dayOf(x.at) === t0) ev.push([x.at, 'client', c.name + ' · ' + String(x.text || '').slice(0, 80), 'data-client="' + esc(c.id) + '"']); }); });
@@ -2816,7 +2817,7 @@ function dashRows(key, w = {}) {
   if (k1 === 'view' || k1 === 'lead' || k1 === 'reach') {
     let rows;
     if (k1 === 'view') { const v = (S.settings.savedViews || []).find((x) => x.id === k2); rows = v ? viewRun(v, () => leadsFiltered()) : []; }
-    else { rows = live(S.leads).filter((l) => canSeeDiv(leadDiv(l)) && (S.division === 'all' || leadDiv(l) === S.division) && (!S.isCenter || l.resp === S.myKey));
+    else { rows = live(S.leads).filter((l) => canSeeDiv(leadDiv(l)) && (S.division === 'all' || leadDiv(l) === S.division) && leadVisible(l));
       if (k1 === 'reach') rows = rows.filter((l) => leadReach(l) >= +k2);
       else if (k2 === 'open') rows = rows.filter(isLeadOpen); else if (k2 === 'due') rows = rows.filter((l) => leadDue(l, t0));
       else if (k2 !== 'all') rows = rows.filter((l) => leadDiv(l) === k2 && (stKey(l) === k3 || (!l.sub && (l.stage || 'new') === k3))); }
@@ -4901,6 +4902,12 @@ const waLink = (p) => { const d = normPhone(p); return d.length >= 9 ? 'https://
 const leadLast = (l) => { const e = (l.log || []).find((x) => !x.auto) || (l.log || [])[0]; return e ? e.text : (l.note || ''); };
 const leadAt = (l) => String(l.createdAt || '');
 const leadTime = (l) => { const t = hm(leadAt(l)); return t && t !== '00:00' ? t : ''; };
+/** מי רואה את הליד ברשימות: מוקד — שלו (וגם של הספק שלו שעוד לא שויכו); מי שהוגבל לספק — רק לידים של הספק (או שלו) */
+/* דן 14/12: "רמי עובד רק על אפטר יו" — users[].leadSup, נקרא בכל פעם (משתנה בלי כניסה מחדש) */
+const myLeadSup = () => { if (!S.myKey || S.isDan) return ''; const u = (S.settings.users || []).find((x) => userKey(x) === S.myKey && !x.deletedAt); return (u && u.leadSup) || ''; };
+const leadVisible = (l) => { const sup = myLeadSup();
+  if (S.isCenter) return l.resp === S.myKey || (!!sup && !l.resp && leadSupOf(l) === sup);
+  return !sup || l.resp === S.myKey || leadSupOf(l) === sup; };
 async function leadPatch(id, patch, text, auto = false) {
   const l = S.leads.get(id); if (!l) return;
   { const k0 = stKey(l), k1 = (('sub' in patch) ? patch.sub : l.sub) || (('stage' in patch) ? patch.stage : l.stage) || 'new'; /* היסטוריית סטטוסים — מאיפה, לאן, מתי ומי */
@@ -5030,7 +5037,7 @@ function leadsFiltered(sticky = false) {
   const f = S.f, q = String(f.leadQ || '').trim(), qd = q.replace(/\D/g, ''), t0 = today();
   const since = { d1: t0, d7: addDays(t0, -6), d30: addDays(t0, -30), dm: t0.slice(0, 7) + '-01' }[f.leadWhen || ''];
   let L2 = live(S.leads).filter((l) => S.division === 'all' || leadDiv(l) === S.division);
-  if (S.isCenter) L2 = L2.filter((l) => l.resp && l.resp === S.myKey);
+  if (S.isCenter || myLeadSup()) L2 = L2.filter(leadVisible);
   const st = f.leadSt || 'todo';
   L2 = L2.filter((l) => keep(l) || st === 'all' ? true : st === 'todo' ? isLeadOpen(l) && !pfOld(l) : st === 'pfold' ? isLeadOpen(l) && pfOld(l) : st === 'due' ? leadDue(l, t0) : st === 'credit' ? isCredit(l) : stKey(l) === st || (!l.sub && (l.stage || 'new') === st) || (!ownSetOf(S.division) && (l.stage || 'new') === st));
   if (f.leadReach) L2 = L2.filter((l) => leadReach(l) >= f.leadReach);
@@ -5839,9 +5846,10 @@ const leadSignObj = (l) => { const S0 = l.sign || {};
   return { id: l.id, name: l.name || normPhone(l.phone) || 'מתעניין', division: leadDiv(l), email: l.email || '', phone: l.phone || '', idNumber: l.idNumber || '', address: l.address || '', ctype: l.ctype || '',
     ...(S0.spouse && S0.spouseName ? { spouseName: S0.spouseName, spousePhone: S0.spousePhone || '' } : {}),
     ...(n(S0.amount) > 0 ? { baseAmount: n(S0.amount) } : {}),
-    ...(S0.feeMode === 'fixed' ? (n(S0.feeFixed) > 0 ? { fee: n(S0.feeFixed), feePct: 0 } : {}) : n(S0.feePct) > 0 ? { feePct: n(S0.feePct) / 100 } : {}), _lead: true }; };
+    /* דן 14/12: "הסכום והאחוז נקבעים בחתימה — והוא מחשב את השטר חוב ואת עלות הכסף": שכ״ט בש״ח = הסכום × האחוז (→ {{fee}} בהסכם, והשטר = שכ״ט + מע״מ) */
+    ...(S0.feeMode === 'fixed' ? (n(S0.feeFixed) > 0 ? { fee: n(S0.feeFixed), feePct: 0 } : {}) : n(S0.feePct) > 0 ? { feePct: n(S0.feePct) / 100, ...(n(S0.amount) > 0 ? { fee: Math.round(n(S0.amount) * n(S0.feePct) / 100) } : {}) } : {}), _lead: true }; };
 const signPhones = (c, st) => !!(c.phone || ((st && st.signers) || []).some((x) => x.on !== false && x.phone));
-const TYPE_EMOJI = { 'נכסים': '🏠', 'עסקים': '💼', 'רכב': '🚗' };
+const TYPE_EMOJI = { 'נכסים': '🏠', 'עסקים': '💼', 'רכב': '🚗', 'פרטית': '💳' };
 /* שורת ההסכם על שכ״ט המתעניין — נכנסת להערות שבמסמך החתום */
 function leadFeeLine(l) { const S0 = (l && l.sign) || {}, amt = n(S0.amount);
   if (S0.feeMode === 'fixed') return n(S0.feeFixed) > 0 ? 'שכר הטרחה: סכום קבוע של ' + plain(n(S0.feeFixed)) + ' בתוספת מע״מ' + (amt ? ' · הסכום המבוקש: ' + plain(amt) : '') + '.' : '';
@@ -6217,11 +6225,12 @@ function pdfDriveImport() {
 }
 async function signApiPut(path, body, method = 'PUT') { const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.message || r.statusText); return j; }
 /* דן, 20/10: הסכם קבוע לכל סוג — נכסים / עסקים / רכב (נוסח מוקלד או PDF שהועלה, למשל הסכם השירותים), עם הערות קבועות שנכנסות להסכם */
-const FIXED_TYPES = ['נכסים', 'עסקים', 'רכב'];
-const PRODUCT_TYPE = { car_loan: 'רכב', vehicle_lien: 'רכב', business_nonbank: 'עסקים', state_guarantee: 'עסקים', business_credit: 'עסקים' };
+/* דן 14/12: 💳 הלוואה פרטית לכל מטרה — הסכם רביעי (lib:finance-private-loan) */
+const FIXED_TYPES = ['נכסים', 'עסקים', 'רכב', 'פרטית'];
+const PRODUCT_TYPE = { private_loan: 'פרטית', car_loan: 'רכב', vehicle_lien: 'רכב', business_nonbank: 'עסקים', state_guarantee: 'עסקים', business_credit: 'עסקים' };
 const signTypeOf = (c) => c.ctype || (c._lead ? leadType(c) || ((c.division || 'finance') === 'finance' ? 'נכסים' : '') : c.product ? (PRODUCT_TYPE[c.product] || ((c.division || 'finance') === 'finance' ? 'נכסים' : '')) : '');
 /* ברירת מחדל (דן, 20/10 — ההסכמים ששלח): נכסים / עסקים / רכב. בהגדרות אפשר לבחור אחר */
-const FIXED_DEFAULT = { 'נכסים': 'lib:finance-property-pledge-loan', 'עסקים': 'lib:finance-business-plan', 'רכב': 'lib:finance-car-advisor' };
+const FIXED_DEFAULT = { 'נכסים': 'lib:finance-property-pledge-loan', 'עסקים': 'lib:finance-business-plan', 'רכב': 'lib:finance-car-advisor', 'פרטית': 'lib:finance-private-loan' };
 function signFixedOf(c) { if ((c.division || 'finance') !== 'finance') return null; const t = signTypeOf(c), f0 = (S.settings.signFixed || {})[t], f = f0 && f0.key ? f0 : FIXED_DEFAULT[t] ? { key: FIXED_DEFAULT[t], notes: (f0 && f0.notes) || '' } : null; if (!f || !f.key) return null;
   if (String(f.key).startsWith('pdf:') ? !(S.pdfTpls && pdfTplOf(String(f.key).slice(4))) : !signLibrary('finance').some((t) => t.key === f.key)) return null; return f; }
 /* חותמת החברה (דן, 20/10) — מעלים פעם אחת; הרקע מנוקה כאן (פיקסל בהיר = שקוף) והתמונה נחתכת לגבולות הדיו */
@@ -6365,7 +6374,7 @@ function vForms() {
   if (v === 'sent') return head + vSignDocs();
   const id = S.view.clientId, subj = id ? signSubject(id) : null;
   const cl = live(S.clients).filter((c) => inDiv(c) && !['cancelled', 'lost'].includes(c.status) && !isRejected(c)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'he'));
-  const ld = (S.can && !S.can('leads')) ? [] : live(S.leads).filter((l) => (S.division === 'all' || leadDiv(l) === S.division) && (!S.isCenter || l.resp === S.myKey) && isLeadOpen(l) && !l.clientId).sort((a, b) => leadAt(b).localeCompare(leadAt(a))).slice(0, 200);
+  const ld = (S.can && !S.can('leads')) ? [] : live(S.leads).filter((l) => (S.division === 'all' || leadDiv(l) === S.division) && leadVisible(l) && isLeadOpen(l) && !l.clientId).sort((a, b) => leadAt(b).localeCompare(leadAt(a))).slice(0, 200);
   const top = ((S.pdfTpls && S.pdfTpls.top) || []).map((x) => ({ t: pdfTplOf(x.id), n: x.n })).filter((x) => x.t);
   const pick = '<section class="card formpick"><header><h2>למי שולחים?</h2><span class="hint">לקוח או מתעניין — הטופס נשלח עם הפרטים שלו</span></header>' +
     '<label class="fl">לקוח / ליד<select class="f" id="formsSubj"><option value="">בחר לקוח או ליד…</option><option value="__ext">✎ מישהו אחר — הקלדת פרטים ידנית (בלי לשמור במערכת)</option>' +
@@ -9113,7 +9122,7 @@ function vCalls() {
 }
 document.addEventListener('change', (e) => { const k = e.target && e.target.dataset && e.target.dataset.vcf; if (!k) return; S.f[k] = e.target.value; render(); });
 function vLead(id) {
-  const l = S.leads.get(id); if (!l || l.deletedAt || !canSeeDiv(leadDiv(l)) || (S.isCenter && l.resp !== S.myKey)) return '<p class="empty">הליד לא נמצא</p><p><button class="btn" data-tab="leads">← לידים</button></p>';
+  const l = S.leads.get(id); if (!l || l.deletedAt || !canSeeDiv(leadDiv(l)) || !leadVisible(l)) return '<p class="empty">הליד לא נמצא</p><p><button class="btn" data-tab="leads">← לידים</button></p>';
   const w = S.canTask, c = l.clientId && S.clients.get(l.clientId), x = S.intakes.get(l.id), t0 = today();
   const inp = (k, label, type = 'text', attrs = '') => '<label class="fl">' + label + '<input class="f" type="' + type + '" data-leadf="' + k + '" value="' + esc(l[k] || '') + '" ' + attrs + (w ? '' : ' disabled') + '></label>';
   const isRE = leadDiv(l) === 'realestate', noA = ['noanswer', 'אין מענה' + (l.stage === 'noanswer' ? ' (' + (n(l.tries) + 1) + ')' : '') + ' — מעקב מחר'];
@@ -9138,13 +9147,103 @@ function vLead(id) {
         (!isRE && creditable(l) ? '<span class="pill ' + CREDIT_TONE[creditOf(l)] + '">זיכוי: ' + CREDIT_ST[creditOf(l)] + '</span>' : '') + '</div>' +
       (w ? '<div class="seg" style="margin-top:10px" role="group" aria-label="פעולה מהירה">' + quick.map(([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>').join('') + '</div>' : '') +
       (!c && S.canClient && l.stage === 'won' ? '<div class="row" style="margin-top:10px"><select class="f" data-linklead="' + esc(l.id) + '" aria-label="קשר ללקוח" style="max-width:240px"><option value="">או קשר ללקוח קיים…</option>' + live(S.clients).filter((k) => k.status !== 'cancelled').sort((a, b) => String(a.name).localeCompare(String(b.name), 'he')).map((k) => '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>').join('') + '</select></div>' : '') + '</section>' +
-    leadGradeCard(l) + leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + mailsCard(l) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
+    (isRE ? '' : leadVerifyCard(l)) + leadGradeCard(l) + leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + mailsCard(l) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
     '<div class="grid2"><section class="card"><header><h2>יומן והערות</h2><span class="pill muted">' + (l.log || []).length + '</span></header>' +
       (w ? '<div class="row"><textarea class="f grow" id="leadNote" rows="2" placeholder="מה היה בשיחה, מה הצעד הבא…"></textarea><button class="btn primary" data-leadnote="' + esc(l.id) + '">הוסף</button></div>' : '') +
       ((l.log || []).length ? '<ul class="log">' + l.log.map((e) => '<li><time>' + dLabel(dayOf(e.at)) + ' ' + esc(hm(e.at)) + '</time><span class="' + (e.auto ? 'auto' : '') + '">' + linkify(e.text) + ' <span class="hint">· ' + esc(e.who || nameOf(e.by)) + '</span></span></li>').join('') + '</ul>' : '<p class="empty">עוד אין הערות.</p>') +
       (l.note ? '<h3 class="sec">הערות מהטבלה</h3><p style="white-space:pre-wrap">' + esc(l.note) + '</p>' : '') + '</section>' +
     '<section class="card"><header><h2>פרטים</h2></header><div class="row">' + inp('name', 'שם') + inp('phone', 'טלפון', 'tel', 'dir="ltr" inputmode="tel"') + inp('email', 'מייל', 'email', 'dir="ltr"') + inp('city', 'עיר') + '</div>' +
       '<table class="kv" style="margin-top:8px"><tbody>' + D.map(([k, v]) => '<tr><th>' + k + '</th><td>' + esc(v) + '</td></tr>').join('') + '</tbody></table></section></div>';
+}
+/* ═════ אימות פרטים לפני שיחה → הסכם קטן או ליד רותח לניסים (דן 14/12: "רמי מדבר עם הלידים של אפטר יו …") ═════
+   הספק כבר שלח את הפרטים — כאן מאמתים 4–5 שאלות (נכס, הכנסה, הלוואות, כמה צריך, מה בדיוק מחפש) ושומרים ב"הכר את הלקוח".
+   אחר כך — לפי המטרה: הלוואה עסקית / פרטית (עד 150K, בדיקה מהירה) / רכב → מחתימים על הסכם על בסיס הצלחה;
+   איחוד הלוואות / הלוואה כנגד הנכס (או מעל 150K) → "🔥 ליד רותח" לניסים: עובר אליו, משימה עכשיו ווואטסאפ. התסריט נערך בהגדרות. */
+const VQ = [['prop', 'יש לך נכס בבעלותך?', 'yn'], ['income', 'מה ההכנסה החודשית שלך (נטו)?', 'num'], ['loans', 'כמה הלוואות יש לך היום? (סך היתרה ₪)', 'num'], ['pay', 'כמה אתה מחזיר עליהן בחודש?', 'num'], ['amount', 'כמה כסף אתה צריך?', 'num'], ['need', 'מה בדיוק אתה מחפש? תסביר לי', 'text']];
+const VP = [['consolidation', 'איחוד הלוואות', 'hot'], ['property', 'הלוואה כנגד הנכס', 'hot'], ['business', 'הלוואה עסקית', 'sign:עסקים'], ['private', 'הלוואה פרטית — בדיקה מהירה', 'sign:פרטית'], ['car', 'הלוואת רכב', 'sign:רכב']];
+const V_SMALL_MAX = 150000;
+const VS_DEFAULT = { intro: 'היי {שם}, מדבר {אני} מהר-אל פתרונות מימון. השארת אצלנו פנייה לגבי הלוואה — יש לי כמה שאלות קצרות כדי לוודא שהפרטים נכונים.',
+  pitch: 'אנחנו עובדים על בסיס הצלחה בלבד: ההסכם מחייב אותך רק כשיש אישור. אם הצלחנו — קיבלת כסף. עכשיו נתקדם להסכם, ואני מגיש את הבקשה.',
+  hot: 'אני מעביר אותך לניסים, המומחה שלנו לאיחוד הלוואות והלוואות כנגד נכס — הוא יחזור אליך היום ויסביר את ההיגיון.', labels: {}, extra: [] };
+const vsCfg = () => { const x = S.settings.verifyScript || {}; return { ...VS_DEFAULT, ...x, labels: { ...(x.labels || {}) }, extra: Array.isArray(x.extra) ? x.extra.filter(Boolean) : [] }; };
+const vRoute = (purpose, amount) => { const p = VP.find((x) => x[0] === purpose); if (!p) return null; if (p[2] === 'hot') return { kind: 'hot' }; const t = p[2].slice(5);
+  return t !== 'רכב' && n(amount) > V_SMALL_MAX ? { kind: 'hot', why: 'מעל ' + plain(V_SMALL_MAX) + ' — לניסים', alt: t } : { kind: 'sign', type: t }; };
+/* מה כבר ידוע (מהספק / משיחה קודמת) — לאימות */
+function vKnown(l) {
+  const x = S.intakes.get(l.id) || {}, pr = x.property || {}, b0 = (x.borrowers || [])[0] || {}, F = leadFacts(l), v = l.verify || {};
+  return { prop: pr.type ? 'yes' : x.property && pr.type === '' ? 'no' : '', income: b0.income || '', loans: x.balLoans != null && x.balLoans !== '' ? x.balLoans : '', pay: x.oblLoans != null && x.oblLoans !== '' ? x.oblLoans : '', amount: F.amount || '', need: v.need || '', purpose: v.purpose || '' };
+}
+function leadVerifyCard(l) {
+  if (leadDiv(l) !== 'finance') return '';
+  const C = vsCfg(), K = vKnown(l), F = ((S.vf = S.vf || {})[l.id] = S.vf[l.id] || {}), w = S.canTask, v = l.verify || {}, val = (k) => F[k] !== undefined ? F[k] : K[k];
+  const fill = (t) => String(t || '').replace(/\{שם\}/g, String(l.name || '').split(' ')[0] || '').replace(/\{אני\}/g, whoAmI());
+  const lab = (k, d) => C.labels[k] || d, dis = w ? '' : ' disabled';
+  const row = ([k, d, t]) => '<div class="vq"><b>' + esc(lab(k, d)) + '</b>' + (K[k] !== '' && K[k] != null && t !== 'text' ? ' <span class="hint">לפי הספק / שיחה קודמת: ' + esc(t === 'yn' ? (K[k] === 'yes' ? 'כן' : 'לא') : plain(K[k])) + '</span>' : '') +
+    (t === 'yn' ? '<div class="seg" role="group">' + [['yes', 'כן'], ['no', 'לא']].map(([o, tx]) => '<button type="button" data-vq="' + esc(l.id) + '|' + k + '|' + o + '" aria-pressed="' + (val(k) === o) + '"' + dis + '>' + tx + '</button>').join('') + '</div>'
+      : t === 'num' ? '<input class="f num" inputmode="numeric" dir="ltr" data-vi="' + esc(l.id) + '|' + k + '" value="' + esc(val(k) === '' || val(k) == null ? '' : plain(val(k)).replace(/[^\d,]/g, '')) + '" style="max-width:160px"' + dis + '>'
+      : '<textarea class="f" rows="2" data-vi="' + esc(l.id) + '|' + k + '" placeholder="מה הלקוח אמר — במילים שלו"' + dis + '>' + esc(val(k) || '') + '</textarea>') + '</div>';
+  const extra = C.extra.map((q, i) => '<div class="vq"><b>' + esc(q) + '</b><input class="f" data-vi="' + esc(l.id) + '|x' + i + '" value="' + esc(F['x' + i] !== undefined ? F['x' + i] : ((v.extra || {})[q] || '')) + '"' + dis + '></div>').join('');
+  const pur = val('purpose'), R = vRoute(pur, n(String(val('amount') || '').replace(/[^\d.]/g, '')));
+  return '<section class="card" id="vcard"><header><h2>✅ אימות פרטים לפני שיחה</h2>' + (v.at ? '<span class="pill actual">אומת ' + dLabel(dayOf(v.at)) + ' · ' + esc(v.who || '') + '</span>' : '<span class="pill expected">עוד לא אומת</span>') + (l.hot ? '<span class="pill open">🔥 ליד רותח → ' + esc(L.resp[l.hot.to] || l.hot.to) + '</span>' : '') + '</header>' +
+    '<p class="hint" style="margin:-4px 0 8px;white-space:pre-wrap">' + esc(fill(C.intro)) + '</p>' + VQ.map(row).join('') + extra +
+    '<div class="vq"><b>מה הוא רוצה?</b><div class="seg" role="group" style="flex-wrap:wrap">' + VP.map(([k, t]) => '<button type="button" data-vq="' + esc(l.id) + '|purpose|' + k + '" aria-pressed="' + (pur === k) + '"' + dis + '>' + t + '</button>').join('') + '</div></div>' +
+    (R ? '<div class="notice ' + (R.kind === 'hot' ? 'warn' : 'info') + '" style="display:block;margin-top:8px">' + (R.kind === 'hot'
+        ? '<b>🔥 ליד רותח לניסים</b>' + (R.why ? ' <span class="hint">(' + esc(R.why) + ')</span>' : '') + '<p style="margin:4px 0 6px;white-space:pre-wrap">' + esc(fill(C.hot)) + '</p>'
+        : '<b>' + (TYPE_EMOJI[R.type] || '') + ' להחתים על הסכם — ' + esc(R.type) + '</b><p style="margin:4px 0 6px;white-space:pre-wrap">' + esc(fill(C.pitch)) + '</p>') +
+      (w ? '<div class="row" style="gap:6px;flex-wrap:wrap">' + (R.kind === 'hot' ? '<button class="btn small primary" data-vhot="' + esc(l.id) + '">🔥 העבר לניסים — ליד רותח</button>' + (R.alt ? '<button class="btn small" data-vsign="' + esc(l.id) + '|' + esc(R.alt) + '">בכל זאת — הסכם ' + esc(R.alt) + '</button>' : '')
+        : '<button class="btn small primary" data-vsign="' + esc(l.id) + '|' + esc(R.type) + '">✍️ שמור והחתם על הסכם</button><button class="btn small ghost" data-vhot="' + esc(l.id) + '">העבר לניסים</button>') + '</div>' : '') + '</div>' : '') +
+    (w ? '<div class="row" style="margin-top:8px"><button class="btn small" data-vsave="' + esc(l.id) + '">שמור את האימות</button><span class="hint">נשמר ב"הכר את הלקוח" — נכס, הכנסה, הלוואות, סכום, ומה שהוא אמר</span></div>' : '') + '</section>';
+}
+/* שמירה: "הכר את הלקוח" + lead.verify */
+async function vSave(l) {
+  const F = (S.vf || {})[l.id] || {}, K = vKnown(l), val = (k) => F[k] !== undefined ? F[k] : K[k], num = (k) => { const v = String(val(k) ?? '').replace(/[^\d.]/g, ''); return v === '' ? null : Number(v); };
+  const x = JSON.parse(JSON.stringify(intakeDoc(l.id))), pr = { ...(x.property || {}) };
+  if (val('prop') === 'yes' && !pr.type) pr.type = 'other'; if (val('prop') === 'no') pr.type = '';
+  if (val('prop')) x.property = pr;
+  const b = [...(x.borrowers || [{}, {}])]; if (num('income') != null) b[0] = { ...(b[0] || {}), income: num('income') }; x.borrowers = b;
+  if (num('loans') != null) x.balLoans = num('loans'); if (num('pay') != null) x.oblLoans = num('pay');
+  const pur = val('purpose'), rq = { ...(x.request || {}) }; if (num('amount') != null) rq.amount = num('amount');
+  const PUR = { consolidation: 'consolidation', property: 'any', business: 'business', private: 'any' }; if (PUR[pur]) rq.purpose = PUR[pur]; x.request = rq;
+  const need = String(val('need') || '').trim(), C = vsCfg(), extra = {}; C.extra.forEach((q, i) => { const v0 = F['x' + i] !== undefined ? F['x' + i] : ((l.verify || {}).extra || {})[q]; if (String(v0 || '').trim()) extra[q] = String(v0).trim(); });
+  if (need && need !== (l.verify || {}).need) x.freeText = ((x.freeText ? x.freeText + '\n' : '') + dLabel(today()) + ' (' + whoAmI() + '): ' + need).slice(-6000);
+  await write('intakes/' + l.id, { ...x, id: l.id, clientId: l.id, updatedAt: stamp(), by: S.me.id, createdAt: x.createdAt || stamp(), createdBy: x.createdBy || S.me.id });
+  const verify = { at: stamp(), by: S.myKey || S.me.id, who: whoAmI(), purpose: pur || null, need, extra };
+  await leadPatch(l.id, { verify }, '✅ אימות פרטים: ' + [val('prop') ? 'נכס — ' + (val('prop') === 'yes' ? 'כן' : 'לא') : '', num('income') != null ? 'הכנסה ' + plain(num('income')) : '', num('loans') != null ? 'הלוואות ' + plain(num('loans')) : '', num('amount') != null ? 'צריך ' + plain(num('amount')) : '', pur ? (VP.find((p) => p[0] === pur) || [])[1] : ''].filter(Boolean).join(' · ') + (need ? ' · "' + need.slice(0, 160) + '"' : ''));
+  if (S.vf) delete S.vf[l.id]; return { pur, amount: num('amount') };
+}
+/* 🔥 ליד רותח → ניסים: עובר אליו, משימה עכשיו (גבוהה) עם מה שנאמר, ווואטסאפ */
+async function vHot(l) {
+  const r = await vSave(l), to = 'nissim', p = (VP.find((x) => x[0] === r.pur) || [])[1] || 'הלוואה כנגד נכס', need = ((S.leads.get(l.id) || l).verify || {}).need || '';
+  const hot = { to, by: S.myKey || S.me.id, who: whoAmI(), at: stamp(), purpose: r.pur || null };
+  await leadPatch(l.id, { resp: to, hot, ctype: 'נכסים', followUp: today(), fuManual: true }, '🔥 ליד רותח → ' + (L.resp[to] || 'ניסים') + ' (מ' + whoAmI() + '): ' + p, false);
+  const tid = 'hot-' + l.id;
+  await write('tasks/' + tid, { id: tid, title: '🔥 ליד רותח מ' + whoAmI() + ' — ' + (l.name || normPhone(l.phone)) + ': ' + p + (r.amount ? ' · ' + plain(r.amount) : ''), notes: (need ? 'מה הוא אמר: ' + need + '\n' : '') + 'דיבר עכשיו עם ' + whoAmI() + ' — לחזור היום ולסגור עסקת נכס.', resp: to, due: today(), priority: 'high', status: 'open', leadId: l.id, division: 'finance', createdAt: stamp(), createdBy: S.me.id, by: S.myKey || S.me.id });
+  const txt = '🔥 *ליד רותח מ' + whoAmI() + '*\n' + (l.name || '') + ' · ' + normPhone(l.phone) + '\nרוצה: ' + p + (r.amount ? ' · ' + plain(r.amount) : '') + (need ? '\n"' + need.slice(0, 300) + '"' : '') + '\n\n_דיבר עכשיו — לחזור היום. במערכת ← משימות_';
+  const res = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'staffNotify', to, text: txt, dedup: 'hot:' + l.id }) }).then((x) => x.json()).catch(() => ({ ok: false }));
+  toast('🔥 עבר לניסים — משימה להיום' + (res && (res.ok || res.status === 'queued') ? ' + וואטסאפ' : ''), 6000); render();
+}
+/* ✍️ הסכם קטן: הסוג והסכום נכנסים לטופס החתימה של המתעניין; האחוז — נקבע בשיחה, בטופס */
+async function vSign(l, type) {
+  const r = await vSave(l), l2 = S.leads.get(l.id) || l;
+  await write('leads/' + l.id, { ctype: type, sign: { ...(l2.sign || {}), feeMode: 'pct', ...(r.amount ? { amount: String(r.amount) } : {}) }, updatedAt: stamp() }, 'update');
+  const F = (S.signForm = S.signForm || {}); F[l.id] = { ...(F[l.id] || {}), open: true, tpl: undefined, signers: undefined }; render();
+  setTimeout(() => { const det = $('signdet'), el = det || $('signcard'); if (det) det.open = true; if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); toast('נשמר — בחתימה: הסכום כבר ממולא, נשאר לקבוע את האחוז ולשלוח');
+}
+document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.vi; if (!k) return; const [id, q] = k.split('|'); ((S.vf = S.vf || {})[id] = S.vf[id] || {})[q] = e.target.value; });
+document.addEventListener('click', async (e) => { const b = e.target.closest && e.target.closest('[data-vq],[data-vsave],[data-vhot],[data-vsign]'); if (!b || !S.canTask) return;
+  if (b.dataset.vq) { const [id, q, v] = b.dataset.vq.split('|'), F = ((S.vf = S.vf || {})[id] = S.vf[id] || {}); F[q] = F[q] === v ? '' : v; return render(); }
+  const id = (b.dataset.vsave || b.dataset.vhot || b.dataset.vsign || '').split('|')[0], l = S.leads.get(id); if (!l) return; b.disabled = true;
+  try { if (b.dataset.vsave) { await vSave(l); toast('האימות נשמר ב"הכר את הלקוח"'); render(); } else if (b.dataset.vhot) await vHot(l); else await vSign(l, b.dataset.vsign.split('|')[1]); }
+  catch (er) { toast(er.message || 'לא נשמר'); } finally { b.disabled = false; } });
+function verifyScriptCard() {
+  if (!S.isOwner) return ''; const C = vsCfg();
+  return '<section class="card" id="vsCfg"><header><h2>✅ אימות פרטים לפני שיחה — התסריט</h2></header><p class="hint" style="margin:-4px 0 10px">מופיע בכרטיס כל ליד של הר-אל פתרונות. {שם} = השם הפרטי · {אני} = מי שמתקשר. מה שנענה נשמר ב"הכר את הלקוח".</p>' +
+    '<label class="fl full">פתיחה<textarea class="f" rows="2" data-vs="intro">' + esc(C.intro) + '</textarea></label>' +
+    '<h3 class="sec">השאלות (הנוסח שלך)</h3>' + VQ.map(([k, d]) => '<label class="fl full">' + esc(d) + '<input class="f" data-vs="label:' + k + '" value="' + esc(C.labels[k] || '') + '" placeholder="' + esc(d) + '"></label>').join('') +
+    '<label class="fl full">שאלות נוספות — שורה לכל שאלה (נשמרות בכרטיס הליד)<textarea class="f" rows="3" data-vs="extra">' + esc(C.extra.join('\n')) + '</textarea></label>' +
+    '<label class="fl full">אחרי ההסבר — להחתים (הלוואה עסקית / פרטית עד ' + plain(V_SMALL_MAX) + ', רכב)<textarea class="f" rows="3" data-vs="pitch">' + esc(C.pitch) + '</textarea></label>' +
+    '<label class="fl full">ליד רותח — מעבירים לניסים (איחוד הלוואות / כנגד נכס / מעל ' + plain(V_SMALL_MAX) + ')<textarea class="f" rows="2" data-vs="hot">' + esc(C.hot) + '</textarea></label>' +
+    '<div class="row"><button class="btn small primary" data-act="vsSave">שמור</button></div></section>';
 }
 function leadSetStatus(l, key) {
   const { _label, ...sp } = stagePatch(l, key), d = stageDefs(leadDiv(l)).find((x) => x.key === key), zr = d && n(d.reach) >= 2;
@@ -12224,7 +12323,7 @@ function vSettings() {
     '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span>' + (w ? '<button class="btn small" data-act="newLink">+ קישור</button>' : '') + '</header>' + linksBlock(false) + '</section>' +
     investSepCard() + '<div class="grid2">' + list('partnersRE', 'שותפי הר-אל השקעות', 'לחלוקת 33/33/33 ולרישום משיכות.') + list('partnersFin', 'שותפי הר-אל פתרונות', 'משיכות של דן; ניסים מקבל דרך מקדמות.') + '</div>' +
     '<div class="grid3">' + list('tags', 'תגיות לקוח', 'מופיעות כהצעה בכרטיס הלקוח.') + list('sources', 'מקורות הגעה', 'פייסבוק, המלצה, גוגל, שותף.') + list('platforms', 'פלטפורמות שיווק', 'נכנסות לבד מקובץ לידים שמועלה.') + '</div>' +
-    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + waOfficeCard() + leadApiCard() + vcStatusCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + commRulesCard() + reCfgCard() +
+    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + waOfficeCard() + leadApiCard() + vcStatusCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + verifyScriptCard() + commRulesCard() + reCfgCard() +
     (!S.isDan ? '' : '<section class="card"><header><h2>סיסמה</h2>' + (s.lock && s.lock.hash ? '<span class="pill actual">מוגדרת</span>' : '<span class="pill open">לא מוגדרת</span>') + '</header><p class="hint" style="margin:-4px 0 10px">נועלת את המערכת במכשיר אחרי 30 דקות בלי פעילות, ופותחת את "פרייבט". נשמר רק גיבוב — אי אפשר לשחזר את הסיסמה, רק להחליף.</p>' +
       (w ? '<form class="row" id="pwForm" autocomplete="off">' + (s.lock && s.lock.hash ? '<input class="f" type="password" id="pwOld" placeholder="סיסמה נוכחית" aria-label="סיסמה נוכחית" autocomplete="current-password">' : '') + '<input class="f" type="password" id="pwNew" placeholder="סיסמה חדשה (8 תווים לפחות)" aria-label="סיסמה חדשה" autocomplete="new-password"><button class="btn" type="submit">שמור סיסמה</button></form>' : '') + '</section>') +
     vAutomations() +
@@ -12944,14 +13043,21 @@ function usersCard() {
     (shown.length ? '<div class="tlist">' + shown.map(row).join('') + '</div>' : '<p class="empty">אין משתמשים.</p>') + form + '</section>';
 }
 /* עמודה לכל אזור, שורה לכל משתמש. וי = רואה את האזור בתפריט ובדשבורד. כספים / לוח בקרה / הנה״ח — רק דן מסמן. */
+/* דן 14/12: "רמי עובד רק על אפטר יו" — users[].leadSup */
+const leadSupSel = (u) => { const opts = [...new Set(['אפטר יו', 'אבינועם', ...monthlySups(), ...(u.leadSup ? [u.leadSup] : [])])], lock = !canManageUser(u);
+  return '<select class="f small" data-leadsup="' + esc(normUser(u.username)) + '" aria-label="' + esc((u.label || u.username) + ' — לידים של ספק') + '"' + (lock ? ' disabled' : '') + '><option value="">הכל</option>' + opts.map((x) => '<option' + (u.leadSup === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>'; };
+document.addEventListener('change', async (e) => { const el = e.target && e.target.closest && e.target.closest('[data-leadsup]'); if (!el) return;
+  const us = S.settings.users || [], u = us.find((x) => normUser(x.username) === el.dataset.leadsup); if (!u || !S.canManageUsers || !canManageUser(u)) return toast('אין לך הרשאה לשנות את זה');
+  const rec = { ...u, setAt: stamp(), setBy: S.myKey || null }; if (el.value) rec.leadSup = el.value; else delete rec.leadSup;
+  await write('settings/main', { users: us.map((x) => (x === u ? rec : x)) }, 'update'); toast((u.label || u.username) + ' — ' + (el.value ? 'רק לידים של ' + el.value + ' (שעוד לא שויכו) ושלו' : 'כל הלידים')); });
 function permMatrix(us) {
   if (!S.canManageUsers || !us.length) return '';
   const cols = AREAS.filter(([k]) => k !== 'day');
   const cell = (u, k) => { const on = permsOf(u, userRole(u)).includes(k), lock = !canManageUser(u) || (DAN_GRANT.includes(k) && !S.isDan);
     return '<td><input type="checkbox" data-perm="' + esc(normUser(u.username)) + '|' + k + '"' + (on ? ' checked' : '') + (lock ? ' disabled' : '') + ' aria-label="' + esc((u.label || u.username) + ' — ' + (AREAS.find((a) => a[0] === k) || [])[1]) + '"></td>'; };
-  return '<h3 class="sec">הרשאות לפי אזור</h3><div class="scroll"><table class="permx"><thead><tr><th scope="col">משתמש</th>' + cols.map(([k, l]) => '<th scope="col"' + (DAN_GRANT.includes(k) ? ' class="dan"' : '') + '><button type="button" class="xlink" data-areainfo="' + k + '" title="' + esc(AREA_INFO[k].sees) + '" aria-label="' + esc(l) + ' — מה כוללת ההרשאה">' + esc(l) + (DAN_GRANT.includes(k) ? ' 🔒' : '') + ' ⓘ</button></th>').join('') + '</tr></thead><tbody>' +
-    '<tr><th scope="row">דן</th>' + cols.map(() => '<td><input type="checkbox" checked disabled aria-label="דן — הכל"></td>').join('') + '</tr>' +
-    us.map((u) => '<tr><th scope="row">' + esc(u.label || L.resp[u.resp] || u.username) + '<div class="hint">' + esc(ROLES[userRole(u)].label) + '</div></th>' + cols.map(([k]) => cell(u, k)).join('') + '</tr>').join('') +
+  return '<h3 class="sec">הרשאות לפי אזור</h3><div class="scroll"><table class="permx"><thead><tr><th scope="col">משתמש</th>' + cols.map(([k, l]) => '<th scope="col"' + (DAN_GRANT.includes(k) ? ' class="dan"' : '') + '><button type="button" class="xlink" data-areainfo="' + k + '" title="' + esc(AREA_INFO[k].sees) + '" aria-label="' + esc(l) + ' — מה כוללת ההרשאה">' + esc(l) + (DAN_GRANT.includes(k) ? ' 🔒' : '') + ' ⓘ</button></th>').join('') + '<th scope="col" title="דן 14/12: עובד שעובד רק על ספק אחד (רמי — אפטר יו) רואה רק את הלידים שלו">לידים של ספק</th></tr></thead><tbody>' +
+    '<tr><th scope="row">דן</th>' + cols.map(() => '<td><input type="checkbox" checked disabled aria-label="דן — הכל"></td>').join('') + '<td>הכל</td></tr>' +
+    us.map((u) => '<tr><th scope="row">' + esc(u.label || L.resp[u.resp] || u.username) + '<div class="hint">' + esc(ROLES[userRole(u)].label) + '</div></th>' + cols.map(([k]) => cell(u, k)).join('') + '<td>' + leadSupSel(u) + '</td></tr>').join('') +
     '</tbody></table></div>' + areaGuide() + '<p class="hint" style="margin:4px 0 12px">שינוי נשמר מיד. התפריט והדשבורד של המשתמש נבנים לפי הווי שלו; השרת חוסם גם את הנתונים עצמם. 🔒 = רק דן נותן (כסף). פרייבט וסנכרון הבנק — דן בלבד, תמיד. "היום שלי" פתוח לכולם.</p>';
 }
 const areaLabel = (k) => k === 'private' ? 'פרייבט' : ({ day: 'היום שלי', service: 'פניות שירות', lenders: 'גופים ומימון', books: 'הנהלת חשבונות' })[k] || (AREAS.find((a) => a[0] === k) || [])[1] || k;
@@ -16879,6 +16985,8 @@ document.addEventListener('click', async (e) => {
           for (const id of [...SEL]) { const l = S.leads.get(id); if (!l || stKey(l) === key) continue; await leadSetStatus(l, key); k++; }
           SEL.clear(); toast(k + ' לידים עודכנו ל' + lbl); return render(); }
         case 'poolAlloc': return poolAlloc();
+        case 'vsSave': { const o = { ...vsCfg() }; document.querySelectorAll('[data-vs]').forEach((t) => { const k = t.dataset.vs; if (k.startsWith('label:')) { const q = k.slice(6); if (t.value.trim()) o.labels[q] = t.value.trim(); else delete o.labels[q]; } else if (k === 'extra') o.extra = t.value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 10); else o[k] = t.value.trim() || VS_DEFAULT[k]; });
+          await write('settings/main', { verifyScript: o }, 'update'); return toast('התסריט נשמר'); }
         case 'scriptSave': { const o = { ...(S.settings.callScripts || {}) }; document.querySelectorAll('[data-script]').forEach((t) => { o[t.dataset.script] = t.value; }); await write('settings/main', { callScripts: o }, 'update'); return toast('התסריט נשמר'); }
         case 'stReset': { const div = $('stTable').dataset.div; const o = { ...(S.settings.statusSets || {}) }; delete o[div]; await write('settings/main', { statusSets: o }, 'update'); return toast('חזרה לברירת המחדל'); }
         case 'simAdd': case 'simPreset': { const cid = S.view.clientId, x = JSON.parse(JSON.stringify(intakeDoc(cid))); x.sim = { ...SIM_DEFAULT(), ...(x.sim || {}) };
