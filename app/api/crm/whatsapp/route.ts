@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { noMoney, staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
+import { staffHasMoney } from '@/lib/crm/auth'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
 import { deleteChat, sendWa } from '@/lib/crm/whatsapp'
 import { saveWaDoc } from '@/lib/crm/wa-docs'
@@ -81,6 +83,14 @@ export async function POST(req: Request) {
     const text = String(b.text ?? '').trim().slice(0, 3500); if (!text) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
     const r = await sendWa({ phone: to, text, by: s.k, dedup: b.dedup ? 'owner:' + String(b.dedup).slice(0, 200) : undefined }, new Date())
     return NextResponse.json(r, { status: r.ok || r.status === 'queued' ? 200 : 422 })
+  }
+  /* הודעה לאיש צוות (דן 14/12: "ליד רותח מרמי לניסים") — רק למספר של איש צוות שמוגדר בהגדרות, לא למספר חופשי. בלי סכומים למי שטכני בלבד */
+  if (b && b.action === 'staffNotify') {
+    const st = (await crmSettings()) as never, key = String((b as { to?: string }).to ?? ''), to = staffAll(st as StaffSettings).find((x) => x.key === key)
+    if (!to) return NextResponse.json({ ok: false, error: 'אין נייד ל' + key + ' בהגדרות' }, { status: 412 })
+    const text0 = String(b.text ?? '').trim().slice(0, 3500); if (!text0) return NextResponse.json({ ok: false, error: 'אין מה לשלוח' }, { status: 400 })
+    const r = await sendWa({ phone: to.phone, text: staffHasMoney(st, key) ? text0 : noMoney(text0), by: 'wa-notify', dedup: b.dedup ? 'notify:' + key + ':' + String(b.dedup).slice(0, 200) : undefined }, new Date())
+    return NextResponse.json(r, { status: r.ok || r.status === 'queued' || r.dup ? 200 : 422 })
   }
   /* 🌙 דופק מהדף (כל דקה כשה-CRM פתוח אחרי 17:00) — כי התזמון של GitHub מאחר בשעות. אותה פעולה כמו הג'וב wa_eod; כפילויות נחסמות בתיבת היוצא */
   if (b && b.action === 'eodTick') {
