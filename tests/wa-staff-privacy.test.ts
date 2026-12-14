@@ -22,10 +22,27 @@ describe('בלי סכומים', () => {
   })
 })
 describe('גישה לכספים', () => {
-  it('דן ושותף — כן; הדס (מנהלת) — לא, אלא אם דן פתח לה', () => {
+  it('דן ושותף — כן; הדס — לא (גם עם הרשאה); אחר — לפי ההרשאה', () => {
     expect(staffHasMoney(S as never, 'dan')).toBe(true)
     expect(staffHasMoney(S as never, 'nissim')).toBe(true)
     expect(staffHasMoney(S as never, 'hadas')).toBe(false)
-    expect(staffHasMoney({ users: [{ username: 'hadas', resp: 'hadas', perms: { money: true } }] } as never, 'hadas')).toBe(true)
+    expect(staffHasMoney({ users: [{ username: 'avi', resp: 'avi', perms: { money: true } }] } as never, 'avi')).toBe(true)
+    expect(staffHasMoney({ users: [{ username: 'hadas', resp: 'hadas', perms: { money: true } }] } as never, 'hadas')).toBe(false) /* דן 14/12: הדס — תמיד בלי כספים */
+  })
+})
+
+import { techOnly } from '@/lib/crm/auth'
+import { eodCfg } from '@/lib/rules/wa-eod'
+describe('סיכום הערב — הדס תמיד תפעולית (דן 14/12: "עדיין שולח להדס דוח מלא")', () => {
+  it('הדס שסומנה בסיכום המלא — עוברת לתפעול; דן וניסים נשארים', () => {
+    const c = eodCfg({ to: ['dan', 'nissim', 'hadas'], opsTo: [] })
+    expect(c.to).toEqual(['dan', 'nissim']); expect(c.opsTo).toEqual(['hadas'])
+    expect(eodCfg({}).opsTo).toEqual(['hadas'])
+  })
+  it('טכני בלבד גובר על תפקיד והרשאות: הדס עם תפקיד שותף / הרשאת כספים — עדיין בלי כספים', () => {
+    const s = { users: [{ username: 'hadas', resp: 'hadas', role: 'partner', perms: { money: true } }], waEod: { opsTo: ['hadas', 'avi'] } }
+    expect(techOnly(s as never, 'hadas')).toBe(true); expect(staffHasMoney(s as never, 'hadas')).toBe(false)
+    expect(techOnly(s as never, 'avi')).toBe(true); expect(techOnly(s as never, 'dan')).toBe(false); expect(techOnly(s as never, 'nissim')).toBe(false)
+    expect(staffHasMoney(s as never, 'nissim')).toBe(true)
   })
 })

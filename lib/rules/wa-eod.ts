@@ -8,10 +8,13 @@
    (עד 20:00 הכי מאוחר), והיא עונה; לקראת השעה — תזכורת, ובשעה — ההודעות". opsTo = מי מקבל את הגרסה התפעולית */
 export interface EodCfg { on: boolean; time: string; to: string[]; gapMin: number; opsTo: string[]; opsTime: string; opsLatest: string }
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/
+/** טכני בלבד תמיד — לא מקבלים את הסיכום המלא (שיווק וכספים) */
+export const EOD_TECH = ['hadas']
 export function eodCfg(s: Partial<EodCfg> | null | undefined): EodCfg {
   const x = s || {}, t = HM.test(String(x.time ?? '')) ? String(x.time) : '20:00'
-  const to = Array.isArray(x.to) && x.to.length ? x.to.map(String).filter(Boolean) : ['dan', 'nissim']
-  const opsTo = Array.isArray(x.opsTo) ? x.opsTo.map(String).filter((k) => k && !to.includes(k)) : ['hadas'].filter((k) => !to.includes(k))
+  /* דן 14/12: הדס — תמיד סגירת יום תפעולית בלבד. גם אם סומנה בסיכום המלא — עוברת לתפעול, לא לכספים */
+  const to0 = Array.isArray(x.to) && x.to.length ? x.to.map(String).filter(Boolean) : ['dan', 'nissim'], to = to0.filter((k) => !EOD_TECH.includes(k))
+  const opsTo = [...new Set([...(Array.isArray(x.opsTo) ? x.opsTo.map(String) : ['hadas']), ...to0.filter((k) => EOD_TECH.includes(k))])].filter((k) => k && !to.includes(k))
   const opsTime = HM.test(String(x.opsTime ?? '')) ? String(x.opsTime) : '17:30', opsLatest0 = HM.test(String(x.opsLatest ?? '')) ? String(x.opsLatest) : '20:00'
   return { on: x.on !== false, time: t, to, gapMin: Math.min(120, Math.max(1, Math.round(Number(x.gapMin) || 10))), opsTo, opsTime, opsLatest: opsLatest0 < opsTime ? opsTime : opsLatest0 }
 }

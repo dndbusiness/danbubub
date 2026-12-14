@@ -12,7 +12,7 @@ import { writeDoc } from '@/lib/crm/store'
 import { sendWa } from '@/lib/crm/whatsapp'
 import { staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
 import { noMoney } from '@/lib/rules/wa-docs'
-import { staffHasMoney } from '@/lib/crm/auth'
+import { staffHasMoney, techOnly } from '@/lib/crm/auth'
 import { askWhenText, newTaskText, eodCfg, eodParts, hmMinus, isContinue, opsParts, parsePriority, parseWhen, priorityAck, remindText, shiftHours, whenAck, type EodCfg, type EodData, type EodTask } from '@/lib/rules/wa-eod'
 
 type Doc = Record<string, unknown>
@@ -156,7 +156,7 @@ export async function eodTick(now: Date, opts: { force?: boolean; only?: string 
   if (!cfg.on && !opts.force) return { started, advanced, skipped: { all: 'כבוי' } }
   const staff = staffAll(s as StaffSettings)
   /* תפעול (הדס): ב-opsTime שואלים מתי לסכם; תזכורת 10 דקות לפני השעה שנבחרה; בשעה — שני החלקים. opsLatest — הכי מאוחר */
-  for (const key of cfg.opsTo) {
+  for (const key of [...new Set([...cfg.opsTo, ...staff.filter((x) => techOnly(s as never, x.key) && cfg.to.includes(x.key)).map((x) => x.key)])]) {
     if (opts.only && key !== opts.only) continue
     const st = staff.find((x) => x.key === key); if (!st) { skipped[key] = 'אין טלפון (הגדרות)'; continue }
     if (!opts.force && hm < cfg.opsTime) continue
@@ -177,9 +177,13 @@ export async function eodTick(now: Date, opts: { force?: boolean; only?: string 
       else if (!d.reminded && hm >= hmMinus(at, 10)) { await sendWa({ phone: String(d.phone), text: remindText(at), by: 'wa-eod', dedup: 'eod-remind:' + id + ':' + at }, now); await writeDoc('waEod/' + id, 'update', { reminded: now.toISOString() }) }
     }
   }
+  const techPhones = new Set(staff.filter((x) => techOnly(s as never, x.key)).map((x) => x.phone))
   if (opts.force || hm >= cfg.time) for (const key of cfg.to) {
     if (opts.only && key !== opts.only) continue
     const st = staff.find((x) => x.key === key); if (!st) { skipped[key] = 'אין טלפון (הגדרות)'; continue }
+    /* דן 14/12: "עדיין שולח להדס דוח סוף יום מלא" — מי שטכני בלבד (או שהנייד שלו שמור גם אצל מישהו אחר) לא מקבל את הסיכום המלא; הוא מקבל את הגרסה התפעולית בזרימה שלו */
+    if (techOnly(s as never, key)) { skipped[key] = 'טכני בלבד — מקבל את סגירת היום התפעולית'; continue }
+    if (techPhones.has(st.phone)) { skipped[key] = 'הנייד שמור גם אצל איש צוות טכני — לא נשלח'; continue }
     const id = today + '-' + key + (opts.force ? '-m' + now.getTime() : '')
     if (await docById('waEod', id)) continue
     /* מי שאין לו גישה לכספים (דן 13/12) — גם אם נוסף לרשימה הזו, מקבל רק את הגרסה התפעולית, בלי סכומים */
