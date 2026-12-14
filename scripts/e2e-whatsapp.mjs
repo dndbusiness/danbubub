@@ -52,6 +52,8 @@ try {
   const r1b = await (await hook(msg('wamid.IN1'))).json()
   assert(r1b.messages === 0, 'אותו webhook שוב — 0 הודעות חדשות')
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
+  /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   await page.waitForFunction((ph) => S.waChats.has(ph) && S.leads.has(S.waChats.get(ph).leadId), LOCAL, { timeout: 15000 })
   leadId = await page.evaluate((ph) => S.waChats.get(ph).leadId, LOCAL)
   const lead = await page.evaluate((id) => S.leads.get(id), leadId)

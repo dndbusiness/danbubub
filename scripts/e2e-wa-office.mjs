@@ -43,6 +43,8 @@ const CA = 'e2eof-a-' + RUN, CB = 'e2eof-b-' + RUN, CC = 'e2eof-c-' + RUN, TA = 
 let saved = null
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
+  /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', waOffice: S.settings.waOffice || null }))
   const D = await page.evaluate(() => ({ t: today(), y: addDays(today(), -1), tm: addDays(today(), 1) }))
   await page.evaluate(async ([SK, STAFF, OWNER, CA, CB, CC, TA, TB, D]) => {

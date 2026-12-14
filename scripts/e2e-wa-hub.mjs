@@ -3,7 +3,7 @@
  * Green-API מדומה על 127.0.0.1:4597; השרת כמו ב-e2e-wa-green. לידים ← 💬 וואטסאפ:
  * 🏦 גוף (איש קשר "גופי מימון") כותב עם שם לקוח → לא ליד, "🏦 עדכון מ… בוואטסאפ" בכרטיס הלקוח, בלשונית הגופים · מספר לא מוכר → "לא משויכות" → שייך ללקוח →
  * ההודעה הבאה ישר לכרטיס, בלי ליד חדש · מסע לקוח: תיק נכנס לאיסוף מסמכים → הודעה עם השם ורשימת המסמכים "לאישור" → עריכה → שלח → נשלחה מהמספר של העסק + ביומן ·
- * מצב אוטומטי: הגשה → נשלחה לבד · דלג. נתונים סינתטיים; הכל חוזר בסוף. CHROMIUM=<נתיב>
+ * אין מצב אוטומטי (דן 14/12): הגשה → לאישור, לא נשלחת עד "שלח" · דלג. נתונים סינתטיים; הכל חוזר בסוף. CHROMIUM=<נתיב>
  */
 import { chromium } from 'playwright'
 import { readFileSync, existsSync } from 'node:fs'
@@ -41,6 +41,8 @@ let saved = null; const extraLeads = []
 const hub = async (tab) => { await page.evaluate((t) => { S.division = 'finance'; S.f.leadView = 'wa'; S.f.waTab = t; go('leads') }, tab); await page.waitForTimeout(500) }
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
+  /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   saved = await page.evaluate(() => ({ waJourney: S.settings.waJourney || null }))
   await page.evaluate(async ([CX, CY, CJ, CT, PF, PJ]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'signed_collecting_docs', log: [] }
     await write('clients/' + CX, { id: CX, name: 'אבי בדיקתקרן', phone: '0543339901', ...base })
@@ -83,12 +85,15 @@ try {
   const sent = sentTo(W(PJ)); assert(sent.length === 1 && /^שלום נועה,/.test(sent[0]) && sent[0].endsWith('תודה, דן'), 'נשלח מהמספר של העסק — עם העריכה')
   await page.waitForFunction((CJ) => (S.clients.get(CJ).log || []).some((x) => /💬 מסע לקוח — אחרי החתימה/.test(x.text)), CJ, { timeout: 20000 }); assert(true, 'ביומן הלקוח')
 
-  step('מצב אוטומטי: הגשה → נשלחה לבד; מה שלא רוצים — דלג')
-  await page.click('[data-jmode="auto"]'); await page.waitForFunction(() => S.settings.waJourney && S.settings.waJourney.mode === 'auto')
+  step('דן 14/12: אין מצב אוטומטי — הגשה → מוצעת לאישור, לא יוצאת עד שמאשרים')
+  assert(!(await page.$('[data-jmode="auto"]')), 'אין כפתור "אוטומטי" — כל הודעה לאישור')
+  await page.evaluate(async () => { await write('settings/main', { waJourney: { ...(S.settings.waJourney || {}), mode: 'auto' } }, 'update') }) /* גם הגדרה ישנה של "אוטומטי" — לא שולחת */
   await page.evaluate(async (CJ) => { await procEnter(S.clients.get(CJ), 'submit') }, CJ)
+  await page.waitForFunction((CJ) => (S.waJourneyQ.get('jr-' + CJ + '-submit') || {}).status === 'pending', CJ, { timeout: 20000 }); await page.waitForTimeout(1500)
+  assert(!sentTo(W(PJ)).some((m) => /הוגש לגופי המימון/.test(m)), 'ההודעה מחכה לאישור — לא נשלחה לבד (גם עם mode: auto ישן בהגדרות)')
+  await page.waitForSelector('[data-jqsend="jr-' + CJ + '-submit"]', { timeout: 20000 }); await page.click('[data-jqsend="jr-' + CJ + '-submit"]')
   await page.waitForFunction((CJ) => (S.waJourneyQ.get('jr-' + CJ + '-submit') || {}).status === 'sent', CJ, { timeout: 20000 })
-  assert(sentTo(W(PJ)).some((m) => /הוגש לגופי המימון/.test(m)), 'נשלחה אוטומטית: "התיק שלך הוגש לגופי המימון"')
-  await page.click('[data-jmode="approve"]'); await page.waitForFunction(() => S.settings.waJourney.mode === 'approve')
+  assert(sentTo(W(PJ)).some((m) => /הוגש לגופי המימון/.test(m)), 'אחרי "שלח" — נשלחה')
   await page.evaluate(async (CJ) => { await procEnter(S.clients.get(CJ), 'conds') }, CJ)
   await page.waitForSelector('[data-jqskip="jr-' + CJ + '-conds"]', { timeout: 20000 }); await page.click('[data-jqskip="jr-' + CJ + '-conds"]')
   await page.waitForFunction((CJ) => S.waJourneyQ.get('jr-' + CJ + '-conds').status === 'skipped', CJ)

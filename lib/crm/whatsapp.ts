@@ -15,7 +15,8 @@ import { fromWa, parseWebhook, waConfig, windowOpen, type WaIn } from '@/lib/rul
 import { parseGreen, type GreenMsg } from '@/lib/rules/wa-green'
 import { greenApiConfig } from '@/lib/outbox/green-api'
 import { clientDocIn, leadDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
-import { isDoc } from '@/lib/rules/wa-docs'
+import { isDoc, staffOf, type StaffSettings } from '@/lib/rules/wa-docs'
+import { ilHm, inQuiet, isAutoBy, quietCfg, quietText } from '@/lib/rules/wa-quiet'
 import { ackClient, leadBot } from '@/lib/crm/wa-bot'
 import { warmInbound } from '@/lib/crm/wa-warm'
 import { buildIndex, matchMail } from '@/lib/rules/mail-clients'
@@ -188,6 +189,9 @@ export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: 
   const phone = fromWa(o.phone); if (!/^0\d{8,9}$/.test(phone)) return { ok: false, error: 'מספר טלפון לא תקין' }
   const chat = await docById('waChats', phone), tpl = o.template && o.template.name ? o.template : null, text = String(o.text || '').trim()
   if (!tpl && !text) return { ok: false, error: 'אין מה לשלוח' }
+  /* דן 14/12: אחרי 20:30 (עד 08:00) — בלי הודעות אוטומטיות ללקוחות. לצוות ולמה שאדם שולח בעצמו — כן. לא נכנס לתור (ננסה שוב בבוקר) */
+  if (isAutoBy(o.by)) { const st = await docById('settings', 'main'), q = quietCfg(st?.waQuiet as never)
+    if (inQuiet(ilHm(now), q) && !staffOf(st as StaffSettings, phone)) return { ok: false, status: 'quiet', error: quietText(q) } }
   if (tpl && green) return { ok: false, error: 'תבניות — רק בחיבור הרשמי של Meta. ב-Green-API שולחים הודעה רגילה' }
   if (!tpl && !green && !windowOpen(chat?.lastInAt as string, now.getTime())) return { ok: false, error: 'עברו 24 שעות מההודעה האחרונה של הלקוח (או שהוא עוד לא כתב) — אפשר לשלוח רק תבנית מאושרת' }
   const local = 'out-' + randomUUID(), shown = tpl ? (tpl.body || ('תבנית: ' + tpl.name)).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, i) => (tpl.params || [])[Number(i) - 1] ?? m) : text
