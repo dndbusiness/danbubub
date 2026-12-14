@@ -117,9 +117,20 @@ const ROLE_AREAS: Record<string, string[]> = { admin: ['day', 'leads', 'export',
 /** אוספים שאזור פותח: מי שאין לו את האזור לא מקבל אותם מהשרת ולא כותב אליהם */
 export const AREA_COLLS: Record<string, string[]> = { money: ['planned', 'expenses', 'payroll', 'reExpenses', 'rePlanned', 'leadBills'], marketing: ['campaigns', 'kaveretPool'] }
 
-/** איש צוות שרואה כספים בוואטסאפ: דן, שותף, או מי שדן פתח לו את הכספים. התפקיד כמו בדף: role שנשמר, אחרת ניסים = שותף, הדס = מנהלת, השאר = מוקד */
+/**
+ * "טכני בלבד" בוואטסאפ (דן 13–14/12: "הדס — רק דברים טכניים, בלי כספים, כפי שהגדרתי"): הדס תמיד, וכל מי שמסומן לתפעול בכרטיס 🌙 (waEod.opsTo).
+ * גובר על תפקיד והרשאות — גם אם סומנה בטעות לסיכום המלא או קיבלה תפקיד אחר. דן — אף פעם.
+ */
+export function techOnly(settings: Settings | null | undefined, key: string): boolean {
+  if (key === 'dan') return false
+  if (key === 'hadas') return true
+  const ops = ((settings as { waEod?: { opsTo?: unknown } } | null | undefined)?.waEod?.opsTo)
+  return Array.isArray(ops) ? ops.includes(key) : false
+}
+/** איש צוות שרואה כספים בוואטסאפ: דן, שותף, או מי שדן פתח לו את הכספים — ולא מי שמוגדר טכני בלבד. התפקיד כמו בדף: role שנשמר, אחרת ניסים = שותף, הדס = מנהלת, השאר = מוקד */
 export function staffHasMoney(settings: Settings | null | undefined, key: string): boolean {
   if (key === 'dan') return true
+  if (techOnly(settings, key)) return false
   const u = (settings?.users ?? []).find((x) => userKeyOf(x) === key && !(x as { deletedAt?: string | null }).deletedAt)
   const r0 = (u as { role?: string } | undefined)?.role, role = (r0 && r0 in ROLE_AREAS ? r0 : key === 'nissim' ? 'partner' : key === 'hadas' ? 'admin' : 'center') as CrmRole
   return role === 'partner' || permsOf(u, role).includes('money') /* שותף (ניסים) — מקבל את הכספים בסיכום היום (דן 9/12) */

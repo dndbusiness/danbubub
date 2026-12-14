@@ -47,7 +47,7 @@ try {
   /* שאר המשימות הפתוחות של דן במסד המקומי — נשאיר; אנחנו בודקים את שלנו לפי השם */
   await page.evaluate(async ([I, PD, PN, PH]) => {
     const now = stamp(), td = today(), y = addDays(td, -1)
-    await write('settings/main', { waEod: { on: true, time: '00:00', to: ['dan', 'nissim'], gapMin: 10, opsTo: ['hadas'], opsTime: '00:00', opsLatest: '23:59' }, ownerPhone: PD, notifyPhones: { ...(S.settings.notifyPhones || {}), nissim: PN, hadas: PH }, waOffice: { on: false } }, 'update')
+    await write('settings/main', { waEod: { on: true, time: '00:00', to: ['dan', 'nissim', 'hadas'], gapMin: 10, opsTo: [], opsTime: '00:00', opsLatest: '23:59' } /* דן 14/12: המקרה הגרוע — הדס סומנה בסיכום המלא ולא בתפעול; עדיין רק תפעולי */, ownerPhone: PD, notifyPhones: { ...(S.settings.notifyPhones || {}), nissim: PN, hadas: PH }, waOffice: { on: false } }, 'update')
     const T = (i, extra) => write('tasks/' + I.tasks[i], { id: I.tasks[i], status: 'open', priority: 'normal', createdAt: now, division: 'finance', ...extra })
     await T(0, { title: 'EOD להגיש את יוסי למכלול', resp: 'dan', due: y }); await T(1, { title: 'EOD לחזור לכהן', resp: 'dan', due: td }); await T(2, { title: 'EOD שמאות לוי', resp: 'dan' })
     await T(3, { title: 'EOD להתקשר לשמאי', resp: 'nissim', due: td }); await T(4, { title: 'EOD בוצעה היום', resp: 'nissim', status: 'done', doneAt: now, doneBy: 'nissim' })
@@ -103,6 +103,7 @@ try {
   step('🛠 הדס — סגירת יום תפעולית: "מתי נסכם?" → שעה → תזכורת → 2 חלקים → דיווח → עותק לדן')
   const toH = () => got.filter((g) => /sendMessage/.test(g.u) && g.body.chatId === '972' + PH.slice(1) + '@c.us').map((g) => g.body.message)
   assert(/מתי נסכם\?/.test(toH()[0] || '') && /עד 23:59 הכי מאוחר/.test(toH()[0]), 'ב-17:30 (בבדיקה 00:00): "מתי נסכם?" להדס')
+  assert(!toH().some((m) => /מכירות ושיווק|כספים|יתרה בבנק|₪/.test(m)), 'דן 14/12: הדס סומנה גם בסיכום המלא — ולא קיבלה אותו (בלי שיווק, בלי כספים, בלי ₪)')
   await hook(PH, 'הדס', 'בעוד חצי שעה'); await new Promise((x) => setTimeout(x, 800))
   assert(/^👍 נסכם ב-\*\d\d:\d\d\*\. אזכיר לך 10 דקות לפני\.$/.test(toH().pop()), 'תשובה "בעוד חצי שעה" → "נסכם ב-…, אזכיר 10 דקות לפני"')
   const hhmm = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + ms))

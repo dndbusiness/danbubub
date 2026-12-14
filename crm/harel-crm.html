@@ -9788,9 +9788,10 @@ function eodSnapTick() {
   try { const x = eodFinSnap(), sig = JSON.stringify([x.day, x.exp, x.incSure, x.incLikely, x.endBal, x.incMonth]); if (sig === S._eodSnapSig) return; S._eodSnapSig = sig; write('private/eodFin', { id: 'eodFin', ...x }, 'set').catch(() => {}); } catch (e) {}
 }
 const eodCur = () => { const x = (S._eodLocal && Date.now() - S._eodLocal.t < 8000 ? S._eodLocal.N : S.settings.waEod) || {};
-  const hm = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? v : d, to = Array.isArray(x.to) && x.to.length ? x.to : ['dan', 'nissim'];
+  /* דן 14/12: הדס — תמיד תפעול בלבד (כמו lib/rules/wa-eod.ts: EOD_TECH) */
+  const hm = (v, d) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? v : d, to0 = Array.isArray(x.to) && x.to.length ? x.to : ['dan', 'nissim'], to = to0.filter((k) => k !== 'hadas');
   return { on: x.on !== false, time: hm(x.time, '20:00'), to, gapMin: Math.min(120, Math.max(1, Math.round(Number(x.gapMin) || 10))),
-    opsTo: (Array.isArray(x.opsTo) ? x.opsTo : ['hadas']).filter((k) => !to.includes(k)), opsTime: hm(x.opsTime, '17:30'), opsLatest: hm(x.opsLatest, '20:00') }; };
+    opsTo: [...new Set([...(Array.isArray(x.opsTo) ? x.opsTo : ['hadas']), ...to0.filter((k) => k === 'hadas')])].filter((k) => !to.includes(k)), opsTime: hm(x.opsTime, '17:30'), opsLatest: hm(x.opsLatest, '20:00') }; };
 function eodPatch(fn) { const N = { ...eodCur() }; fn(N); S._eodLocal = { N, t: Date.now() }; return write('settings/main', { waEod: N }, 'update').then(() => toast('נשמר')); }
 function eodCard() {
   if (!S.isOwner || !window.__harelServer || isInvest()) return '';
@@ -9802,7 +9803,7 @@ function eodCard() {
       '<label class="fl" style="max-width:120px">שעה<input class="f" type="time" data-eodtime value="' + esc(C.time) + '"></label>' +
       '<label class="fl" style="max-width:150px">דקות בין חלקים<input class="f" type="number" min="1" max="120" data-eodgap value="' + esc(C.gapMin) + '"></label>' +
       '<button class="btn small primary" data-act="eodNow">שלח לי עכשיו</button></div>' +
-      '<div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px"><span class="hint">מקבלים:</span>' + ppl.map(([k, t]) => '<label class="check" style="border:0"><input type="checkbox" data-eodto="' + esc(k) + '"' + (C.to.includes(k) ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>' +
+      '<div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px"><span class="hint">מקבלים:</span>' + ppl.filter(([k]) => k !== 'hadas' && !C.opsTo.includes(k)).map(([k, t]) => '<label class="check" style="border:0"><input type="checkbox" data-eodto="' + esc(k) + '"' + (C.to.includes(k) ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>' +
       /* נייד לכל מקבל — בלי נייד הסיכום לא נשלח (דן 9/12: "לניסים אין טלפון") */
       '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' + [...C.to, ...C.opsTo].map((k) => { const v = k === 'dan' ? (S.settings.ownerPhone || (S.settings.notifyPhones || {}).dan || '') : (S.settings.notifyPhones || {})[k] || ((S.settings.users || []).find((u) => (u.resp || u.username) === k) || {}).phone || '';
         return '<label class="fl" style="max-width:170px">נייד — ' + esc(L.resp[k] || k) + '<input class="f" dir="ltr" inputmode="tel" data-eodphone="' + esc(k) + '" value="' + esc(v) + '" placeholder="05X-XXXXXXX"></label>' + (v ? '' : '<span class="pill open">חסר נייד — לא יקבל</span>'); }).join('') + '</div>' +
@@ -9816,7 +9817,10 @@ document.addEventListener('change', (e) => { const t = e.target; if (!t || !t.ma
   if (t.matches('[data-eodon]')) return eodPatch((N) => { N.on = t.checked; });
   if (t.matches('[data-eodtime]') && /^\d{2}:\d{2}$/.test(t.value)) return eodPatch((N) => { N.time = t.value; });
   if (t.matches('[data-eodgap]')) return eodPatch((N) => { N.gapMin = Math.min(120, Math.max(1, Math.round(Number(t.value) || 10))); });
-  if (t.dataset && t.dataset.eodto) return eodPatch((N) => { const k = t.dataset.eodto; N.to = t.checked ? [...new Set([...N.to, k])] : N.to.filter((x) => x !== k); N.opsTo = N.opsTo.filter((x) => !N.to.includes(x)); });
+  if (t.dataset && t.dataset.eodto) { const k = t.dataset.eodto, C0 = eodCur();
+    /* דן 14/12: מי שבתפעול (הדס) — טכני בלבד, לא מקבל את הסיכום המלא עם הכספים */
+    if (t.checked && (k === 'hadas' || C0.opsTo.includes(k))) { t.checked = false; return toast((L.resp[k] || k) + ' מקבל/ת רק את סגירת היום התפעולית — בלי שיווק וכספים'); }
+    return eodPatch((N) => { N.to = t.checked ? [...new Set([...N.to, k])] : N.to.filter((x) => x !== k); }); }
   if (t.dataset && t.dataset.eodphone) { const k = t.dataset.eodphone, v = t.value.trim(); if (v && v.replace(/\D/g, '').length < 9) return toast('מספר לא תקין');
     return write('settings/main', k === 'dan' ? { ownerPhone: v } : { notifyPhones: { ...(S.settings.notifyPhones || {}), [k]: v } }, 'update').then(() => toast('הנייד נשמר')); }
   if (t.dataset && t.dataset.eodopsto) return eodPatch((N) => { const k = t.dataset.eodopsto; N.opsTo = t.checked ? [...new Set([...N.opsTo, k])] : N.opsTo.filter((x) => x !== k); });

@@ -101,7 +101,9 @@ describe('🌙 התשובה', () => {
 describe('🛠 סגירת יום תפעולית', () => {
   it('ההגדרות: הדס, 17:30, עד 20:00; מי שמקבל את המלא לא מקבל גם את התפעולי', () => {
     expect(eodCfg(null)).toMatchObject({ opsTo: ['hadas'], opsTime: '17:30', opsLatest: '20:00' })
-    expect(eodCfg({ to: ['dan', 'hadas'] }).opsTo).toEqual([])
+    expect(eodCfg({ to: ['dan', 'avi'], opsTo: ['avi'] }).opsTo).toEqual([])
+    /* דן 14/12: הדס — תמיד תפעולית, גם אם סומנה בסיכום המלא */
+    expect(eodCfg({ to: ['dan', 'hadas'] })).toMatchObject({ to: ['dan'], opsTo: ['hadas'] })
     expect(eodCfg({ opsTime: '18:00', opsLatest: '17:00' }).opsLatest).toBe('18:00')
   })
   it('"מתי נסכם?" — עכשיו / שעה / "6 וחצי" / "בעוד חצי שעה"; אחרי 20:00 → 20:00', () => {
