@@ -41,6 +41,8 @@ let saved = null, others = []
 try {
   await sql`insert into settings (key, value, description) values ('crm_mode', ${sql.json('live')}, 'e2e') on conflict (key) do update set value = excluded.value`
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
+  /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   saved = await page.evaluate(() => ({ waRamp: S.settings.waRamp || null, warm: S.settings.warm || null, waBot: S.settings.waBot || null, waNa: S.settings.waNa || null }))
   /* לידים אחרים בסטטוס "אין מענה" במסד המקומי — נוציא אותם זמנית מהתור (מסמנים waOptOut) כדי שהבדיקה תהיה על החמישה שלנו */
   others = await page.evaluate(() => live(S.leads).filter((l) => naCand(l)).map((l) => l.id))

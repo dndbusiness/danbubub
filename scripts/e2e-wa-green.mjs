@@ -49,6 +49,8 @@ try {
   assert((await fetch(BASE + '/api/whatsapp/green?key=' + KEY)).status === 200, 'GET עם המפתח — מוכן')
 
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
+  /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   await page.evaluate(async ([L1, C1, PL, PC]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance' }
     await write('leads/' + L1, { id: L1, name: 'ליד גרין Test', phone: PL, stage: 'new', source: 'facebook', log: [], ...base })
     await write('clients/' + C1, { id: C1, name: 'לקוח גרין Test', phone: PC, status: 'open', stage: 'submitted', fee: 1000, tags: [], log: [], ...base }) }, [L1, C1, PL, PC])

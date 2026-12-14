@@ -17,6 +17,7 @@ import { llmAvailable, markKeyRejected } from '@/lib/intake/llm'
 import { costIls, reserve, settle } from '@/lib/ai/budget'
 import { matchClients, noMoney, type ClientLite } from '@/lib/rules/wa-docs'
 import { crmSettings, staffHasMoney } from '@/lib/crm/auth'
+import { ilHm, inQuiet, quietCfg } from '@/lib/rules/wa-quiet'
 import {
   DOC_TYPES, HELP_TEXT, ackText, botCfg, botStep, botSummary, docTypeLabel, isWorkHours, matchChecklist, missingOf, needToType, nextOpenDate, parseStaffCmd, statusText,
   type BotCfg, type BotState, type CheckItem,
@@ -81,8 +82,13 @@ export async function suggestDocType(clientId: string, scanId: string, msgDocId:
 }
 
 /* ── 2. אישור קבלה ללקוח ── */
+/** שעות השקט ללקוחות (lib/rules/wa-quiet.ts) */
+async function quietNow(now: Date): Promise<boolean> {
+  const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'settings' and doc_id = 'main' and deleted_at is null`.catch(() => [])
+  return inQuiet(ilHm(now), quietCfg((r?.data?.waQuiet as never) ?? null))
+}
 export async function ackClient(clientId: string, phone: string, now: Date, send: Send): Promise<string | null> {
-  const cfg = await botSettings(); if (!cfg.ack) return null
+  const cfg = await botSettings(); if (!cfg.ack || await quietNow(now)) return null
   const c = await docById('clients', clientId); if (!c) return null
   /* פריטים שהמסמכים מחצי השעה האחרונה כבר "נראים כמו" — לא מבקשים שוב */
   const since = new Date(now.getTime() - ACK_MS).toISOString(), scans = (Array.isArray(c.scans) ? c.scans : []) as Doc[]
@@ -95,6 +101,8 @@ export async function ackClient(clientId: string, phone: string, now: Date, send
 /* ── 3. ליד חדש מחוץ לשעות הפעילות ── */
 export async function leadBot(leadId: string, phone: string, msgDocId: string, text: string | null, createdLead: boolean, now: Date, send: Send): Promise<{ action: string; reply?: string } | null> {
   const cfg = await botSettings(); if (!cfg.leadBot) return null
+  /* דן 14/12: אחרי 20:30 הבוט לא כותב ללקוח (גם לא ממשיך שיחה) — הצוות חוזר בבוקר */
+  if (await quietNow(now)) return { action: 'quiet' }
   const cur = (await docById('waBot', phone)) as (BotState & { leadId?: string; stopped?: boolean }) | null
   /* ליד שנפתח עכשיו = שיחה חדשה, גם אם נשארה שיחה ישנה מאותו מספר (ליד שנמחק ונפתח מחדש) */
   const live = !createdLead && cur && !cur.done && !cur.stopped && Date.parse(cur.startedAt) > now.getTime() - BOT_TTL_MS && cur.leadId === leadId

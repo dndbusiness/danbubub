@@ -8613,7 +8613,8 @@ const JOURNEY = [
   ['execution', 'התיק עבר לביצוע', 'שלום {שם},\nהתיק עבר לביצוע — אנחנו בישורת האחרונה 💪\nנעדכן כשהכסף מועבר.'],
   ['done', 'סיום — תודה ובקשת המלצה', 'שלום {שם},\nהתהליך הסתיים בהצלחה 🙏 תודה על האמון!\nאם היית מרוצה — נשמח להמלצה קצרה, זה עוזר לנו מאוד.'],
 ];
-const jCfg = () => ({ on: true, mode: 'approve', steps: {}, ...(S.settings.waJourney || {}) });
+/* דן 14/12: "הודעה אוטומטית ללקוח במסע לקוח יורדת — רק כשמישהו מאשר. הוא רק מציע, לא שולח לבד" — תמיד לאישור */
+const jCfg = () => ({ on: true, steps: {}, ...(S.settings.waJourney || {}), mode: 'approve' });
 const jStep = (k) => { const d = JOURNEY.find((x) => x[0] === k); if (!d) return null; const st = (jCfg().steps || {})[k] || {}; return { k, label: d[1], text: st.text || d[2], on: st.on !== false }; };
 async function journeyQueue(c, k, extra = {}) {
   const J = jCfg(), st = jStep(k); if (!J.on || !st || !st.on || !c || (c.division || 'finance') !== 'finance' || normPhone(c.phone).length < 9) return null;
@@ -8621,7 +8622,6 @@ async function journeyQueue(c, k, extra = {}) {
   const V = waCliVars(c); if (!V['מסמכים']) { const m = missingDocs(c); V['מסמכים'] = m.length ? m.map((x) => '• ' + x).join('\n') : '(רשימת המסמכים תישלח בהודעה נפרדת)'; }
   const q = { id, clientId: c.id, step: k, label: st.label, phone: normPhone(c.phone), text: waFill(st.text, { ...V, ...(extra.vars || {}) }), status: 'pending', createdAt: stamp(), by: S.me.id };
   await write('waJourneyQ/' + id, q);
-  if (J.mode === 'auto') await journeySend(q, q.text);
   return q;
 }
 async function journeySend(q, text) {
@@ -8634,12 +8634,12 @@ function journeyView() {
   const J = jCfg(), w = S.canTask, Q = live(S.waJourneyQ).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))), P = Q.filter((q) => q.status === 'pending'), D = Q.filter((q) => q.status !== 'pending').slice(0, 20);
   const nm = (q) => { const c = S.clients.get(q.clientId); return c ? '<button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button>' : '—'; };
   return '<section class="card" id="journeyCard"><header><h2>מסע לקוח — לאישור</h2><span class="pill ' + (P.length ? 'open' : 'actual') + '">' + P.length + '</span></header>' +
-      '<p class="hint" style="margin:-4px 0 8px">כשתיק מגיע לשלב — נכתבת הודעה ללקוח מהנוסח של השלב (עם השם, רשימת המסמכים, מועד השמאי). ' + (J.mode === 'auto' ? 'מצב: <b>נשלחת אוטומטית</b>.' : 'מצב: <b>מחכה לאישור</b> — שולחים כמו שהיא, עורכים או מדלגים.') + '</p>' +
+      '<p class="hint" style="margin:-4px 0 8px">כשתיק מגיע לשלב — נכתבת הודעה ללקוח מהנוסח של השלב (עם השם, רשימת המסמכים, מועד השמאי). ' + 'ההודעה <b>רק מוצעת</b> — לא יוצאת עד שמישהו מאשר: שולחים כמו שהיא, עורכים או מדלגים.' + '</p>' +
       (P.length ? P.map((q) => '<div class="ppanel" style="margin:0 0 8px" data-jq="' + esc(q.id) + '"><div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><b>' + nm(q) + '</b><span class="pill committed">' + esc(q.label) + '</span><span class="hint num">' + dLabel(dayOf(q.createdAt)) + '</span>' + (q.error ? '<span class="pill open">' + esc(q.error) + '</span>' : '') + '</div>' +
         '<textarea class="f" rows="' + Math.min(9, String(q.text).split('\n').length + 1) + '" data-jqtext="' + esc(q.id) + '" style="width:100%;margin:6px 0"' + (w ? '' : ' disabled') + '>' + esc(q.text) + '</textarea>' +
         (w ? '<div class="row" style="gap:6px"><button class="btn small primary" data-jqsend="' + esc(q.id) + '">שלח בוואטסאפ</button><button class="btn small ghost" data-jqskip="' + esc(q.id) + '">דלג</button></div>' : '') + '</div>').join('') : '<p class="empty">אין הודעות שמחכות לאישור.</p>') + '</section>' +
     (S.isOwner ? '<section class="card"><header><h2>השלבים והנוסחים</h2></header><div class="row" style="gap:8px;align-items:center;margin:0 0 8px;flex-wrap:wrap"><label class="check"><input type="checkbox" data-jcfg="on"' + (J.on ? ' checked' : '') + '><span>מסע לקוח פעיל</span></label>' +
-      '<div class="seg" role="group" aria-label="מצב"><button data-jmode="approve" aria-pressed="' + (J.mode !== 'auto') + '">לאישור לפני שליחה</button><button data-jmode="auto" aria-pressed="' + (J.mode === 'auto') + '">אוטומטי</button></div></div>' +
+      '<span class="hint">כל הודעה — לאישור לפני שליחה</span></div>' +
       JOURNEY.map(([k]) => { const st = jStep(k); return '<details class="ppanel" style="margin:0 0 6px"><summary><label class="check" style="display:inline-flex"><input type="checkbox" data-jstep="' + k + '"' + (st.on ? ' checked' : '') + '><span><b>' + esc(st.label) + '</b></span></label></summary>' +
         '<textarea class="f" rows="6" data-jsteptext="' + k + '" style="width:100%;margin-top:6px">' + esc(st.text) + '</textarea><p class="hint" style="margin:2px 0 0">משתנים: {שם} {שם מלא} {אני} {שלב} {מסמכים} {יתרה}' + (k === 'apprVisit' ? ' {שמאי} {מועד}' : '') + '. נשמר כשיוצאים מהשדה.</p></details>'; }).join('') + '</section>' : '') +
     (D.length ? '<section class="card"><header><h2>נשלחו / דולגו לאחרונה</h2></header><div class="scroll"><table><tbody>' + D.map((q) => '<tr><td class="num">' + dLabel(dayOf(q.sentAt || q.createdAt)) + '</td><td>' + nm(q) + '</td><td>' + esc(q.label) + '</td><td><span class="pill ' + (q.status === 'sent' ? 'actual' : 'muted') + '">' + (q.status === 'sent' ? 'נשלח' : 'דולג') + '</span></td></tr>').join('') + '</tbody></table></div></section>' : '');
@@ -16600,7 +16600,6 @@ document.addEventListener('click', async (e) => {
     if (d.wadocsave) return waDocSave(d.wadocsave);
     if (d.wachatgo) { S.f.waTab = 'chats'; S.f.waCur = d.wachatgo; S.f.waNew = null; return render(); }
     if (d.waassign) return waAssign(d.waassign);
-    if (d.jmode) return jPatch((J) => { J.mode = d.jmode; });
     if (d.jqsend) { const q = S.waJourneyQ.get(d.jqsend); if (!q) return; const ta = document.querySelector('[data-jqtext="' + CSS.escape(q.id) + '"]'), t = String(ta ? ta.value : q.text).trim(); if (!t) return toast('ההודעה ריקה');
       el.disabled = true; const r = await journeySend(q, t); return toast(r.ok || r.status === 'queued' ? 'נשלח בוואטסאפ ל' + ((S.clients.get(q.clientId) || {}).name || '') : 'לא נשלח: ' + (r.error || ''), 6000); }
     if (d.jqskip) { await write('waJourneyQ/' + d.jqskip, { status: 'skipped', skippedAt: stamp(), skippedBy: S.me.id }, 'update'); return toast('דולג'); }

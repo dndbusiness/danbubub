@@ -41,6 +41,8 @@ const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.pu
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
+  /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   await page.evaluate(async ([CC, CT, PC, PF]) => {
     await write('clients/' + CC, { id: CC, name: 'שירה בדיקתווב', phone: PC, division: 'finance', status: 'open', stage: 'signed_collecting_docs', log: [], createdAt: stamp(), updatedAt: stamp() })
     await write('contacts/' + CT, { id: CT, name: 'גל מנהל תיקים', org: 'בנק בדיקה', cat: 'bank', phone: PF, createdAt: stamp() }) }, [CC, CT, PC, PF])
