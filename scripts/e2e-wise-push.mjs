@@ -31,7 +31,7 @@ const sentFor = (ph) => got.filter((g) => g.body.phonenayad === ph)
 let wiseAuto0 = null
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  wiseAuto0 = await page.evaluate(() => !!S.settings.wiseAuto)
+  wiseAuto0 = await page.evaluate(() => S.settings.wiseAuto ?? null)
 
   step('הגדרות ← WISE — מצב החיבור')
   await page.evaluate(() => go('settings')); await page.waitForSelector('#wiseCard table', { timeout: 20000 })
@@ -74,10 +74,10 @@ try {
   await page.waitForFunction((id) => (S.leads.get(id).wise || {}).status === 'failed', ID('d'))
   reject = false
 
-  step('אוטומטי: ליד שחתם → כרטיס לקוח → WISE')
+  step('אוטומטי כברירת מחדל (דן 15/12: "רק ליד שחתם"): ליד שחתם → כרטיס לקוח → WISE')
+  await page.evaluate(async () => { await write('settings/main', { wiseAuto: null }, 'update') })
   await page.evaluate(() => go('settings')); await page.waitForSelector('[data-wiseauto]')
-  if (!(await page.isChecked('[data-wiseauto]'))) await page.click('[data-wiseauto]')
-  await page.waitForFunction(() => !!S.settings.wiseAuto)
+  assert(await page.isChecked('[data-wiseauto]'), 'בהגדרות: "ליד שחתם — נשלח ל-WISE אוטומטית" מסומן בלי שנגעו בו')
   await page.evaluate((id) => go('lead', id), ID('c'))
   await page.waitForSelector('main [data-convert="' + ID('c') + '"]'); await page.click('main [data-convert="' + ID('c') + '"]')
   await page.waitForFunction((id) => { const c = live(S.clients).find((k) => k.leadId === id); return c && (c.wise || {}).status === 'sent' && c.wiseUpdated }, ID('c'), { timeout: 20000 })
@@ -94,6 +94,6 @@ try {
 } finally {
   await page.evaluate(async (R) => { await write('settings/main', { wiseAuto: R.auto }, 'update').catch(() => {})
     for (const k of ['a', 'b', 'c', 'd']) await write('leads/' + R.p + k + '-' + R.run, { deletedAt: stamp() }, 'update').catch(() => {})
-    for (const c of live(S.clients).filter((x) => String(x.leadId || '').startsWith(R.p))) await write('clients/' + c.id, { deletedAt: stamp() }, 'update').catch(() => {}) }, { auto: !!wiseAuto0, p: 'e2ewise-', run: RUN }).catch(() => {})
+    for (const c of live(S.clients).filter((x) => String(x.leadId || '').startsWith(R.p))) await write('clients/' + c.id, { deletedAt: stamp() }, 'update').catch(() => {}) }, { auto: wiseAuto0, p: 'e2ewise-', run: RUN }).catch(() => {})
   await b.close(); mock.close()
 }

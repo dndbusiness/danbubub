@@ -15582,6 +15582,7 @@ async function intakeSign(id, ok = false) {
       log: [{ at: stamp(), text: 'חתם על הסכם — נכנס לתפעול משיחת מכירה · שכ״ט ' + fee.text, auto: true, by: S.me.id }], createdAt: stamp(), updatedAt: stamp() });
     await write('leads/' + id, { stage: 'won', clientId: id, updatedAt: stamp() }, 'update');
     await procFromSale(id).catch(() => {});
+    wiseAutoClient(id);
     toast('נכנס לתפעול'); return go('client', id);
   }
   const have = new Set((c.checklist || []).map((i) => i.label)), add = labels.filter((l) => !have.has(l)).map((label) => ({ label, status: 'pending' }));
@@ -16333,6 +16334,13 @@ async function wisePush(kind, id) {
   const j = await fetch('/api/crm/wise', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, id, again }) }).then((r) => r.json()).catch(() => ({ ok: false, error: 'השרת לא ענה' }));
   toast(j.ok ? (j.status === 'dup' ? 'כבר נשלח ל-WISE' : '✓ נפתח מתעניין ב-WISE') : j.status === 'queued' ? 'WISE: ממתין בתור — ננסה שוב אוטומטית' : '✕ WISE: ' + (j.error || 'לא נשלח'));
 }
+/* דן 15/12: "רק ליד שחתם (לקוח)" — אוטומטי כברירת מחדל (המתג בהגדרות מכבה). שקט: בלי חלון אישור, פעם אחת לכרטיס (השרת חוסם כפילות) */
+const wiseAutoOn = () => S.settings.wiseAuto !== false;
+function wiseAutoClient(id) {
+  if (!wiseAutoOn() || !window.__harelServer) return;
+  setTimeout(() => fetch('/api/crm/wise', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'client', id }) }).then((r) => r.json())
+    .then((j) => { if (j.ok && j.status !== 'dup') toast('✓ נשלח ל-WISE'); else if (!j.ok && j.status !== 'queued' && !/לא מחובר/.test(j.error || '')) toast('WISE: ' + (j.error || 'לא נשלח')); }).catch(() => {}), 800);
+}
 function wiseLoad() { S.wiseSt = null; fetch('/api/crm/wise', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.wiseSt = j; render(); }).catch(() => { S.wiseSt = { ok: false, error: 'השרת לא ענה' }; render(); }); }
 function wiseCard() {
   if (!S.isDan || !window.__harelServer || isInvest()) return ''; if (S.wiseSt === undefined) setTimeout(wiseLoad, 0);
@@ -16343,7 +16351,7 @@ function wiseCard() {
       '<tr><td>' + ok(V.sent7) + '</td><td class="wide"><b>נשלחו ל-WISE בשבוע האחרון:</b> ' + V.sent7 + (V.failed7 ? ' · <span style="color:var(--open)">' + V.failed7 + ' לא נשלחו</span>' : '') +
         (V.last ? '<div class="hint">אחרון: ' + dLabel(dayOf(V.last.at)) + ' ' + hm(V.last.at) + ' · ' + esc({ sent: 'נשלח', pending: 'בתור', failed: 'לא נשלח' }[V.last.status] || V.last.status) + (V.last.error ? ' — ' + esc(V.last.error) : '') + '</div>' : '') + '</td></tr>' +
     '</tbody></table>') +
-    '<label class="check" style="margin-top:8px"><input type="checkbox" data-wiseauto' + (S.settings.wiseAuto ? ' checked' : '') + '><span>ליד שחתם ונפתח לו כרטיס לקוח — נשלח ל-WISE אוטומטית</span></label>' +
+    '<label class="check" style="margin-top:8px"><input type="checkbox" data-wiseauto' + (wiseAutoOn() ? ' checked' : '') + '><span>ליד שחתם ונפתח לו כרטיס לקוח — נשלח ל-WISE אוטומטית</span></label>' +
     '<p class="hint" style="margin:6px 0 0">בכל כרטיס ליד ולקוח: "↗ ל-WISE" — נפתח מתעניין ב-WISE עם השם, הנייד, המייל והת״ז. כל כרטיס נשלח פעם אחת (אפשר "שוב" באישור). הכל דרך תיבת היוצא, עם ניסיון חוזר ולוג.</p></section>';
 }
 /* הגדרות ← "מרכזייה (וויאסנטר) — מצב החיבור" (דן 2/12: "המערכת עוד לא מתממשקת לוויאסנטר — צריך בדיקה") */
@@ -16946,7 +16954,7 @@ document.addEventListener('click', async (e) => {
         ...(leadDiv(l) === 'realestate' ? { re: { step: l.zoom && l.zoom.attended ? 'frontal' : 'zoom', stepV: 2, ...(l.zoom ? { zoomAt: l.zoom.at || null, zoomLink: l.zoom.link || null, zoomAttended: !!l.zoom.attended, meetingBy: l.zoom.by || l.resp || null } : {}) } } : {}),
         log: [{ at: stamp(), text: 'נפתח מליד' + (l.campaign ? ' (קמפיין: ' + l.campaign + ')' : ''), auto: true, by: S.me.id }], createdAt: stamp(), updatedAt: stamp() });
       await leadPatch(l.id, { stage: 'won', clientId: id, followUp: null }, 'חתם — נפתח לקוח'); toast('הליד הפך ללקוח');
-      if (S.settings.wiseAuto && window.__harelServer && leadDiv(l) !== 'realestate') setTimeout(() => wisePush('client', id), 800); /* דן 15/12: ליד שחתם → WISE */
+      if (leadDiv(l) !== 'realestate') wiseAutoClient(id);
       return go('client', id);
     }
     if (d.untag) { const c = S.clients.get(S.view.clientId); await write('clients/' + c.id, { tags: (c.tags || []).filter((t) => t !== d.untag), updatedAt: stamp() }, 'update'); return logClient(c.id, 'הוסרה תגית: ' + d.untag); }
