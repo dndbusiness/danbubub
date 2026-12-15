@@ -7,8 +7,17 @@ export const dynamic = 'force-dynamic'
  * בריאות המערכת — לניטור חיצוני ול-preflight.
  * מחזיר 200 כשה-DB עונה והסכימה במקום; 503 אחרת. לא חושף נתונים עסקיים.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const started = Date.now()
+  /* ?sizes=1 (דן 15/12, "טוען…" בנייד): כמה שוקל ה-CRM שהדף מוריד בטעינה — רק כמויות וגדלים לפי סוג, בלי תוכן */
+  if (new URL(req.url).searchParams.get('sizes') === '1') {
+    try {
+      const rows = await sql<{ coll: string; n: number; kb: number; max_kb: number }[]>`
+        select coll, count(*)::int as n, (sum(octet_length(data::text)) / 1024)::int as kb, (max(octet_length(data::text)) / 1024)::int as max_kb
+        from crm_docs where deleted_at is null group by coll order by 3 desc limit 25`
+      return NextResponse.json({ totalMb: Math.round(rows.reduce((a, r) => a + r.kb, 0) / 102.4) / 10, colls: rows, latencyMs: Date.now() - started })
+    } catch (e) { console.error('health sizes:', (e as Error).message); return NextResponse.json({ error: 'שגיאה במסד' }, { status: 503 }) }
+  }
   try {
     const [[db], [schema], [jobs], [outbox]] = await Promise.all([
       sql<{ now: string }[]>`select now()::text as now`,
