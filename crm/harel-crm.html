@@ -1717,7 +1717,7 @@ const S = {
   canWrite: false, canTask: false, isOwner: false, ready: false, unlockUntil: 0, privUntil: 0, mailRes: {}, bank: null,
   settings: { tags: [], sources: [], platforms: [], categories: [], vatRate: 0.18, lossSharing: 'shared', nissimPct: 0.5, openingBalance: null, dayCopyToOwner: true },
   view: { tab: 'day', clientId: null }, division: 'all',
-  f: { leadSt: 'todo', leadLim: 120, leadPer: (() => { try { return localStorage.getItem('harel-leadper') || 'month'; } catch (e) { return 'month'; } })(), clientQ: '', clientStatus: 'open', clientTag: '', clientStage: '', clientOwner: '', txQ: '', txNature: '', txMonth: '', taskView: 'lanes', laneDone: false, clientView: 'board', clientAppr: '', clientResp: '', clientMgr: '', hideTail: (() => { try { return !!localStorage.getItem('harel-hidetail'); } catch (e) { return false; } })(), books: 'invoices', bookMonth: null, pnlMonth: null, pnlMode: 'distributable',
+  f: { leadSt: 'todo', leadLim: 120, leadPer: (() => { try { return localStorage.getItem('harel-leadper') || 'month'; } catch (e) { return 'month'; } })(), clientQ: '', clientStatus: 'open', clientTag: '', clientStage: '', clientOwner: '', txQ: '', txNature: '', txMonth: '', taskView: 'lanes', laneDone: false, clientView: 'board', clientAppr: '', clientResp: '', clientMgr: '', clientKinds: (() => { try { return JSON.parse(localStorage.getItem('harel-ckinds') || '[]'); } catch (e) { return []; } })(), hideTail: (() => { try { return !!localStorage.getItem('harel-hidetail'); } catch (e) { return false; } })(), books: 'invoices', bookMonth: null, pnlMonth: null, pnlMode: 'distributable',
        money: 'pnl', mkt: 'funnel', rep: 'weekly', repWeek: null, repMonth: null, svc: 'open', closeStep: 0 },
 };
 if (window.__harelServer) COLL.push('aiJobs'); /* בשרת: בקשות הניתוח שבתור ל-Claude על המנוי — כדי שהכרטיס יראה מה ממתין */
@@ -2465,7 +2465,7 @@ function vDayClose(cases, tasks) {
       (cases.length ? '<div style="display:flex;flex-direction:column;gap:10px">' + cases.map((c) => {
         const m = clientMoney(c), blocker = (c.checklist || []).find((i) => i.status !== 'done');
         const a = answers[c.id] || {};
-        return '<div class="qa"><div class="row"><b>' + esc(c.name) + '</b><span class="pill committed">' + (L.stage[c.stage] || '') + '</span>' + (m.open ? money(m.open, { tone: 'expected' }) : '') + '</div>' +
+        return '<div class="qa"><div class="row"><b>' + esc(c.name) + '</b><span class="pill committed">' + (cStageLbl(c) || '') + '</span>' + (m.open ? money(m.open, { tone: 'expected' }) : '') + '</div>' +
           '<div class="q hint">' + (blocker ? 'מה חוסם: ' + esc(blocker.label) : '') + (c.nextAction && c.nextAction.text ? ' · הצעד הקודם: ' + esc(c.nextAction.text) : '') + '</div>' +
           '<div class="row"><input class="f grow" data-ans="' + esc(c.id) + '" placeholder="מה אני עושה מחר כדי לקדם את התיק לסיום?" value="' + esc(a.text || '') + '" aria-label="הצעד הבא ל' + esc(c.name) + '">' +
           '<input class="f" type="date" data-ansdate="' + esc(c.id) + '" value="' + esc(a.date || addDays(t0, 1)) + '" aria-label="תאריך"></div></div>';
@@ -2507,7 +2507,7 @@ function daySummary(uid, day) {
     '<h3 style="font-size:14px;margin:14px 0 4px">גביה שבוצעה היום</h3>' + mailTable(['לקוח', 'סכום'], incomeToday.map((t) => [esc(t.clientId && S.clients.get(t.clientId) ? S.clients.get(t.clientId).name : t.counterparty || ''), plain(t.net)])) +
     '<h3 style="font-size:14px;margin:14px 0 4px">התיקים שלי — איפה ומה הלאה</h3>' + mailTable(['לקוח', 'שלב', 'פתוח', 'הצעד הבא'], cases.map((c) => {
       const a = ans[c.id]; const next = a && a.text ? a.text + (a.date ? ' (' + dLabel(a.date) + ')' : '') : c.nextAction && c.nextAction.text ? c.nextAction.text + (c.nextAction.date ? ' (' + dLabel(c.nextAction.date) + ')' : '') : '—';
-      return [esc(c.name), esc(L.stage[c.stage] || ''), plain(clientMoney(c).open), esc(next)]; })) +
+      return [esc(c.name), esc(cStageLbl(c) || ''), plain(clientMoney(c).open), esc(next)]; })) +
     '<h3 style="font-size:14px;margin:14px 0 4px">משימות פתוחות להמשך</h3>' + mailTable(['משימה', 'יעד'], tasksOpen.slice(0, 25).map((t) => [esc(t.title), dLabel(t.due)])) +
     '<h3 style="font-size:14px;margin:14px 0 4px">תיקים לביצוע לפי אחראי</h3>' + mailTable(['אחראי', 'תיקים פתוחים'], Object.entries(byOwner).map(([o, k]) => [esc(nameOf(o)), String(k)])));
   return { html, tasksDone, updated, incomeToday, cases };
@@ -2842,7 +2842,7 @@ function dashRows(key, w = {}) {
 function dashRowHtml(kind, x) {
   if (kind === 'lead') return '<button type="button" data-gs="lead:' + esc(x.id) + '"><b class="grow">' + esc(x.name || '—') + '</b><span class="hint" dir="ltr">' + esc(normPhone(x.phone)) + '</span>' + leadPill(x) + '<span class="hint">' + esc(L.resp[x.resp] || '') + '</span><span class="hint num">' + dLabel(dayOf(x.createdAt)) + '</span></button>';
   if (kind === 'task') return '<button type="button" data-gs="task:' + esc(x.id) + '"><b class="grow">' + esc(x.title) + '</b>' + (x.due ? '<span class="pill ' + (x.due < today() && x.status !== 'done' ? 'open' : 'muted') + '">' + dLabel(x.due) + '</span>' : '') + '<span class="hint">' + esc(L.resp[taskResp(x)] || '') + '</span></button>';
-  return '<button type="button" data-gs="client:' + esc(x.id) + '"><b class="grow">' + esc(x.name || '—') + '</b><span class="hint">' + esc(L.stage[x.stage] || '') + '</span><span class="pill muted">' + esc(L.status[x.status] || '') + '</span></button>';
+  return '<button type="button" data-gs="client:' + esc(x.id) + '"><b class="grow">' + esc(x.name || '—') + '</b><span class="hint">' + esc(cStageLbl(x) || '') + '</span><span class="pill muted">' + esc(L.status[x.status] || '') + '</span></button>';
 }
 /* drill-down: השורות שמרכיבות את המספר */
 function dashDrill(key, title, w) {
@@ -3073,7 +3073,13 @@ function mgrDirectory(clients) {
 function vClientsInner() {
   const f = S.f, q0 = String(f.clientQ || ''), qRej = /לא\s*אושר/.test(q0), qCxl = /בוטל/.test(q0), qText = q0.replace(REJ_Q, '').replace(CXL_Q, '').trim();
   const showRej = qRej || f.clientAppr === 'rejected', showCxl = qCxl || f.clientAppr === 'cancelled' || f.clientStatus === 'cancelled';
-  const all = live(S.clients).filter(inDiv).filter((c) => { const k = hideKind(c); return !k || (k === 'rej' && showRej) || (k === 'cxl' && showCxl); });
+  const all0 = live(S.clients).filter(inDiv).filter((c) => { const k = hideKind(c); return !k || (k === 'rej' && showRej) || (k === 'cxl' && showCxl); });
+  /* דן 15/12: "לקוחות תהליך כנגד נכס / עסקים / פרטיים / רכב — ללחוץ ולראות רק את התהליכים שאני רוצה". ריק = הכל */
+  const kinds = (f.clientKinds || []).filter((k) => CLIENT_KINDS.some(([x]) => x === k)), all = kinds.length ? all0.filter((c) => kinds.includes(clientKind(c))) : all0;
+  const kindBar = all0.some((c) => clientKind(c)) ? '<div class="row" role="group" aria-label="סוג התהליך" style="gap:6px;flex-wrap:wrap;margin:0 0 10px"><span class="hint">תהליכים:</span>' +
+    CLIENT_KINDS.map(([k, t]) => { const on = kinds.includes(k), cnt = all0.filter((c) => clientKind(c) === k).length;
+      return '<button class="btn small' + (on ? ' primary' : ' ghost') + '" data-ckind="' + esc(k) + '" aria-pressed="' + on + '">' + (on ? '☑ ' : '☐ ') + esc(t) + ' <span class="hint">' + cnt + '</span></button>'; }).join('') +
+    (kinds.length ? '<button class="xlink" data-ckind="*">הצג הכל</button>' : '') + '</div>' : '';
   const tags = [...new Set(all.flatMap((c) => c.tags || []))].sort();
   const notOk = (c) => ['pending', 'waiting_guarantor', 'rejected'].includes(c.approval);
   const match = (c, anyStatus) =>
@@ -3118,12 +3124,12 @@ function vClientsInner() {
     const byOpen = (a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(L.product[a.product] || a.service || '').localeCompare(String(L.product[b.product] || b.service || ''), 'he');
     const keys = [...GROUPS, ...new Set(rows.map((c) => c.stage || '').filter((k) => !GROUPS.includes(k)))], held = rows.filter((c) => c.status === 'hold');
     /* דן 8/12: מה שבמדף (היה "בהשהייה") — לא בתוך השלבים ולא מתחתם: רק בלחיצה על "מדף (N)" ("לקוחות שאין לי כרגע מה לעשות איתם") */
-    body = keys.map((k) => { const g = rows.filter((c) => (c.stage || '') === k && c.status !== 'hold').sort(byOpen); return g.length ? '<section class="card"><header><h2>' + esc(L.stage[k] || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' +
+    body = keys.map((k) => { const g = rows.filter((c) => (c.stage || '') === k && c.status !== 'hold').sort(byOpen); return g.length ? '<section class="card"><header><h2>' + esc(grpStageLbl(k) || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' +
       (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') + (held.length ? '<p class="hint" style="margin:8px 0 0">' + held.length + ' תיקים במדף לא מוצגים כאן — <button class="xlink" data-cview="shelf">מדף (' + held.length + ')</button></p>' : '') || '<section class="card"><p class="empty">אין לקוחות להצגה</p></section>';
   }
   return '<div class="row"><div class="grow"><h1>לקוחות</h1><p class="hint">' + all.length + ' לקוחות · לחיצה על שורה פותחת את כרטיס הלקוח' + (f.clientView === 'table' && f.clientStatus ? ' · <b>מוצגים רק "' + esc(L.status[f.clientStatus]) + '"</b> — סגורים ב"הסתיימו"' : '') + '</p></div>' +
     (S.canTask ? '<button class="btn primary" data-act="newCall">+ שיחת מכירה</button>' : '') + (S.canClient ? '<button class="btn" data-act="newClient">+ לקוח חדש</button>' : '') + '<button class="btn" data-act="clientsPdf">PDF לטיפול</button>' + (S.isOwner ? '<button class="btn" data-act="exportClients">ייצוא ל-CSV</button>' : '') + '</div>' +
-    '<section class="card"><div class="row">' +
+    '<section class="card">' + kindBar + '<div class="row">' +
       '<div class="seg" role="group" aria-label="תצוגה">' + views.map(([k, v]) => '<button data-cview="' + k + '" aria-pressed="' + (f.clientView === k) + '">' + v + '</button>').join('') + '</div>' +
       '<input class="f search" id="fClientQ" type="search" placeholder="חיפוש לפי שם, טלפון, תגית, הערה…" value="' + esc(f.clientQ) + '" aria-label="חיפוש לקוחות">' +
       sel('fClientAppr', 'אישור', [['', 'כל סטטוסי האישור'], ['not_ok', 'לא אושרו'], ...Object.entries(L.approval)], f.clientAppr) +
@@ -3180,7 +3186,7 @@ function vClientBoard(all) {
       tile(notOk.length, 'לא אושרו עדיין', 'expected', 'notok') + tile(open.length, 'תיקים פתוחים', 'committed', '') + '</div>' +
     '<section><div class="row"><h2 class="grow">לפי שלב' + (who ? ' · ' + esc((ppl.find(([k]) => k === who) || [])[1] || '') : '') + '</h2><span class="hint">תיקים פתוחים (בלי המדף)</span></div><div class="grid4" style="margin-top:8px">' +
       STAGE_ORDER.map((k) => { const g = open.filter((c) => (c.stage || '') === k), d2 = g.filter((c) => (fileOf(c.id) || {}).needsDan).length;
-        return tile(g.length, L.stage[k], k === 'completed' ? 'actual' : ['approved_in_principle', 'appraisal', 'lawyer_signing', 'execution'].includes(k) ? 'committed' : 'expected', k, d2 ? d2 + ' לאישור דן' : ''); }).join('') + '</div></section>' +
+        return tile(g.length, grpStageLbl(k), k === 'completed' ? 'actual' : ['approved_in_principle', 'appraisal', 'lawyer_signing', 'execution'].includes(k) ? 'committed' : 'expected', k, d2 ? d2 + ' לאישור דן' : ''); }).join('') + '</div></section>' +
     doneBoard(mineC, who) +
     '<p class="hint" style="margin-top:12px">סימון "לאישור דן" — בכרטיס הלקוח. לחיצה על מספר פותחת את התיקים שמרכיבים אותו.</p>';
 }
@@ -3231,7 +3237,7 @@ function clientTable(rows, compact) {
       '<div class="hint">' + esc(c.service || L.product[c.product] || '') + (c.createdAt ? ' · נפתח ' + dLabel(dayOf(c.createdAt)) : '') + '</div>' +
       ((c.tags || []).length ? '<div class="row" style="gap:4px;margin-top:3px">' + c.tags.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') + '</td>' +
       '<td>' + respChip(c.resp) + '</td><td>' + approvalPill(c) + '</td>' +
-      '<td><span class="pill ' + (c.status === 'open' ? 'committed' : c.status === 'won' ? 'actual' : 'muted') + '">' + (L.stage[c.stage] || '—') + '</span></td>' +
+      '<td><span class="pill ' + (c.status === 'open' ? 'committed' : c.status === 'won' ? 'actual' : 'muted') + '">' + (cStageLbl(c) || '—') + '</span></td>' +
       ($$ ? '<td>' + money(m.fee) + '</td>' + (compact ? '' : '<td>' + money(m.collected, { tone: m.collected ? 'actual' : 'muted' }) + '</td>') +
         '<td>' + (m.open ? money(m.open, { tone: 'expected' }) : m.writeOff ? '<span class="pill muted" title="נסגר עם פער של ' + esc(plain(m.writeOff)) + '">✓ נסגר</span>' : '<span class="pill actual">✓</span>') + (!compact && fullCollOk(c, m) ? ' <button class="btn small ghost" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</td>' : '') +
       '<td class="num">' + (ot ? '<span class="pill committed">' + ot + '</span>' : '<span class="hint">0</span>') + (S.canTask && !compact ? ' <button class="btn small ghost" data-addtaskfor="' + esc(c.id) + '" aria-label="משימה ל' + esc(c.name) + '">+</button>' : '') + '</td>' +
@@ -3299,8 +3305,8 @@ function vClient(id) {
         (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
       (st0 ? '<div class="chprog" aria-hidden="true">' + st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('') + '</div>' : '') +
       '</section>' + caseSummaryCard(c) + '<section class="card chmgmt" aria-label="ניהול התיק">' + '<div class="row">' + (S.canTask ? '<button class="btn ' + ((fileOf(c.id) || {}).needsDan ? 'danger' : 'ghost') + '" data-needsdan="' + esc(c.id) + '">' + ((fileOf(c.id) || {}).needsDan ? (S.isDan ? '✓ אישרתי' : 'ממתין לאישור דן ✕') : 'לאישור דן') + '</button>' : '') +
-        (w ? sel('cResp', 'אחראי', [['', 'בלי אחראי'], ...(() => { const es = respEntries(c.division || 'finance'); return c.resp && !es.some(([k]) => k === c.resp) ? [...es, [c.resp, L.resp[c.resp] || c.resp]] : es; })()], c.resp || '') + sel('cApproval', 'אישור', Object.entries(L.approval), c.approval || 'pending') + sel('cStage', 'שלב', STAGE_ORDER.map((k) => [k, L.stage[k]]), c.stage) +
-        sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (S.isOwner && ['won', 'lost', 'cancelled'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (L.stage[c.stage] || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + '</div></div>' +
+        (w ? sel('cResp', 'אחראי', [['', 'בלי אחראי'], ...(() => { const es = respEntries(c.division || 'finance'); return c.resp && !es.some(([k]) => k === c.resp) ? [...es, [c.resp, L.resp[c.resp] || c.resp]] : es; })()], c.resp || '') + sel('cApproval', 'אישור', Object.entries(L.approval), c.approval || 'pending') + sel('cStage', 'שלב', STAGE_ORDER.filter((k) => !isShortCase(c) || SHORT_STAGE_LBL[k]).map((k) => [k, cStageLbl(c, k)]), c.stage) +
+        sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (S.isOwner && ['won', 'lost', 'cancelled'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (cStageLbl(c) || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + '</div></div>' +
       (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>במדף</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '') +
       closeSrcRow(c) + clientPins(c) + ((c.history || []).length ? '<div class="hint" style="margin-top:6px">עסקה ' + (c.caseNo || 1) + ' של הלקוח · קודמות: ' + c.history.map((h) => 'עסקה ' + h.no + ' — ' + esc(L.status[h.status] || h.status) + (h.closedAt ? ' ' + dLabel(h.closedAt) : '') + (S.isOwner ? ' · נגבה ' + plain(h.collected) : '')).join(' | ') + '</div>' : '') + '</section>';
   const nextTile = '<div class="nexttile">' + IC('arrow') + '<div class="grow"><small>הצעד הבא</small>' +
@@ -6449,7 +6455,7 @@ function planPrompt(c) {
   return ['בנה לי תיק ערבות מדינה ללקוח: ' + c.name, '',
     '## הדרישות שלי', S.settings.planReq || PLAN_DEFAULT_REQ, '',
     '## נתונים ודגשים לתיק הזה (מלל חופשי שלי)', String(c.planNotes || '').trim() || '(לא נרשם)', '',
-    '## פרטי הלקוח מה-CRM', [['טלפון', c.phone], ['מייל', c.email], ['מוצר', L.product[c.product] || c.service], ['סכום הבקשה', c.baseAmount ? plain(c.baseAmount) : ''], ['שלב', L.stage[c.stage]], ['אחראי', L.resp[c.resp]], ['הערות', c.notes]].filter(([, v]) => v).map(([k, v]) => '- ' + k + ': ' + v).join('\n'), '',
+    '## פרטי הלקוח מה-CRM', [['טלפון', c.phone], ['מייל', c.email], ['מוצר', L.product[c.product] || c.service], ['סכום הבקשה', c.baseAmount ? plain(c.baseAmount) : ''], ['שלב', cStageLbl(c)], ['אחראי', L.resp[c.resp]], ['הערות', c.notes]].filter(([, v]) => v).map(([k, v]) => '- ' + k + ': ' + v).join('\n'), '',
     '## הכר את הלקוח (כפי שמולא במערכת, JSON)', Object.keys(ik).length ? clean(ik) : '(לא מולא)', '',
     ...(notes ? ['## הערות אחרונות מיומן הלקוח', notes, ''] : []),
     '## מסמכים בדרייב (לקרוא דרך מחבר Google Drive)', files.length ? DOC_CATS.map(([k, l]) => { const g = files.filter((f) => f.cat === k && !f.folderLink); return g.length ? l + ':\n' + g.map((f) => '- ' + f.title + ' — ' + (f.viewUrl || 'https://drive.google.com/file/d/' + f.id + '/view')).join('\n') : ''; }).filter(Boolean).join('\n') : '(לא נטענו מסמכים)', '',
@@ -7357,7 +7363,7 @@ function dayExtras() {
     if (rf.length) h += '<section class="card"><header><h2>מחזור משכנתאות — הגיע הזמן</h2><span class="pill open">' + rf.length + '</span><span class="hint">' + REFI_MONTHS_BEFORE + ' חודשים לפני סוף בלון</span></header>' +
       rf.map((x) => '<div class="check"><span class="grow"><button class="xlink" data-client="' + esc(x.c.id) + '">' + esc(x.c.name) + '</button> — ' + esc(x.bank) + ': ' + (x.balloon ? 'הבלון' : 'ההלוואה') + ' מסתיים ב-' + dLabel(x.end) + '</span>' + (S.canTask ? '<button class="btn small" data-refitask="' + esc(x.c.id) + '|' + x.i + '">פתח משימה</button><button class="btn small ghost" data-refidone="' + esc(x.c.id) + '|' + x.i + '">טופל</button>' : '') + '</div>').join('') + '</section>';
     const st = stuckFiles(); if (st.length) h += '<section class="card"><header><h2>תיקים תקועים</h2><span class="pill open">' + st.length + '</span><span class="hint">3 ימי עבודה בלי תזוזה</span></header><div class="scroll"><table><tbody>' +
-      st.slice(0, 15).map((c) => '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide"><b>' + esc(c.name) + '</b><div class="hint">' + esc(L.stage[c.stage] || '') + (c.nextAction && c.nextAction.text ? ' · ' + esc(c.nextAction.text) : '') + '</div></td><td>' + respChip(c.resp) + '</td><td class="num">' + bizDaysSince(lastMove(c)) + ' ימי עבודה</td></tr>').join('') + '</tbody></table></div>' + (st.length > 15 ? '<p class="hint">ועוד ' + (st.length - 15) + '</p>' : '') + '</section>'; }
+      st.slice(0, 15).map((c) => '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide"><b>' + esc(c.name) + '</b><div class="hint">' + esc(cStageLbl(c) || '') + (c.nextAction && c.nextAction.text ? ' · ' + esc(c.nextAction.text) : '') + '</div></td><td>' + respChip(c.resp) + '</td><td class="num">' + bizDaysSince(lastMove(c)) + ' ימי עבודה</td></tr>').join('') + '</tbody></table></div>' + (st.length > 15 ? '<p class="hint">ועוד ' + (st.length - 15) + '</p>' : '') + '</section>'; }
   return h;
 }
 /* ═════════════ רווחיות לפי פעילות — לא תזרים: כמה כל פעילות תורמת, גם רטרו ═════════════ */
@@ -8729,7 +8735,7 @@ function waToTemplate(t, v) { let x = String(t || ''); if (v['שם מלא']) x =
 /* END waFill */
 function waCliVars(c) {
   const first = String(c.name || '').trim().split(/\s+/)[0] || '', m = clientMoney(c), x = S.intakes.get(c.id), D = x ? intakeDocs(intakeDoc(c.id)) : [];
-  return { 'שם': first, 'שם מלא': c.name || '', 'אני': (nameOf(S.me.id) || '').split(' ')[0], 'שלב': L.stage[c.stage] || '', 'יתרה': m.open > 0 ? plain(m.open) : '',
+  return { 'שם': first, 'שם מלא': c.name || '', 'אני': (nameOf(S.me.id) || '').split(' ')[0], 'שלב': cStageLbl(c) || '', 'יתרה': m.open > 0 ? plain(m.open) : '',
     'משימה': c.nextAction && c.nextAction.text ? ' — ' + c.nextAction.text : '', 'מסמכים': D.length ? D.map((d) => '• ' + d.d + (d.who && d.who !== 'תיק' ? ' (' + d.who + ')' : '')).join('\n') : '' };
 }
 const waQuickAll = () => [...WA_QUICK, ...((S.settings.waQuick || []).filter((q) => q && q.text).map((q, i) => ({ key: 'c' + i, label: q.label || 'נוסח ' + (i + 1), text: q.text, custom: i })))];
@@ -9542,7 +9548,7 @@ function salesCalls(day = today()) {
     if (dayOf(x.createdAt) === day) out.set(id, { id, name: nm(id), who: who(x.createdBy || x.by), kind: 'new' });
     else if ((x.callDays || {})[day] || (!x.callDays && dayOf(x.updatedAt) === day)) out.set(id, { id, name: nm(id), who: who((x.callDays || {})[day] || x.by), kind: 'cont' }); });
   const signedIds = new Set(live(S.clients).filter((c) => (c.log || []).some((e) => dayOf(e.at) === day && /^חתם על הסכם/.test(e.text))).map((c) => c.leadId || c.id));
-  const rows = [...out.values()].map((r) => { const l = S.leads.get(r.id), c = S.clients.get(r.id) || live(S.clients).find((k) => k.leadId === r.id); return { ...r, signed: signedIds.has(r.id), stage: c ? (L.stage[c.stage] || '') : l ? leadStageLabel(l) : '' }; });
+  const rows = [...out.values()].map((r) => { const l = S.leads.get(r.id), c = S.clients.get(r.id) || live(S.clients).find((k) => k.leadId === r.id); return { ...r, signed: signedIds.has(r.id), stage: c ? (cStageLbl(c) || '') : l ? leadStageLabel(l) : '' }; });
   const byWho = {}; rows.forEach((r) => { byWho[r.who] = (byWho[r.who] || 0) + 1; });
   return { rows, total: rows.length, fresh: rows.filter((r) => r.kind === 'new').length, cont: rows.filter((r) => r.kind === 'cont').length, signed: signedIds.size, byWho };
 }
@@ -9554,6 +9560,9 @@ function salesCallsHtml(day = today()) {
 }
 /* ═════════════════════════ ציר התהליך בתיק — משכנתא / רכב / עסקים ═════════════════════════
    שלב = [מפתח, שם, אחראי ברירת מחדל, שלב במערכת (c.stage) לקיבוץ ברשימות] */
+const SHORT_STEPS = () => [['open', 'פתיחת כרטיס לקוח', 'nissim', 'prospect'], ['sign', 'חתימה על ההסכם', 'nissim', 'signed_collecting_docs'], ['submit', 'העברה לגורם המממן', 'dan', 'submitted'],
+  ['decision', 'אושר / לא אושר', 'dan', 'submitted'], ['fundSign', 'חתימה בקרן', 'dan', 'approved_in_principle'], ['execution', 'העברה וביצוע', 'dan', 'execution'], ['collect', 'גבייה וסיום', 'dan', 'post_execution'], ['done', 'התיק הסתיים', '', 'completed']];
+const SHORT_PROC = ['car', 'private'];
 const PROC = {
   /* ציר המשכנתא לפי דן (18/10): כל שלב נסגר אצל אחד ונפתח אוטומטית כמשימה אצל הבא. האחראים — ברירת מחדל; ניתנים לשינוי בהגדרות (procOwner).
      השמאות מתואמת מהיום הראשון (שמאי שמסכים לשווי הנדרש) ונשלחת אחרי האישור העקרוני — שתי משימות לניסים לצד הציר. */
@@ -9562,7 +9571,9 @@ const PROC = {
     ['submitApprove', 'אישור ההגשה', 'dan', 'signed_collecting_docs'], ['submit', 'שליחת המסמכים לגופים', 'hadas', 'submitted'], ['tracking', 'מעקב אישור', 'hadas', 'submitted'],
     ['conds', 'השלמות לאישור עקרוני', 'hadas', 'approved_in_principle'], ['appraisal', 'שמאות', 'nissim', 'appraisal'], ['insurance', 'ביטוחים', 'dan', 'lawyer_signing'],
     ['securities', 'סגירה: בטחונות והסמכתאות', 'hadas', 'lawyer_signing'], ['execution', 'ביצוע תיק', 'dan', 'execution'], ['tranches', 'פעימות והתניות', 'dan', 'post_execution'], ['done', 'התיק הסתיים', '', 'completed']] },
-  car: { label: 'רכב', steps: [['gonogo', 'בדיקת GO / NO GO', 'dan', 'signed_collecting_docs'], ['direct', 'בחינת מימון ישיר', 'dan', 'submitted'], ['approval', 'אישור', 'dan', 'approved_in_principle'], ['done', 'סיום תהליך', '', 'completed']] },
+  /* דן 15/12: פרטית ורכב — "פתיחת כרטיס לקוח וחתימה, העברה לגורם המממן, אושר / לא אושר, אושר ← חתימה בקרן, העברה וביצוע, גבייה וסיום" */
+  car: { label: 'רכב', steps: SHORT_STEPS() },
+  private: { label: 'הלוואה פרטית', steps: SHORT_STEPS() },
   business: { label: 'עסקים', steps: [['docs', 'השלמת מסמכים', 'hadas', 'signed_collecting_docs'], ['plan', 'הכנת תוכנית ובחירת קרן', 'dan', 'signed_collecting_docs'], ['submit', 'הגשת התוכנית לקרן', 'dan', 'submitted'],
     ['analyst', 'תיאום עם אנליסט', 'hadas', 'submitted'], ['analysisCall', 'שיחת אנליזה', 'dan', 'submitted'], ['principle', 'אישור עקרוני', 'dan', 'approved_in_principle'], ['sign', 'חתימה', 'dan', 'lawyer_signing'],
     ['execution', 'ביצוע', 'dan', 'execution'], ['done', 'התיק הסתיים', '', 'completed']] },
@@ -9577,20 +9588,35 @@ const BIZ_TRACKS = {
     docs: ['דוחות כספיים לשנתיים + רווח והפסד שוטף', 'עו״ש עסקי ופרטי 6 חודשים', 'ריכוז יתרות + פירוט הלוואות', 'נסח טאבו + הערכת שווי לנכס המשועבד', 'תעודת התאגדות + פרוטוקול מורשי חתימה', 'ת״ז + ספח לבעלים ולערבים', 'אישור הכנסות ערבים'] },
   other: { label: 'קרן אחרת', note: '', docs: [] },
 };
-const PROC_OF_PRODUCT = { car_loan: 'car', vehicle_lien: 'car', business_nonbank: 'business', state_guarantee: 'business', business_credit: 'business' };
-const procType = (c) => (c.proc && c.proc.type) || PROC_OF_PRODUCT[c.product] || 'mortgage';
+const PROC_OF_PRODUCT = { private_loan: 'private', car_loan: 'car', vehicle_lien: 'car', business_nonbank: 'business', state_guarantee: 'business', business_credit: 'business' };
+const procType = (c) => (c.proc && c.proc.type) || PROC_OF_PRODUCT[c.product] || ({ 'פרטית': 'private', 'רכב': 'car' })[c.ctype] || 'mortgage';
 const procSteps = (c) => procType(c) === 'business' && typeof BIZ_FUNDS !== 'undefined' && BIZ_FUNDS[bizFundOf(c)] ? BIZ_FUNDS[bizFundOf(c)].steps : PROC[procType(c)].steps;
 const STAGE_TO_STEP = { prospect: 0, signed_collecting_docs: 'docs', submitted: 'tracking', approved_in_principle: 'conds', appraisal: 'appraisal', lawyer_signing: 'securities', execution: 'execution', post_execution: 'tranches', completed: 'done' };
 /* תיקים שנפתחו בציר הקודם: "אישור עקרוני" הוא היום חלק מ"מעקב אישור" */
-const PROC_LEGACY = { principle: 'tracking' };
+const PROC_LEGACY = { principle: 'tracking', gonogo: 'sign', direct: 'submit', approval: 'decision' }; /* רכב: הציר הקודם (GO / NO GO, מימון ישיר, אישור) */
 function procCur(c) {
   const st = procSteps(c), p = c.proc || {};
   if (p.step && st.some((s) => s[0] === p.step)) return p.step;
   if (p.step && PROC_LEGACY[p.step] && st.some((s) => s[0] === PROC_LEGACY[p.step])) return PROC_LEGACY[p.step];
-  const g = STAGE_TO_STEP[c.stage]; const hit = typeof g === 'string' && st.find((s) => s[0] === g) ? g : st.find((s) => s[3] === c.stage) ? st.find((s) => s[3] === c.stage)[0] : st[0][0];
-  return hit;
+  const g = STAGE_TO_STEP[c.stage]; if (typeof g === 'string' && st.find((s) => s[0] === g)) return g;
+  if (st.find((s) => s[3] === c.stage)) return st.find((s) => s[3] === c.stage)[0];
+  /* שלב שאין לו צעד בציר הזה (למשל "חתימה אצל עו״ד" בציר הקצר) — הצעד האחרון שלפניו */
+  const ci = STAGE_ORDER.indexOf(c.stage), back = ci < 0 ? [] : st.filter((s) => STAGE_ORDER.indexOf(s[3]) >= 0 && STAGE_ORDER.indexOf(s[3]) <= ci);
+  return back.length ? back[back.length - 1][0] : st[0][0];
 }
 const procIdx = (c, k) => procSteps(c).findIndex((s) => s[0] === k);
+/* שם השלב של תיק לפי סוג התהליך: בפרטית וברכב — לפי הציר הקצר */
+const SHORT_STAGE_LBL = { prospect: 'פתיחת כרטיס לקוח', signed_collecting_docs: 'חתם על ההסכם', submitted: 'אצל הגורם המממן', approved_in_principle: 'אושר — לחתימה בקרן', lawyer_signing: 'חתימה בקרן', execution: 'העברה וביצוע', post_execution: 'גבייה', completed: 'הסתיים' };
+const isShortCase = (c) => !!c && c.division !== 'realestate' && SHORT_PROC.includes(procType(c));
+/* סוג התהליך של לקוח (לסינון ברשימת הלקוחות): כנגד נכס / עסקים / פרטיים / רכב. נדל״ן — בלי סוג */
+const CLIENT_KINDS = [['נכסים', 'כנגד נכס'], ['עסקים', 'עסקים'], ['פרטית', 'פרטיים'], ['רכב', 'רכב']];
+const clientKind = (c) => { if (!c || c.division === 'realestate') return ''; const pt = c.proc && c.proc.type;
+  if (pt === 'private') return 'פרטית'; if (pt === 'car') return 'רכב'; if (pt === 'business') return 'עסקים';
+  if (PRODUCT_TYPE[c.product]) return PRODUCT_TYPE[c.product]; if (FIXED_TYPES.includes(c.ctype)) return c.ctype;
+  const l = c.leadId && S.leads.get(c.leadId), t = l ? leadType(l) : ''; return FIXED_TYPES.includes(t) ? t : 'נכסים'; };
+/* כותרת קבוצה לפי שלב: כשמסננים רק פרטיים / רכב — בשמות הציר הקצר */
+const grpStageLbl = (k) => { const ks = S.f.clientKinds || []; return (ks.length && ks.every((x) => x === 'פרטית' || x === 'רכב') && SHORT_STAGE_LBL[k]) || L.stage[k] || ''; };
+const cStageLbl = (c, k = c && c.stage) => (isShortCase(c) && SHORT_STAGE_LBL[k]) || L.stage[k] || '';
 /* מי אחראי על שלב: הגדרות ← "ציר התיק" (settings.procOwners[סוג][שלב]), אחרת ברירת המחדל בציר */
 const procOwner = (c, key) => { const st = procSteps(c).find((s) => s[0] === key); const o = ((S.settings.procOwners || {})[procType(c)] || {})[key]; return o && L.resp[o] ? o : st ? st[2] : ''; };
 /* "אושר ב" — רק מהגשות שסומנו אושר / בוצע. לא שדה נפרד שיכול לסתור את ההגשות (באג הייבוא: הועתק מ"גופי מימון"). */
@@ -10073,6 +10099,14 @@ function procPanel(c, k, w) {
     case 'submit': if (procType(c) === 'mortgage') return '<p class="hint" style="margin:0 0 6px">הדס: ההגשות שדן אישר — "שלח עכשיו" לכל גוף. כשהכל נשלח, התיק עובר אוטומטית למעקב אישור.</p>' + subsReview(c) + subsTable(c, w);
     // falls through — עסקים / רכב
     case 'direct': return (k === 'direct' ? '<p class="hint" style="margin:0 0 6px">בחינה מול מימון ישיר (וגופים נוספים אם צריך).</p>' : '<p class="hint" style="margin:0 0 6px">לאילו קרנות הוגש, מה התנאים בכל קרן ואיך התיק עבר את הבחינה.</p>') + subsTable(c, w);
+    case 'open': return '<p class="hint" style="margin:0 0 6px">פתיחת כרטיס הלקוח: פרטים, "הכר את הלקוח" והסכום המבוקש. בסיום — שליחת ההסכם לחתימה.</p><div class="row"><button class="btn small ghost" data-intake="' + esc(c.id) + '">הכר את הלקוח ↗</button></div>' + (procType(c) === 'car' ? '<h3 class="sec">בדיקת GO / NO GO</h3>' + procPanel(c, 'gonogo', w) : '');
+    case 'decision': { const ap = c.approval || 'pending';
+      return '<p style="margin:0 0 8px">' + (ap === 'approved' ? '<span class="pill actual">אושר</span>' : ap === 'rejected' ? '<span class="pill open">לא אושר</span>' : '<span class="pill expected">ממתין לתשובת הגורם המממן</span>') + '</p>' +
+        (w ? '<div class="row" style="gap:6px;margin-bottom:8px"><button class="btn primary" data-procdecide="yes">✓ אושר ← חתימה בקרן</button><button class="btn danger" data-procdecide="no">✕ לא אושר</button></div>' : '') +
+        subsTable(c, w) + procPanel(c, 'approval', w); }
+    case 'fundSign': return principleMgr(c, w, true) + '<div class="row">' + pf(c, 'fundSign.date', 'תאריך החתימה בקרן', 'date') + pf(c, 'fundSign.where', 'איפה / מול מי') + '</div>' + parea(c, 'fundSign.note', 'הערות', 'מה חסר לחתימה, מסמכים, ערבים');
+    case 'collect': { const m = clientMoney(c);
+      return '<p style="margin:0 0 6px">' + (S.isOwner ? 'נגבה ' + plain(m.collected) + ' · פתוח לגבייה <b>' + plain(m.open) + '</b>' : 'גבייה מהלקוח לפי ההסכם') + '</p><p class="hint" style="margin:0">כשהכל נגבה ← "סיים שלב" והתיק מסתיים.</p>'; }
     case 'principle': case 'approval': { const subs = (c.submissions || []).map((s) => [s.bank, s.bank]);
       return principleMgr(c, w, true) + '<div class="row">' + psel(c, 'principle.fund', 'איפה אושר', subs.length ? subs : [['', 'הוסף קרן בשלב ההגשה']]) + pf(c, 'principle.date', 'תאריך', 'date') + pf(c, 'principle.amount', 'סכום מאושר', 'number', 'step="1000"') + pf(c, 'principle.rate', 'ריבית %', 'number', 'step="0.01" style="width:80px"') + pf(c, 'principle.years', 'שנים', 'number', 'style="width:70px"') + '</div>' + parea(c, 'principle.note', 'תנאים עיקריים באישור'); }
     case 'conds': { const free = (p.conds || []).filter((it) => !it.done && !(it.taskId && S.tasks.get(it.taskId))).length;
@@ -10103,7 +10137,8 @@ function procPanel(c, k, w) {
     case 'verify': return '<div class="row">' + pf(c, 'verify.sentAt', 'מסמכים הועלו', 'date') + pf(c, 'verify.due', 'עד (30 יום)', 'date') + pchk(c, 'verify.ok', 'המסמכים אומתו') + '</div>' + parea(c, 'verify.missing', 'מה ביקשו להשלים');
     case 'analyst': return '<div class="row">' + pf(c, 'analyst.name', 'אנליסט') + pf(c, 'analyst.phone', 'טלפון', 'tel', 'dir="ltr"') + pf(c, 'analyst.date', 'מועד שיחה', 'datetime-local') + '</div>' + parea(c, 'analyst.note', 'הערות תיאום');
     case 'analysisCall': return '<div class="row">' + pf(c, 'call.date', 'תאריך השיחה', 'date') + pchk(c, 'call.passed', 'עבר את שיחת האנליזה') + '</div>' + parea(c, 'call.note', 'מה עלה בשיחה');
-    case 'sign': return '<div class="row">' + pf(c, 'sign.date', 'תאריך חתימה', 'date') + pf(c, 'sign.where', 'איפה') + '</div>';
+    case 'sign': return (SHORT_PROC.includes(procType(c)) ? '<p class="hint" style="margin:0 0 6px">שליחת ההסכם לחתימה' + (procType(c) === 'private' ? ' (הלוואה פרטית לכל מטרה)' : '') + '. אחרי החתימה ← "סיים שלב" והתיק עובר לגורם המממן.</p>' + (formsOk() ? '<div class="row"><button class="btn small" data-formsfor="' + esc(c.id) + '">שליחה לחתימה</button></div>' : '') : '') +
+      '<div class="row">' + pf(c, 'sign.date', 'תאריך חתימה', 'date') + pf(c, 'sign.where', 'איפה') + '</div>';
     case 'done': return '<p style="margin:0">' + (procCur(c) === 'done' ? 'התיק הסתיים.' : 'השלב האחרון — אחרי שכל ההתניות והפעימות הושלמו.') + '</p>';
     default: return '';
   }
@@ -11785,7 +11820,7 @@ function vSubsStatus() {
     return '<section class="card" id="subg-' + g + '" style="border-inline-start:4px solid var(--' + (tone === 'muted' ? 'border' : tone) + ')"><header><h2>' + t + '</h2><span class="pill ' + tone + '">' + rs.length + '</span>' + (tot(rs) ? '<span class="grow"></span><b>' + money(tot(rs), { tone: tone === 'open' || tone === 'muted' ? 'muted' : tone }) + '</b>' : '') + '</header>' +
       '<div class="scroll"><table><thead><tr><th>לקוח</th><th>גוף</th><th>סכום</th><th>' + (g === 'executed' ? 'הועבר' : g === 'approved' ? 'אושר' : 'הוגש') + '</th><th>שלב התיק</th><th>אחראי</th></tr></thead><tbody>' +
       rs.map((r) => '<tr><td class="wide"><button class="xlink" data-client="' + esc(r.c.id) + '"><b>' + esc(r.c.name) + '</b></button></td><td>' + esc(r.s.bank) + '</td><td>' + (r.amount ? money(r.amount, { tone: 'muted' }) : '<span class="hint">—</span>') + '</td>' +
-        '<td class="num">' + (r.date ? dLabel(r.date) : '<span class="hint">—</span>') + '</td><td><span class="pill muted">' + esc(L.stage[r.c.stage] || '') + '</span></td><td>' + (r.c.resp ? respChip(r.c.resp) : '<span class="hint">—</span>') + '</td></tr>').join('') + '</tbody></table></div></section>'; };
+        '<td class="num">' + (r.date ? dLabel(r.date) : '<span class="hint">—</span>') + '</td><td><span class="pill muted">' + esc(cStageLbl(r.c) || '') + '</span></td><td>' + (r.c.resp ? respChip(r.c.resp) : '<span class="hint">—</span>') + '</td></tr>').join('') + '</tbody></table></div></section>'; };
   return '<div class="row" style="margin-bottom:10px;align-items:flex-end"><label class="fl grow">חיפוש לקוח או גוף<input class="f search" type="search" id="fSubQ" value="' + esc(S.f.subQ || '') + '" placeholder="שם לקוח / גוף"></label></div>' + tiles +
     (L2.length ? SUB_GROUPS.map(group).join('') + byLender : '<p class="empty">' + (q ? 'אין הגשות שמתאימות לחיפוש.' : 'אין עדיין הגשות לגופים.') + '</p>') +
     '<p class="hint">תיקים מבוטלים, אבודים ו"לא אושר" לא מוצגים. הסטטוס של כל הגשה מתעדכן בכרטיס הלקוח ← "גופי מימון".</p>';
@@ -12373,7 +12408,7 @@ function formClient(c) {
     fi('spouseEmail', 'מייל', c.spouseEmail || '', 'email', 'dir="ltr"') + fi('spouseBirthDate', 'תאריך לידה', c.spouseBirthDate || '', 'date') +
     '<label class="fl full">לווים נוספים — שורה לכל לווה: שם, ת״ז, טלפון, מייל<textarea class="f" name="moreBorrowers" id="d_moreBorrowers" rows="2">' + esc((c.moreBorrowers || []).map((b) => [b.name, b.idNumber, b.phone, b.email].join(', ')).join('\n')) + '</textarea></label>' +
     '<h3 class="sec full">תהליך</h3>' +
-    fs('product', 'תהליך / מוצר', Object.entries(L.product), c.product) + fs('approval', 'סטטוס אישור', Object.entries(L.approval), c.approval || 'pending') + fs('stage', 'מיקום בתהליך', STAGE_ORDER.map((k) => [k, L.stage[k]]), c.stage) +
+    fs('product', 'תהליך / מוצר', Object.entries(L.product), c.product) + fs('approval', 'סטטוס אישור', Object.entries(L.approval), c.approval || 'pending') + fs('stage', 'מיקום בתהליך', STAGE_ORDER.filter((k) => !isShortCase(c) || SHORT_STAGE_LBL[k]).map((k) => [k, cStageLbl(c, k)]), c.stage) +
     fs('status', 'סטטוס תיק', Object.entries(L.status), c.status) + fi('signDate', 'תאריך חתימה', c.signDate || '', 'date') + fi('lenders', 'גופי מימון (מופרדים בפסיק)', (c.submissions || []).map((s) => s.bank).join(', '), 'text', 'list="dlLenders"') +
     fs('dealType', 'סוג עסקה', [['', '—'], ...Object.entries(DEAL_TYPE)], c.dealType || '') +
     '<h3 class="sec full">הנכס</h3>' + fi('propAddress', 'כתובת הנכס', (c.prop || {}).address || '') + fi('propGush', 'גוש', (c.prop || {}).gush || '', 'text', 'inputmode="numeric" dir="ltr"') + fi('propHelka', 'חלקה', (c.prop || {}).helka || '', 'text', 'inputmode="numeric" dir="ltr"') +
@@ -12766,7 +12801,7 @@ async function exportCsv(name, head, rows) {
 const cname = (id) => id && S.clients.get(id) ? S.clients.get(id).name : '';
 const EXPORTS = {
   exportClients: () => exportCsv('לקוחות', ['לקוח', 'חטיבה', 'מוצר', 'שלב', 'סטטוס', 'אחראי', 'שכ״ט', 'נגבה', 'פתוח', 'הוצאות ישירות', 'תגיות', 'מקור', 'טלפון', 'מייל', 'הצעד הבא', 'תשלום צפוי'],
-    live(S.clients).map((c) => { const m = clientMoney(c); return [c.name, L.division[c.division || 'finance'], L.product[c.product] || c.product, L.stage[c.stage] || c.stage, L.status[c.status] || c.status, nameOf(c.ownerId || ownerFallback()), m.fee, m.collected, m.open, m.direct, (c.tags || []).join(' | '), c.source, c.phone, c.email, c.nextAction && c.nextAction.text, c.expectedPayDate]; })),
+    live(S.clients).map((c) => { const m = clientMoney(c); return [c.name, L.division[c.division || 'finance'], L.product[c.product] || c.product, cStageLbl(c) || c.stage, L.status[c.status] || c.status, nameOf(c.ownerId || ownerFallback()), m.fee, m.collected, m.open, m.direct, (c.tags || []).join(' | '), c.source, c.phone, c.email, c.nextAction && c.nextAction.text, c.expectedPayDate]; })),
   exportTx: () => exportCsv('תנועות', ['תאריך', 'סוג', 'ספק/תיאור', 'לקוח', 'קטגוריה', 'נטו', 'מע״מ', 'ברוטו', 'מוכרת', 'חטיבה'],
     live(S.transactions).sort((a, b) => String(a.date).localeCompare(b.date)).map((t) => [t.date, L.nature[t.nature], t.counterparty || t.description, cname(t.clientId), t.category, t.net, t.vat, t.gross, t.nature === 'expense' ? (t.deductible ? 'כן' : 'לא') : '', L.division[t.division || 'finance']])),
   exportPnl: () => exportCsv('רווח-והפסד', ['חודש', 'הכנסות', 'קבועות מוכרות', 'ישירות', 'רווח לחלוקה', 'הכנסות (תפעולי)', 'הוצאות (תפעולי)', 'רווח תפעולי'], pnl().map((r) => [r.month, r.income, r.fixed, r.direct, r.distributable, r2(r.opIncome), r2(r.opExpense), r.operational])),
@@ -13278,7 +13313,7 @@ function detailsCard(c) {
   return '<section class="card"><header><h2>כל הפרטים</h2><span class="grow"></span>' + (S.canClient ? '<button class="btn small" data-act="editClient">עריכת כל השדות</button>' : '') + '</header><div class="scroll"><table><tbody>' +
     detail('סטטוס אישור', approvalPill(c) + (c.approvalText && !L.approval[c.approval] ? ' ' + esc(c.approvalText) : '')) + detail('אחראי', respChip(c.resp)) +
     ((c.history || []).map((h) => detail('עסקה ' + h.no + ' (קודמת)', esc([L.product[h.product] || h.service || '', L.status[h.status] || h.status, h.closedAt ? 'נסגרה ' + dLabel(h.closedAt) : '', S.isOwner ? 'שכ״ט ' + plain(h.fee) + ' · נגבה ' + plain(h.collected) : '', h.lenders && h.lenders.length ? h.lenders.join(', ') : '', h.note || ''].filter(Boolean).join(' · ')))).join('')) +
-    detail('תהליך', esc(c.service || L.product[c.product] || '—')) + detail('מיקום בתהליך', esc(L.stage[c.stage] || '—')) + goalsRows(c) +
+    detail('תהליך', esc(c.service || L.product[c.product] || '—')) + detail('מיקום בתהליך', esc(cStageLbl(c) || '—')) + goalsRows(c) +
     (S.isOwner ? detail('סכום הבקשה', c.baseAmount ? money(c.baseAmount, { tone: 'muted' }) : esc(c.requestText || '—')) +
     detail('שכ״ט', (c.feeOpen && !n(c.fee) ? '<span class="pill expected">פתוח — ייקבע</span>' : money(c.fee)) + (c.feePct ? ' · ' + (n(c.feePct) * 100).toFixed(2) + '%' : '') + (c.feeFixed != null && c.feeFixed !== c.fee ? ' · בסכום ' + plain(c.feeFixed) : '')) +
     detail('סטטוס גביה', esc(L.collect[c.collectKey] || c.collectText || '—')) + detail('תשלום צפוי', c.expectedPayDate ? dLabel(c.expectedPayDate) : '<span class="hint">לא נקבע</span>') : '') +
@@ -14330,7 +14365,7 @@ function healthChecks() {
   for (const c of live(S.clients)) {
     const unpaid = (c.installments || []).filter((i) => !i.paid);
     if (['lost', 'cancelled'].includes(c.status) && unpaid.length) out.push({ tone: 'open', c, text: 'התיק ' + L.status[c.status] + ' אבל רשומות ' + unpaid.length + ' פעימות צפויות (' + plain(unpaid.reduce((a, i) => a + n(i.amount), 0)) + ')', fix: 'dropinst' });
-    if (c.status === 'won' && c.stage !== 'completed') out.push({ tone: 'expected', c, text: 'נסגר בהצלחה אבל השלב הוא "' + (L.stage[c.stage] || c.stage) + '"', fix: 'stagedone' });
+    if (c.status === 'won' && c.stage !== 'completed') out.push({ tone: 'expected', c, text: 'נסגר בהצלחה אבל השלב הוא "' + (cStageLbl(c) || c.stage) + '"', fix: 'stagedone' });
     if (c.status === 'open' && ['finished', 'cancelled', 'rejected'].includes(c.approval)) out.push({ tone: 'expected', c, text: 'האישור "' + L.approval[c.approval] + '" אבל הסטטוס עדיין פתוח' });
     if (S.isOwner && c.status === 'won') { const o = clientMoney(c).open - unpaid.reduce((a, i) => a + instNet(i), 0); if (o > 1 && !c.expectedPayDate) out.push({ tone: 'expected', c, text: 'נסגר ונשארו ' + plain(o) + ' לגביה בלי מועד' }); }
   }
@@ -15819,7 +15854,7 @@ function intakeReportHtml(id) {
       (F2.length ? '<div style="font-size:12.5px">מסלולים אפשריים: ' + F2.map((f) => esc(f.label) + ' (' + (f.status === 'ok' ? 'מתאים' : 'לבדוק') + ')').join(' · ') + '</div>' : ''); };
   return '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#101828;width:760px;padding:24px 30px;background:#fff">' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #101828;padding-bottom:8px">' +
-      '<div><div style="font-size:21px;font-weight:700">תיק לקוח — ' + esc(c.name) + '</div><div style="font-size:13px;color:#475467">הר-אל פתרונות מימון · ' + (lead ? 'מתעניין' : esc(L.stage[c.stage] || '')) + ' · ' + esc(INTAKE_KIND[x.kind] || '') + (x.kind === 'car' ? '' : ' · מסלול ' + esc(IK.track[x.track || 'nonbank'])) + '</div></div>' +
+      '<div><div style="font-size:21px;font-weight:700">תיק לקוח — ' + esc(c.name) + '</div><div style="font-size:13px;color:#475467">הר-אל פתרונות מימון · ' + (lead ? 'מתעניין' : esc(cStageLbl(c) || '')) + ' · ' + esc(INTAKE_KIND[x.kind] || '') + (x.kind === 'car' ? '' : ' · מסלול ' + esc(IK.track[x.track || 'nonbank'])) + '</div></div>' +
       '<div style="text-align:left;font-size:12px;color:#475467">הודפס ' + dLabel(today()) + (x.updatedAt ? '<br>עודכן ' + dLabel(dayOf(x.updatedAt)) : '') + '</div></div>' +
     h('פרטי קשר') + kv([['טלפון', esc(K.phone)], ['מייל', esc(K.email)], ['מקור', esc(K.source)]]) +
     h('לווים והכנסות') + tbl(['', 'שם', 'גיל', 'תעסוקה', 'הכנסה נטו', 'ותק'], B.map((b, i) => tr([i ? 'בן/בת זוג' : 'לווה ראשי', esc(b.name || ''), esc(b.age || ''), esc(empLabel(b)), p(b.income), b.seniority ? b.seniority + ' שנים' : '']))) +
@@ -16641,6 +16676,9 @@ document.addEventListener('click', async (e) => {
       await write('clients/' + c.id, { scans, ...(ok ? { checklist: list } : {}), updatedAt: stamp() }, 'update');
       return logClient(c.id, ok ? '✓ ' + (it ? it.label : sc.ai.label) + ' — מוואטסאפ (Claude זיהה, אושר)' : 'הצעת Claude נדחתה: ' + sc.name + ' אינו ' + sc.ai.label);
     }
+    if (d.procdecide) { const c = S.clients.get(S.view.clientId); if (!c) return;
+      if (d.procdecide === 'yes') { await write('clients/' + c.id, { approval: 'approved', updatedAt: stamp() }, 'update', { journal: true }); return procAdvance({ ...c, approval: 'approved' }, 'fundSign', { note: 'אושר' }); }
+      await write('clients/' + c.id, { approval: 'rejected', updatedAt: stamp() }, 'update', { journal: true }); await logClient(c.id, '✕ לא אושר בגורם המממן').catch(() => {}); return toast('סומן: לא אושר'); }
     if (el.matches('[data-procnext]') || d.procjump || d.plistadd || d.plistdel || d.trpaid != null || d.trdel != null || d.subedit || d.submgr != null) {
       const c = S.clients.get(S.view.clientId); if (!c) return; const P = JSON.parse(JSON.stringify(c.proc || {}));
       if (el.matches('[data-procnext]')) {
@@ -16765,6 +16803,8 @@ document.addEventListener('click', async (e) => {
     if (d.cat) { S.f.txQ = d.cat; S.f.txMonth = S.f.pnlMonth || ''; S.f.txNature = 'expense'; S.f.money = 'tx'; return render(); }
     if (d.tv) { S.f.taskView = d.tv; return render(); }
     if (d.cview) { S.f.clientView = d.cview; return render(); }
+    if (d.ckind) { const cur = S.f.clientKinds || []; S.f.clientKinds = d.ckind === '*' ? [] : cur.includes(d.ckind) ? cur.filter((k) => k !== d.ckind) : [...cur, d.ckind];
+      try { localStorage.setItem('harel-ckinds', JSON.stringify(S.f.clientKinds)); } catch (e) {} return render(); }
     if (d.clmgr != null || d.clmgrrow) { S.f.clientMgr = d.clmgrrow || d.clmgr || ''; S.f.clientView = 'mgr'; return render(); }
     if (d.collpick) { S.f.collPick = d.collpick; return render(); }
     if (d.books) { S.f.books = d.books; return render(); }
@@ -16787,7 +16827,7 @@ document.addEventListener('click', async (e) => {
     if (d.resuggest) { await write('settings/main', { reReserve: { ...(S.settings.reReserve || {}), [d.resuggest]: reSuggest() } }, 'update'); return toast('שוריין ' + plain(reSuggest()) + ' לחודש הבא'); }
     if (d.hfix != null) { const h = healthChecks()[Number(d.hfix)]; if (!h || !h.c) return; const c = h.c;
       if (h.fix === 'dropinst') { await write('clients/' + c.id, { installments: (c.installments || []).filter((i) => i.paid), cancelledInstallments: [...(c.cancelledInstallments || []), ...(c.installments || []).filter((i) => !i.paid).map((i) => ({ ...i, cancelledAt: stamp() }))], updatedAt: stamp() }, 'update'); await logClient(c.id, 'הפעימות הצפויות בוטלו — התיק ' + L.status[c.status]); return toast('הפעימות בוטלו'); }
-      if (h.fix === 'stagedone') { await write('clients/' + c.id, { stage: 'completed', updatedAt: stamp() }, 'update'); await logClient(c.id, 'שלב: ' + (L.stage[c.stage] || c.stage) + ' ← ' + L.stage.completed); return toast('השלב עודכן'); }
+      if (h.fix === 'stagedone') { await write('clients/' + c.id, { stage: 'completed', updatedAt: stamp() }, 'update'); await logClient(c.id, 'שלב: ' + (cStageLbl(c) || c.stage) + ' ← ' + L.stage.completed); return toast('השלב עודכן'); }
       return; }
     if (d.ictl) { S.f.ictlDrill = d.ictl; return render(); }
     if (d.sdrill) { S.f.settleDrill = d.sdrill; if (d.stile && !(S.view.tab === 'money' && S.f.money === 'settle')) { S.f.money = 'settle'; go('money'); } else render(); if (d.stile) { const el = document.getElementById('settleDrillCard'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } return; }
@@ -16877,7 +16917,7 @@ document.addEventListener('click', async (e) => {
     }
     if (d.convert) {
       const l = S.leads.get(d.convert); if (!l) return; const id = uid();
-      await write('clients/' + id, { id, name: l.name, phone: l.phone || '', source: l.platform || l.campaign || '', product: leadDiv(l) === 'realestate' ? 'presale' : 'mortgage_declined', division: leadDiv(l), status: 'open', stage: 'prospect', fee: l.value || 0, tags: [], checklist: [], submissions: [], leadId: l.id, ownerId: S.me.id, resp: l.resp || null,
+      await write('clients/' + id, { id, name: l.name, phone: l.phone || '', source: l.platform || l.campaign || '', product: leadDiv(l) === 'realestate' ? 'presale' : ({ 'פרטית': 'private_loan', 'רכב': 'car_loan', 'עסקים': 'business_nonbank' }[leadType(l)] || 'mortgage_declined'), ...(leadDiv(l) !== 'realestate' && leadType(l) ? { ctype: leadType(l) } : {}), division: leadDiv(l), status: 'open', stage: 'prospect', fee: l.value || 0, tags: [], checklist: [], submissions: [], leadId: l.id, ownerId: S.me.id, resp: l.resp || null,
         ...(leadDiv(l) === 'realestate' ? { re: { step: l.zoom && l.zoom.attended ? 'frontal' : 'zoom', stepV: 2, ...(l.zoom ? { zoomAt: l.zoom.at || null, zoomLink: l.zoom.link || null, zoomAttended: !!l.zoom.attended, meetingBy: l.zoom.by || l.resp || null } : {}) } } : {}),
         log: [{ at: stamp(), text: 'נפתח מליד' + (l.campaign ? ' (קמפיין: ' + l.campaign + ')' : ''), auto: true, by: S.me.id }], createdAt: stamp(), updatedAt: stamp() });
       await leadPatch(l.id, { stage: 'won', clientId: id, followUp: null }, 'חתם — נפתח לקוח'); toast('הליד הפך ללקוח'); return go('client', id);
@@ -17406,10 +17446,10 @@ document.addEventListener('change', async (e) => {
       const t = live(S.team).find((x) => x.userId === id);
       if (t) await write('team/' + t.id, { email: v, updatedAt: stamp() }, 'update'); else await write('team/' + id, { id, userId: id, role: '', email: v, createdAt: stamp() });
       toast(v ? 'המייל נשמר' : 'המייל הוסר'); return render(); }
-    if (el.id === 'cStage' && c) { const from = L.stage[c.stage] || c.stage; await write('clients/' + c.id, { stage: el.value, ...(c.proc ? { proc: { ...c.proc, step: null } } : {}), updatedAt: stamp() }, 'update'); return logClient(c.id, 'שלב: ' + from + ' ← ' + L.stage[el.value]); }
-    if (el.id === 'cStatus' && c) { const done = el.value === 'won' && c.stage !== 'completed'; await write('clients/' + c.id, { status: el.value, ...(done ? { stage: 'completed' } : {}), ...(el.value === 'hold' ? { shelvedAt: stamp() } : {}), updatedAt: stamp() }, 'update'); if (done) await logClient(c.id, 'שלב: ' + (L.stage[c.stage] || c.stage) + ' ← ' + L.stage.completed); return logClient(c.id, 'סטטוס: ' + L.status[el.value]); }
+    if (el.id === 'cStage' && c) { const from = cStageLbl(c) || c.stage; await write('clients/' + c.id, { stage: el.value, ...(c.proc ? { proc: { ...c.proc, step: null } } : {}), updatedAt: stamp() }, 'update'); return logClient(c.id, 'שלב: ' + from + ' ← ' + L.stage[el.value]); }
+    if (el.id === 'cStatus' && c) { const done = el.value === 'won' && c.stage !== 'completed'; await write('clients/' + c.id, { status: el.value, ...(done ? { stage: 'completed' } : {}), ...(el.value === 'hold' ? { shelvedAt: stamp() } : {}), updatedAt: stamp() }, 'update'); if (done) await logClient(c.id, 'שלב: ' + (cStageLbl(c) || c.stage) + ' ← ' + L.stage.completed); return logClient(c.id, 'סטטוס: ' + L.status[el.value]); }
     if (el.id === 'cOwner' && c) { await write('clients/' + c.id, { ownerId: el.value || null, updatedAt: stamp() }, 'update'); await logClient(c.id, 'אחראי: ' + nameOf(el.value || null));
-      if (el.value && el.value !== S.me.id) notify(el.value, 'תיק באחריותך: ' + c.name, ['שויך אליך התיק <b>' + esc(c.name) + '</b>.', 'שלב: ' + esc(L.stage[c.stage] || '') + ' · פתוח לגביה ' + plain(clientMoney(c).open)], c.id); return; }
+      if (el.value && el.value !== S.me.id) notify(el.value, 'תיק באחריותך: ' + c.name, ['שויך אליך התיק <b>' + esc(c.name) + '</b>.', 'שלב: ' + esc(cStageLbl(c) || '') + ' · פתוח לגביה ' + plain(clientMoney(c).open)], c.id); return; }
     if (el.dataset.chk != null && c) { const list = (c.checklist || []).map((i, idx) => idx === Number(el.dataset.chk) ? { ...i, status: el.checked ? 'done' : 'pending' } : i);
       await write('clients/' + c.id, { checklist: list, updatedAt: stamp() }, 'update'); return logClient(c.id, (el.checked ? '✓ ' : 'בוטל: ') + c.checklist[Number(el.dataset.chk)].label); }
     if ((el.dataset.subm != null || el.dataset.subb != null) && c) { const i = Number(el.dataset.subm ?? el.dataset.subb);
