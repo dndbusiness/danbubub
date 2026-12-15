@@ -1,6 +1,6 @@
 -- ══════════════════════════════════════════════════════════════════════════
 -- מערכת הכספים של הר-אל — סכימה מלאה בקובץ אחד.
--- נוצר אוטומטית מ-31 קבצים ע"י scripts/build-sql-bundle.mjs. אין לערוך כאן.
+-- נוצר אוטומטית מ-32 קבצים ע"י scripts/build-sql-bundle.mjs. אין לערוך כאן.
 -- להדביק ב-SQL editor של בסיס הנתונים ולהריץ פעם אחת, על מסד ריק (או מהדפדפן: /crm → "הקמת מסד הנתונים").
 -- ריצה שנייה נכשלת על טיפוסים וטבלאות שכבר קיימים — שינויי סכימה אחר כך: migration עם גיבוי (הנחיה 10).
 -- ══════════════════════════════════════════════════════════════════════════
@@ -2129,6 +2129,13 @@ alter table outbox add constraint outbox_channel_check
 create index if not exists crm_docs_updated_idx on crm_docs (updated_at);
 create index if not exists crm_docs_wa_phone_idx on crm_docs ((data->>'phone')) where coll in ('waMsgs', 'waAsks');
 create index if not exists crm_docs_wa_wamid_idx on crm_docs ((data->>'wamid')) where coll = 'waMsgs';
+
+-- ─── db/schema/022_outbox_wise.sql ─────────────────────────────────────
+-- WISE — הקמת מתעניין (דן 15/12) — ערוץ נוסף בתור היציאה (הנחיה 16). לא הרסני: רק מרחיב את הרשימה.
+-- השרת מריץ את אותו שינוי בעצמו בשליחה הראשונה אם חסר (lib/crm/wise.ts → ensureWiseChannel).
+alter table outbox drop constraint if exists outbox_channel_check;
+alter table outbox add constraint outbox_channel_check
+  check (channel in ('email', 'whatsapp', 'calendar', 'drive', 'sheets', 'gmail_forward', 'sms', 'wise'));
 
 -- ─── db/views/001_base.sql ─────────────────────────────────────────────
 -- ════════════════════════════════════════════════════════════════════════════
