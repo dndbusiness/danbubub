@@ -16393,13 +16393,31 @@ function shellChrome(mine) {
   u.innerHTML = shift + '<span class="ava" aria-hidden="true">' + esc(String(name).trim().charAt(0)) + '</span><span class="nu"><b>' + esc(name) + '</b><small>' + esc([String(role).split(' — ')[0], dl].filter(Boolean).join(' · ')) + '</small></span><i class="ldot" aria-hidden="true"></i>' +
     (S.settings.lock && S.settings.lock.hash && !isLocked() ? '<button class="btn small ghost" data-act="logout" title="יציאה / החלפת משתמש">יציאה</button>' : '');
 }
+/* דן 15/12 (צילום מהנייד: "טוען…" בלי סוף): שגיאה בציור מסך אחד לא משאירה את הדף תקוע — מציגים מה קרה + "רענן", ונרשם ביומן השרת */
+let clientErrN = 0;
+function clientLog(kind, e) {
+  if (!window.__harelServer || clientErrN++ >= 5) return;
+  const body = JSON.stringify({ kind, msg: String((e && e.message) || e || '').slice(0, 300), stack: String((e && e.stack) || '').slice(0, 1200), view: S.view && S.view.tab, ready: !!S.ready, ua: navigator.userAgent.slice(0, 160) });
+  try { if (!(navigator.sendBeacon && navigator.sendBeacon('/api/crm/client-log', new Blob([body], { type: 'application/json' })))) fetch('/api/crm/client-log', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true }).catch(() => {}); } catch (x) { /* לא חוסם */ }
+}
+window.addEventListener('error', (ev) => clientLog('error', ev.error || ev.message));
+window.addEventListener('unhandledrejection', (ev) => clientLog('rejection', ev.reason));
+function viewSafe(fn) {
+  try { return fn(); } catch (e) {
+    console.error(e); clientLog('render', e);
+    return '<section class="card"><div class="notice bad"><b>המסך הזה לא נטען</b><span class="grow">' + esc(String((e && e.message) || e).slice(0, 200)) + '</span></div>' +
+      '<div class="row" style="margin-top:8px;gap:6px"><button class="btn primary" onclick="location.reload()">↻ רענן</button>' + (S.view.tab !== 'day' ? '<button class="btn" data-tab="day">להיום שלי</button>' : '<button class="btn" data-tab="leads">ללידים</button>') + '</div>' +
+      '<p class="hint" style="margin:8px 0 0">התקלה נרשמה אצלנו אוטומטית.</p></section>';
+  }
+}
 function render() {
   if (DRAG) return; /* באמצע גרירה — לא מציירים מחדש */
   if (S.cannon) setTimeout(() => { cannonTick(); if (S.cannon && !(S.cannon.on && S.cannon.wait)) cannonPaint(); }, 0); /* התותח: שיחה שהסתיימה / ליד חדש בתור */
   if (S.level) applyRole();
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === (['client', 'intake'].includes(S.view.tab) ? 'clients' : S.view.tab === 'lead' ? 'leads' : S.view.tab))));
   document.querySelectorAll('#divs [data-d]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.d === S.division)));
-  if (!S.ready) { $('main').innerHTML = S.db === false ? '<div class="notice bad"><b>אין חיבור למסד</b><span>הממשק שומר את הנתונים במסד של הדף, והתצוגה הזו לא מקבלת אליו גישה. פתח אותו מהקישור ב-claude.ai כשאתה מחובר לחשבון.</span></div>' : '<p class="empty">טוען…</p>'; return; }
+  if (!S.ready) { $('main').innerHTML = S.db === false ? '<div class="notice bad"><b>אין חיבור למסד</b><span>הממשק שומר את הנתונים במסד של הדף, והתצוגה הזו לא מקבלת אליו גישה. פתח אותו מהקישור ב-claude.ai כשאתה מחובר לחשבון.</span></div>' : '<p class="empty">טוען…</p>' +
+    (S._bootAt && Date.now() - S._bootAt > 20000 ? '<div class="notice warn" style="margin:12px"><b>הטעינה לוקחת יותר מהרגיל</b><span class="grow">' + (S._loadErr ? 'השרת ענה: ' + esc(S._loadErr) : 'ממשיכים לנסות ברקע') + '</span><button class="btn small" onclick="location.reload()">↻ רענן</button></div>' : ''); return; }
   syncPeople();
   const OWNER_TABS = ['home', 'money', 'books', 'private', 'marketing', 'lenders', 'reports', 'settings'];
   const HIDE = { owner: [], admin: ['private'], admin_re: ['private', 'books'], partner: ['books', 'private', 'settings'], center: [...OWNER_TABS, 'service', 'clients'], team: OWNER_TABS };
@@ -16427,7 +16445,7 @@ function render() {
   /* טקסט שהקלדת ועוד לא נשמר (הערה, טיוטה) — לא נמחק כשהמסך מצטייר מחדש */
   const drafts0 = Object.fromEntries([...M0.querySelectorAll('textarea[id], input[id]:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden])')].filter((el) => el.value !== el.defaultValue).map((el) => [el.id, el.value]));
   S._lastView = view1;
-  $('main').innerHTML = invBrand((S._idle ? '<div class="notice bad"><b>שעה בלי פעילות במערכת</b><span class="grow">הכל בסדר? המנהל מקבל התראה, והשעון ממשיך לרוץ. כל פעולה במערכת מחזירה אותך לפעיל.</span><button class="btn small" data-act="attHere">אני כאן</button></div>' : '') + partnerHint() + (S.canTask ? '' : '<div class="notice warn"><b>קריאה בלבד</b><span>בתצוגה הזו אין הרשאת עריכה. בעל הדף יכול לתת גישה מתפריט השיתוף.</span></div>') + (V[S.view.tab] || vDay)());
+  $('main').innerHTML = invBrand((S._idle ? '<div class="notice bad"><b>שעה בלי פעילות במערכת</b><span class="grow">הכל בסדר? המנהל מקבל התראה, והשעון ממשיך לרוץ. כל פעולה במערכת מחזירה אותך לפעיל.</span><button class="btn small" data-act="attHere">אני כאן</button></div>' : '') + partnerHint() + (S.canTask ? '' : '<div class="notice warn"><b>קריאה בלבד</b><span>בתצוגה הזו אין הרשאת עריכה. בעל הדף יכול לתת גישה מתפריט השיתוף.</span></div>') + viewSafe(V[S.view.tab] || vDay));
   /* אותו מסך — לא קופצים: הגלילה, טבלאות שגוללות לרוחב ו"פירוט" שפתחת נשארים כמו שהיו */
   if (view0 === view1) {
     const boxes1 = [...M0.querySelectorAll('.scroll, [data-keepscroll]')]; if (boxes1.length === boxes0.length) boxes1.forEach((b, i) => { b.scrollTop = boxes0[i][0]; b.scrollLeft = boxes0[i][1]; });
@@ -17719,7 +17737,8 @@ async function boot() {
           /* #newuser:<שם משתמש>|<שם תצוגה>|<מייל>|<נייד> — טופס המשתמש ממולא (דן 2/12: "לסדר משתמש להדס"). קיים — עריכה עם מה שחסר */
           else if (k === 'newuser' && S.canManageUsers) { const [u, l, e, ph] = v.split('|'), key = normUser(u || ''), ex = (S.settings.users || []).find((x) => normUser(x.username) === key);
             S.f.userPre = { u: key, l: l || '', e: e || '', ph: ph || '' }; S.f.userEdit = ex ? key : null; go('settings'); setTimeout(() => { const f = document.getElementById('userForm'); if (f) f.scrollIntoView({ block: 'center' }); }, 300); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); } soon(); };
-  const fail = (e) => { conn('err', e && e.code === 'revoked' ? 'הגישה בוטלה' : 'תקלה בחיבור'); if (e && e.code === 'revoked') S.canWrite = false; soon(); };
+  S._bootAt = Date.now(); setTimeout(() => { if (!S.ready) { clientLog('slow-load', S._loadErr || 'no first sync after 20s'); render(); } }, 20500);
+  const fail = (e) => { S._loadErr = String((e && e.message) || e || '').slice(0, 160); if (!S.ready) render(); conn('err', e && e.code === 'revoked' ? 'הגישה בוטלה' : 'תקלה בחיבור'); if (e && e.code === 'revoked') S.canWrite = false; soon(); };
   for (const name of colls) {
     let first = true;
     db.collection(name).onSnapshot((snap) => {
