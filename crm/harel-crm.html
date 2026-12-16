@@ -12490,11 +12490,13 @@ async function driveBackup(manual = false) {
   } catch (e) { driveErr = (e && (e.code === 'not_granted' || e.code === 'server_not_connected')) ? 'אין הרשאה לגוגל דרייב' : 'דרייב: ' + ((e && (e.message || e.code)) || 'נכשל'); }
   let mailOk = false, mailErr = null; const to = backupEmails();
   if (to.length) {
-    const att = [{ filename: file.name, mimeType: file.mime, content: file.b64 }];
-    try { if (typeof XLSX !== 'undefined') att.push({ filename: 'harel-crm-' + day + '.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content: bytesB64(new Uint8Array(backupWorkbook())) }); } catch (e) {}
+    /* דן 17/12: "Gmail דחה את ההודעה — כנראה גודל הקבצים". מגבלת Gmail 25MB (base64 מגדיל בשליש) — עד ~18MB מצורף; מעבר לזה קישור לדרייב בלבד */
+    const MAX_ATT = 18e6, att = file.b64.length <= MAX_ATT || !driveOk ? [{ filename: file.name, mimeType: file.mime, content: file.b64 }] : [];
+    try { if (typeof XLSX !== 'undefined') { const x = bytesB64(new Uint8Array(backupWorkbook())); if (att.reduce((a, f) => a + f.content.length, 0) + x.length <= MAX_ATT) att.push({ filename: 'harel-crm-' + day + '.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content: x }); } } catch (e) {}
+    if (att.length && att[0].content.length > MAX_ATT) att.length = 0; /* גם בלי דרייב — קובץ גדול מדי למייל לא נשלח בכלל (ההודעה עם הסבר) */
     const html = mailWrap('גיבוי יומי — הר-אל CRM', '<p>מצורף גיבוי מלא של כל הנתונים נכון ל-' + dLabel(day) + '.</p>' +
       mailTable(['נתונים', 'רשומות'], Object.entries(counts).filter(([, v]) => v).map(([k, v]) => [esc(k), String(v)])) +
-      '<p style="color:#6B7280;font-size:12px">' + esc(file.name) + ' — לשחזור (לשלוח ל-Claude). ' + (att.length > 1 ? 'קובץ האקסל — לקריאה. ' : '') + (viewUrl ? 'עותק בדרייב: <a href="' + esc(viewUrl) + '">' + esc(viewUrl) + '</a>' : '') + '</p>');
+      (att.length ? '' : '<p><b>הקובץ גדול מדי למייל (' + Math.round(file.bytes / 1048576) + 'MB)</b> — ' + (viewUrl ? 'הוא בדרייב בקישור למטה.' : 'להוריד מ"גבה עכשיו" בהגדרות.') + '</p>') + '<p style="color:#6B7280;font-size:12px">' + esc(file.name) + ' — לשחזור (לשלוח ל-Claude). ' + (att.length > 1 ? 'קובץ האקסל — לקריאה. ' : '') + (viewUrl ? 'עותק בדרייב: <a href="' + esc(viewUrl) + '">' + esc(viewUrl) + '</a>' : '') + '</p>');
     const r = await sendMail({ to, subject: '[הר-אל] גיבוי CRM — ' + dLabel(day), html, kind: 'backup', ref: day, attachments: att });
     mailOk = r.ok; if (!r.ok) mailErr = 'מייל: ' + r.why;
   }
