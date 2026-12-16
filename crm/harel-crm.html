@@ -1717,7 +1717,7 @@ const S = {
   canWrite: false, canTask: false, isOwner: false, ready: false, unlockUntil: 0, privUntil: 0, mailRes: {}, bank: null,
   settings: { tags: [], sources: [], platforms: [], categories: [], vatRate: 0.18, lossSharing: 'shared', nissimPct: 0.5, openingBalance: null, dayCopyToOwner: true },
   view: { tab: 'day', clientId: null }, division: 'all',
-  f: { leadSt: 'todo', leadLim: 120, leadPer: (() => { try { return localStorage.getItem('harel-leadper') || 'month'; } catch (e) { return 'month'; } })(), clientQ: '', clientStatus: 'open', clientTag: '', clientStage: '', clientOwner: '', txQ: '', txNature: '', txMonth: '', taskView: 'lanes', laneDone: false, clientView: 'board', clientAppr: '', clientResp: '', clientMgr: '', clientKinds: (() => { try { return JSON.parse(localStorage.getItem('harel-ckinds') || '[]'); } catch (e) { return []; } })(), hideTail: (() => { try { return !!localStorage.getItem('harel-hidetail'); } catch (e) { return false; } })(), books: 'invoices', bookMonth: null, pnlMonth: null, pnlMode: 'distributable',
+  f: { leadSt: 'todo', leadLim: 120, leadPer: (() => { try { return localStorage.getItem('harel-leadper') || 'month'; } catch (e) { return 'month'; } })(), clientQ: '', clientStatus: 'open', clientTag: '', clientStage: '', clientOwner: '', txQ: '', txNature: '', txMonth: '', taskView: 'lanes', laneDone: false, clientView: 'board', clientAppr: '', clientResp: '', clientMgr: '', lendUniq: (() => { try { return localStorage.getItem('harel-lenduniq') === '1'; } catch (e) { return false; } })(), clientKinds: (() => { try { return JSON.parse(localStorage.getItem('harel-ckinds') || '[]'); } catch (e) { return []; } })(), hideTail: (() => { try { return !!localStorage.getItem('harel-hidetail'); } catch (e) { return false; } })(), books: 'invoices', bookMonth: null, pnlMonth: null, pnlMode: 'distributable',
        money: 'pnl', mkt: 'funnel', rep: 'weekly', repWeek: null, repMonth: null, svc: 'open', closeStep: 0 },
 };
 if (window.__harelServer) COLL.push('aiJobs'); /* בשרת: בקשות הניתוח שבתור ל-Claude על המנוי — כדי שהכרטיס יראה מה ממתין */
@@ -11771,6 +11771,15 @@ function lenderStats() {
   }));
   return Object.values(g).sort((a, b) => b.cases - a.cases);
 }
+/* דן 16/12: "סכום הבקשות 80 מיליון — אופציה בלי כפילויות: כל לקוח פעם אחת בסכום ההגשה". לקוח שהוגש ל-3 גופים = סכום הבקשה שלו פעם אחת */
+function lenderTotals(st) {
+  const subsAll = st.reduce((a, r) => a + r.cases, 0), approved = st.reduce((a, r) => a + r.approved, 0);
+  const cl = new Map(); st.forEach((r) => r.clients.forEach((c) => cl.set(c.id, c)));
+  const uniq = [...cl.values()], exec = (c) => (c.submissions || []).filter((s) => s && s.status === 'executed');
+  return { subsAll, approved, clients: uniq.length,
+    reqAll: r2(st.reduce((a, r) => a + r.requested, 0)), reqUniq: r2(uniq.reduce((a, c) => a + n(c.baseAmount), 0)),
+    trAll: r2(st.reduce((a, r) => a + r.transferred, 0)), trUniq: r2(uniq.filter((c) => exec(c).length).reduce((a, c) => a + Math.max(...exec(c).map((s) => n(s.amount || c.baseAmount))), 0)) };
+}
 /* הר-אל השקעות: במקום גופי מימון — יזמים (דן, 11/10). העסקאות, החתימות והעמלה מהיזם נלקחות מכרטיסי הלקוחות */
 const devOf = (c) => String(reOf(c).developer || c.developer || '').trim();
 function devStats() {
@@ -12035,8 +12044,13 @@ async function ctMailSend(list, subj, body) { let ok = 0; const fails = [];
 function vLenders() {
   const st = lenderStats();
   return '<div class="row"><div class="grow"><h1>גופים ומימון</h1><p class="hint">בנקים, קרנות וגופים חוץ-בנקאיים — כמה תיקים בכל אחד, מה אושר וכמה כסף עבר דרכו.</p></div>' + (S.canWrite ? '<button class="btn primary" data-act="newLender">+ גוף</button>' : '') + '</div>' +
-    '<div class="grid4">' + kpi('גופים', '<span class="num">' + st.length + '</span>', 'שהוגשו אליהם תיקים', null) + kpi('הגשות', '<span class="num">' + st.reduce((a, r) => a + r.cases, 0) + '</span>', st.reduce((a, r) => a + r.approved, 0) + ' אושרו', null) +
-      kpi('סכום הבקשות', money(st.reduce((a, r) => a + r.requested, 0), { tone: 'muted' }), 'סכומי הבקשה של התיקים שהוגשו', null) + kpi('הועבר בפועל', money(st.reduce((a, r) => a + r.transferred, 0), { tone: 'actual' }), 'הגשות שסומנו "בוצע"', null) + '</div>' +
+    (() => { const T = lenderTotals(st), U = !!S.f.lendUniq;
+      return '<div class="row" style="margin:0 0 8px;gap:6px;align-items:center"><div class="seg" role="group" aria-label="איך לספור"><button data-lenduniq="0" aria-pressed="' + !U + '">כל ההגשות</button><button data-lenduniq="1" aria-pressed="' + U + '">כל לקוח פעם אחת</button></div>' +
+        '<span class="hint">' + (U ? T.clients + ' לקוחות שונים · ' + T.subsAll + ' הגשות. לקוח שהוגש לכמה גופים נספר פעם אחת' : T.subsAll + ' הגשות של ' + T.clients + ' לקוחות. לקוח שהוגש לכמה גופים נספר בכל גוף') + '</span></div>' +
+      '<div class="grid4">' + kpi('גופים', '<span class="num">' + st.length + '</span>', 'שהוגשו אליהם תיקים', null) +
+        kpi(U ? 'לקוחות שהוגשו' : 'הגשות', '<span class="num">' + (U ? T.clients : T.subsAll) + '</span>', U ? T.subsAll + ' הגשות · ' + T.approved + ' אושרו' : T.approved + ' אושרו', null) +
+        kpi('סכום הבקשות' + (U ? ' — בלי כפילויות' : ''), money(U ? T.reqUniq : T.reqAll, { tone: 'muted' }), U ? 'סכום הבקשה של כל לקוח פעם אחת' + (T.reqAll !== T.reqUniq ? ' · עם כפילויות: ' + plain(T.reqAll) : '') : 'סכומי הבקשה בכל ההגשות' + (T.reqAll !== T.reqUniq ? ' · בלי כפילויות: ' + plain(T.reqUniq) : ''), null) +
+        kpi('הועבר בפועל', money(U ? T.trUniq : T.trAll, { tone: 'actual' }), 'הגשות שסומנו "בוצע"' + (U ? ' — כל לקוח פעם אחת' : ''), null) + '</div>'; })() +
     '<section class="card"><div class="scroll"><table><thead><tr><th>גוף</th><th>סוג</th><th>תיקים</th><th>ממתין לתשובה</th><th>אושר</th><th>בוצע</th><th>סכום הבקשות</th><th>הועבר</th><th></th></tr></thead><tbody>' +
     st.map((r) => '<tr><td class="wide"><b>' + esc(r.name) + '</b>' + (r.l && r.l.contact ? '<div class="hint">' + esc(r.l.contact) + (r.l.phone ? ' · <span dir="ltr">' + esc(r.l.phone) + '</span>' : '') + '</div>' : '') + '</td>' +
       '<td>' + (r.l && r.l.type ? L.lenderType[r.l.type] : '<span class="hint">—</span>') + '</td><td class="num">' + r.cases + '</td><td class="num">' + r.submitted + '</td><td><span class="pill ' + (r.approved ? 'committed' : 'muted') + '">' + r.approved + '</span></td>' +
@@ -16921,6 +16935,7 @@ document.addEventListener('click', async (e) => {
     if (d.cview) { S.f.clientView = d.cview; return render(); }
     if (d.wisepush) { const v = String(d.wisepush), k = v.split(':')[0]; return wisePush(k, v.slice(k.length + 1)); }
     if (d.paymonth) { S.f.payMonth = d.paymonth; return render(); }
+    if (d.lenduniq != null) { S.f.lendUniq = d.lenduniq === '1'; try { localStorage.setItem('harel-lenduniq', S.f.lendUniq ? '1' : ''); } catch (e) {} return render(); }
     if (d.payuser) { S.f.payUser = d.payuser; return render(); }
     if (d.ckind) { const cur = S.f.clientKinds || []; S.f.clientKinds = d.ckind === '*' ? [] : cur.includes(d.ckind) ? cur.filter((k) => k !== d.ckind) : [...cur, d.ckind];
       try { localStorage.setItem('harel-ckinds', JSON.stringify(S.f.clientKinds)); } catch (e) {} return render(); }
