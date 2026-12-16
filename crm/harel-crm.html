@@ -12494,7 +12494,7 @@ function vSettings() {
     '<div class="row">' + (s[key] || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button data-rm="' + key + '" data-v="' + esc(t) + '" aria-label="הסר">×</button>' : '') + '</span>').join('') + (!(s[key] || []).length ? '<span class="hint">ריק</span>' : '') + '</div>' +
     (w ? '<div class="row" style="margin-top:10px"><input class="f grow" id="add_' + key + '" placeholder="הוסף…" aria-label="' + label + '"><button class="btn small" data-addto="' + key + '">הוסף</button></div>' : '') + '</section>';
   const team = live(S.team);
-  return '<h1>הגדרות</h1>' + healthCard() + auditCard() + aiBudgetCard() +
+  return '<h1>הגדרות</h1>' + healthCard() + auditCard() + finGapsCard() + aiBudgetCard() +
     '<section class="card"><header><h2>הצוות</h2><span class="grow"></span></header><p class="hint" style="margin:-4px 0 10px">מי שבצוות מופיע ברשימות האחראים, מקבל התראות למייל שרשום כאן כשמשייכים לו משימה, ומנהל יום עבודה משלו. מחפשים לפי שם מתוך הארגון; שם ומייל ממלאים פעם אחת לכל אחד — המיילים האוטומטיים (בוקר, ערב, התראות) נשלחים לפיהם, ובלי שם יופיע "חבר צוות".</p>' +
       '<div class="tlist">' + teamIds().map((id) => { const t = team.find((x) => x.userId === id) || {};
         return '<div class="trow"><div class="tname"><span class="who">' + avatar(id) + esc(nameOf(id)) + (id === S.me.id ? ' (את/ה)' : '') + '</span>' + (t.role ? '<span class="hint"> · ' + esc(t.role) + '</span>' : '') + '</div><div class="tfields">' +
@@ -16521,6 +16521,37 @@ const AUD_KEY = { fee: 'שכ״ט', paidBefore: 'שולם מראש', baseAmount: 
 const nameOfUser = (k) => { if (!k || k === 'system') return 'המערכת'; if (k === 'dan') return 'דן'; const u = (S.settings.users || []).find((x) => x.username === k); return (u && (u.label || u.name)) || k; };
 const AUD_KIND = { removed: 'נעלם', emptied: 'התרוקן', shrunk: 'התקצר', money: 'ירד' };
 function auditLoad() { S.auditSt = null; render(); fetch('/api/crm/audit?days=' + (S.f.auditDays || 14), { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.auditSt = j; render(); }).catch(() => { S.auditSt = { error: 'השרת לא ענה' }; render(); }); }
+/* 📒 דן 17/12: "הדוח של היום חסר חלקים שהיו בדוח מ-24/11 — הכנסות, הוצאות ומקדמות לניסים". הכספים כמו שהיו בתאריך מול היום (/api/crm/fin-gaps) */
+const FG_NATURE = { income: 'הכנסה', expense: 'הוצאה', advance: 'מקדמה לניסים' }, FG_COLL = { transactions: 'תנועה', expenses: 'הוצאה', planned: 'צפי', private: 'פרייבט', reTx: 'נדל״ן — תנועה', reExpenses: 'נדל״ן — הוצאה', rePlanned: 'נדל״ן — צפי', payroll: 'שכר', leadBills: 'חשבון לידים' };
+const FG_KEY = { date: 'תאריך', nature: 'סוג', net: 'נטו', gross: 'ברוטו', amount: 'סכום', vat: 'מע״מ', description: 'תיאור', counterparty: 'צד', clientId: 'לקוח', division: 'חברה', label: 'תיאור', kind: 'סוג', month: 'חודש' };
+function finGapsLoad() { S.fgSt = null; render(); fetch('/api/crm/fin-gaps?at=' + (S.f.fgAt || '2026-11-24'), { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.fgSt = j; render(); }).catch(() => { S.fgSt = { message: 'השרת לא ענה' }; render(); }); }
+function finGapsCard() {
+  if (!S.isDan || !window.__harelServer || isInvest()) return '';
+  const V = S.fgSt, at = S.f.fgAt || '2026-11-24', amt = (x) => x ? n(x.net ?? x.amount ?? x.gross) : 0;
+  const head = '<header><h2>📒 כספים — מה היה בתאריך ואיננו היום</h2><span class="grow"></span><input class="f" type="date" data-fgat value="' + esc(at) + '" aria-label="תאריך להשוואה"><button class="btn small" data-act="fgLoad">השווה</button></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">מיומן השינויים: כל תנועה, הוצאה, מקדמה וצפי כמו שהיו בסוף היום שנבחר, מול היום — מה נמחק, מה שונה (סכום, תאריך, סוג, חברה, לקוח). "↺ החזר" מחזיר את השורה בדיוק לגרסה מאותו יום.</p>';
+  if (V === undefined) return '<section class="card" id="finGapsCard">' + head + '</section>';
+  if (!V) return '<section class="card" id="finGapsCard">' + head + '<p class="hint">משווה…</p></section>';
+  if (V.message) return '<section class="card" id="finGapsCard">' + head + '<p class="hint" style="color:var(--open)">' + esc(V.message) + '</p></section>';
+  const desc = (x, cl) => [x && x.description, x && x.label, cl, x && x.counterparty].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+  const kindOf = (g) => g.coll === 'transactions' ? (FG_NATURE[(g.then || {}).nature] || (g.then || {}).nature || 'תנועה') : (FG_COLL[g.coll] || g.coll);
+  const gone = V.gaps.filter((g) => g.kind === 'gone'), ch = V.gaps.filter((g) => g.kind === 'changed');
+  const sum = (L, k) => r2(L.filter((g) => kindOf(g) === k).reduce((a, g) => a + amt(g.then), 0));
+  const row = (g) => '<div style="border-top:1px solid var(--border);padding:6px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="pill ' + (g.kind === 'gone' ? 'open' : 'expected') + '">' + (g.kind === 'gone' ? 'נעלם' : 'שונה') + '</span>' +
+    '<span class="num">' + dLabel((g.then || {}).date || '') + '</span><b>' + esc(kindOf(g)) + '</b><bdi class="grow" style="min-width:0;flex:1 1 180px">' + esc(desc(g.then, g.clientThen)) + '</bdi><span class="num">' + money(amt(g.then)) + '</span>' +
+    (g.kind === 'changed' ? '<div style="flex-basis:100%" class="hint">' + g.keys.filter((k) => FG_KEY[k]).map((k) => esc(FG_KEY[k]) + ': <bdi>' + esc(String(k === 'clientId' ? g.clientThen : (g.then || {})[k] ?? '—')) + '</bdi> ← <bdi>' + esc(String(k === 'clientId' ? g.clientNow : (g.now || {})[k] ?? '—')) + '</bdi>').join(' · ') + (g.keys.some((k) => !FG_KEY[k]) ? ' · עוד: ' + esc(g.keys.filter((k) => !FG_KEY[k]).join(', ')) : '') + '</div>' : '') +
+    '<button class="btn small" data-fgrestore="' + esc(g.auditId) + '">↺ החזר</button></div>';
+  return '<section class="card" id="finGapsCard">' + head +
+    '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:6px">' + ['הכנסה', 'הוצאה', 'מקדמה לניסים'].map((k) => '<span class="chip">' + k + ' שנעלמו: ' + gone.filter((g) => kindOf(g) === k).length + ' · ' + money(sum(gone, k)) + '</span>').join('') + '<span class="chip">שונו: ' + ch.length + '</span></div>' +
+    (gone.length ? '<h3 class="sec">נעלמו (' + gone.length + ')</h3>' + gone.map(row).join('') : '<p class="hint">שום שורה לא נעלמה מאז ' + dLabel(at) + '.</p>') +
+    (ch.length ? '<h3 class="sec">שונו (' + ch.length + ')</h3>' + ch.map(row).join('') : '') +
+    ((V.renamed || []).length ? '<h3 class="sec">כרטיסי לקוח ששמם השתנה (' + V.renamed.length + ')</h3>' + V.renamed.map((r) => '<div class="hint" style="border-top:1px solid var(--border);padding:4px 0">"<bdi>' + esc(r.then) + '</bdi>" ← היום "<bdi>' + esc(r.now) + '</bdi>" <button class="btn small ghost" data-fgrestore="' + esc(r.auditId) + '">↺ החזר את הכרטיס</button></div>').join('') : '') +
+    ((V.settingsKeys || []).length ? '<p class="hint" style="margin-top:8px">בהגדרות השתנו מאז: ' + esc(V.settingsKeys.join(', ')) + '</p>' : '') + '</section>';
+}
+document.addEventListener('click', async (e) => { const b = e.target.closest && e.target.closest('[data-fgrestore]'); if (!b) return; e.stopPropagation();
+  if (!confirm('להחזיר את השורה בדיוק לגרסה מ-' + dLabel(S.f.fgAt || '2026-11-24') + '? (גם זה נשמר ביומן ואפשר לחזור)')) return; b.disabled = true;
+  const r = await fetch('/api/crm/fin-gaps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ auditId: b.dataset.fgrestore }) }).then((x) => x.json()).catch(() => ({ message: 'אין חיבור' }));
+  toast(r.ok ? 'הוחזר ✓' : 'לא הוחזר: ' + (r.message || '')); if (r.ok) finGapsLoad(); else b.disabled = false; }, true);
 function auditCard() {
   if (!S.isDan || !window.__harelServer || isInvest()) return '';
   const V = S.auditSt, f = S.f.auditKind || 'all', head = '<header><h2>🛟 שחזור נתונים — מה נמחק או השתנה</h2><span class="grow"></span>' +
@@ -17240,6 +17271,7 @@ document.addEventListener('click', async (e) => {
         case 'vcStatusReload': return vcStatusLoad();
         case 'wiseReload': return wiseLoad();
         case 'auditLoad': S.f.auditLim = 60; return auditLoad();
+        case 'fgLoad': return finGapsLoad();
         case 'dataScan': case 'dataRepair': { if (d.act === 'dataRepair' && !confirm('להחזיר את כל מה שהמערכת הורידה לבד? רק מוסיף — לא מוחק ולא דורס.')) return;
           el.disabled = true; toast(d.act === 'dataRepair' ? 'משחזר…' : 'סורק…', 30000);
           const r = await fetch('/api/crm/audit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: d.act === 'dataRepair' ? 'repair' : 'scan' }) }); const j = await r.json().catch(() => ({})); el.disabled = false;
@@ -17661,6 +17693,7 @@ document.addEventListener('change', async (e) => {
     return toast(el.dataset.paydate ? (el.value ? 'צפי נשמר — ' + dLabel(el.value) : 'הצפי בוטל') : (el.value === 'low' ? 'לא נספר בתזרים ובצפי — מופיע ב"לא בונים על זה"' : 'נשמר')); }
   if (el.dataset && el.dataset.ltmode) { if (!S.isOwner) return; await write('settings/main', { leadTaskModes: { ...(S.settings.leadTaskModes || {}), [el.dataset.ltmode]: el.value } }, 'update'); toast((L.resp[el.dataset.ltmode] || el.dataset.ltmode) + ': ' + (el.value === 'reminders' ? 'משימה רק מתזכורת' : 'משימה לכל ליד חדש')); return leadTaskSweep().catch(() => {}); }
   if (el.matches('[data-waapproval]')) { if (!S.isOwner) return; await write('settings/main', { waApproval: el.checked }, 'update'); return toast(el.checked ? 'הודעות אוטומטיות ללקוחות — רק באישור' : 'הודעות אוטומטיות יוצאות לבד'); }
+  if (el.matches('[data-fgat]')) { S.f.fgAt = el.value || '2026-11-24'; return finGapsLoad(); }
   if (el.matches('[data-auditdays]')) { S.f.auditDays = Number(el.value) || 14; return auditLoad(); }
   if (el.matches('[data-wiseauto]')) { if (!S.isOwner) return; await write('settings/main', { wiseAuto: el.checked }, 'update'); return toast(el.checked ? 'ליד שחתם — נשלח ל-WISE אוטומטית' : 'שליחה אוטומטית ל-WISE כבויה'); }
   if (el.id === 'leadNewTask') { if (!S.isOwner) return; await write('settings/main', { leadNewTask: el.checked }, 'update'); toast(el.checked ? 'משימה אוטומטית לליד חדש — פעיל' : 'משימה אוטומטית לליד חדש — כבוי'); if (el.checked) leadTaskSweep().catch(() => {}); return; }
