@@ -38,7 +38,7 @@ const sendTxt = async (t) => { await page.waitForSelector('#waTxt', { timeout: 1
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
-  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' }, waApproval: false /* דן 17/12: באישור — נבדק ב-e2e-wa-approve */ }, 'update'))
   await page.evaluate(async ([CC, PC]) => { await write('clients/' + CC, { id: CC, name: 'נועה שיחהחדשה', phone: PC, division: 'finance', status: 'open', stage: 'signed_collecting_docs', log: [], createdAt: stamp(), updatedAt: stamp() }) }, [CC, PC])
   await page.waitForFunction((CC) => S.clients.has(CC), CC)
   await page.evaluate(() => { S.f.waTab = 'chats'; go('wa') })

@@ -42,7 +42,7 @@ const hub = async (tab) => { await page.evaluate((t) => { S.division = 'finance'
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
-  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' }, waApproval: false /* דן 17/12: באישור — נבדק ב-e2e-wa-approve */ }, 'update'))
   saved = await page.evaluate(() => ({ waJourney: S.settings.waJourney || null }))
   await page.evaluate(async ([CX, CY, CJ, CT, PF, PJ]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'signed_collecting_docs', log: [] }
     await write('clients/' + CX, { id: CX, name: 'אבי בדיקתקרן', phone: '0543339901', ...base })

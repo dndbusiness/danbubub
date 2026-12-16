@@ -17,6 +17,7 @@ import { greenApiConfig } from '@/lib/outbox/green-api'
 import { clientDocIn, leadDocIn, staffByPhone, staffMessage } from '@/lib/crm/wa-docs'
 import { isDoc, staffOf, type StaffSettings } from '@/lib/rules/wa-docs'
 import { ilHm, inQuiet, isAutoBy, quietCfg, quietText } from '@/lib/rules/wa-quiet'
+import { approveId, approveWhy, needsApproval } from '@/lib/rules/wa-approve'
 import { ackClient, leadBot } from '@/lib/crm/wa-bot'
 import { warmInbound } from '@/lib/crm/wa-warm'
 import { buildIndex, matchMail } from '@/lib/rules/mail-clients'
@@ -183,6 +184,32 @@ export async function deleteChat(phone0: string): Promise<{ ok: boolean; message
   await sql`update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq') where coll in ('waChats', 'waPending') and doc_id = ${phone} and deleted_at is null`
   return { ok: true, messages: msgs.length }
 }
+/** ההודעה נשמרת ב-waApprove/<מזהה קבוע>. כבר אושרה ונשלחה — כאילו נשלחה (dup); דולגה — לא שולחים; ממתינה — ממתינה */
+async function holdForApproval(o: WaSend, phone: string, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string; dup?: boolean }> {
+  const id = approveId({ phone, text: o.text, by: o.by, dedup: o.dedup })
+  const cur = await docById('waApprove', id)
+  if (cur?.status === 'sent') return { ok: true, dup: true, id }
+  if (cur?.status === 'skipped') return { ok: false, status: 'skipped', error: 'דולג (לא אושר)', id }
+  if (cur) return { ok: false, status: 'approval', error: 'ממתין לאישור', id }
+  let leadId = o.leadId ?? null, clientId = o.clientId ?? null
+  if (!leadId && !clientId) { const l = await leadByPhone(phone); if (l) leadId = l.id; else { const c = await clientByPhone(phone); if (c) clientId = c.id } }
+  const name = clientId ? String((await docById('clients', clientId))?.name ?? '') : leadId ? String((await docById('leads', leadId))?.name ?? '') : ''
+  await writeDoc('waApprove/' + id, 'set', { id, phone, name, leadId, clientId, text: o.text ?? '', template: o.template ?? null, by: o.by, why: approveWhy(o.by), dedup: o.dedup ?? null,
+    status: 'pending', createdAt: now.toISOString() }, { via: 'wa-approve' })
+  return { ok: false, status: 'approval', error: 'ממתין לאישור', id }
+}
+/** אישור / דילוג — דן, רמי, ניסים או הדס (app/api/crm/whatsapp action approve / skip). העריכה נשמרת ונשלחת */
+export async function decideApproval(id: string, act: 'send' | 'skip', by: string, text: string | null, now: Date): Promise<{ ok: boolean; error?: string; status?: string }> {
+  const q = await docById('waApprove', id)
+  if (!q) return { ok: false, error: 'ההודעה לא נמצאה' }
+  if (q.status !== 'pending') return { ok: false, error: q.status === 'sent' ? 'כבר נשלחה' : 'כבר דולגה' }
+  if (act === 'skip') { await writeDoc('waApprove/' + id, 'update', { status: 'skipped', decidedBy: by, decidedAt: now.toISOString() }, { by, via: 'wa-approve' }); return { ok: true, status: 'skipped' } }
+  const body = (text ?? String(q.text ?? '')).trim()
+  const r = await sendWa({ phone: String(q.phone), leadId: (q.leadId as string) ?? null, clientId: (q.clientId as string) ?? null, text: body, template: (q.template as WaSend['template']) ?? null, by, dedup: q.dedup ? String(q.dedup) : undefined }, now)
+  if (!r.ok && r.status !== 'queued' && !r.dup) return { ok: false, error: r.error || 'לא נשלח' }
+  await writeDoc('waApprove/' + id, 'update', { status: 'sent', text: body, edited: body !== String(q.text ?? ''), decidedBy: by, decidedAt: now.toISOString() }, { by, via: 'wa-approve' })
+  return { ok: true, status: 'sent' }
+}
 export interface WaSend { phone: string; leadId?: string | null; clientId?: string | null; text?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } | null; by: string; /** אותו מפתח = נשלח פעם אחת */ dedup?: string }
 export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: string; error?: string; status?: string; dup?: boolean }> {
   /* Meta (ה-API הרשמי) כשמוגדר; אחרת Green-API — שם אין חלון 24 שעות ואין תבניות */
@@ -191,8 +218,10 @@ export async function sendWa(o: WaSend, now: Date): Promise<{ ok: boolean; id?: 
   const chat = await docById('waChats', phone), tpl = o.template && o.template.name ? o.template : null, text = String(o.text || '').trim()
   if (!tpl && !text) return { ok: false, error: 'אין מה לשלוח' }
   /* דן 14/12: אחרי 20:30 (עד 08:00) — בלי הודעות אוטומטיות ללקוחות. לצוות ולמה שאדם שולח בעצמו — כן. לא נכנס לתור (ננסה שוב בבוקר) */
-  if (isAutoBy(o.by)) { const st = await docById('settings', 'main'), q = quietCfg(st?.waQuiet as never)
-    if (inQuiet(ilHm(now), q) && !staffOf(st as StaffSettings, phone)) return { ok: false, status: 'quiet', error: quietText(q) } }
+  if (isAutoBy(o.by)) { const st = await docById('settings', 'main'), q = quietCfg(st?.waQuiet as never), toStaff = !!staffOf(st as StaffSettings, phone)
+    /* דן 17/12: הודעה אוטומטית ללקוח / ליד — לא יוצאת לבד. נכנסת לרשימת "לאישור" (דן / רמי / ניסים / הדס), ויוצאת רק כשמאשרים */
+    if (needsApproval(o.by, toStaff, st)) return holdForApproval(o, phone, now)
+    if (inQuiet(ilHm(now), q) && !toStaff) return { ok: false, status: 'quiet', error: quietText(q) } }
   if (tpl && green) return { ok: false, error: 'תבניות — רק בחיבור הרשמי של Meta. ב-Green-API שולחים הודעה רגילה' }
   if (!tpl && !green && !windowOpen(chat?.lastInAt as string, now.getTime())) return { ok: false, error: 'עברו 24 שעות מההודעה האחרונה של הלקוח (או שהוא עוד לא כתב) — אפשר לשלוח רק תבנית מאושרת' }
   const local = 'out-' + randomUUID(), shown = tpl ? (tpl.body || ('תבנית: ' + tpl.name)).replace(/\{\{\s*(\d+)\s*\}\}/g, (m, i) => (tpl.params || [])[Number(i) - 1] ?? m) : text

@@ -50,7 +50,7 @@ const leadsToClean = [], phonesToClean = []
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
-  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' }, waApproval: false /* דן 17/12: באישור — נבדק ב-e2e-wa-approve */ }, 'update'))
   saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', ownerEmail: S.settings.ownerEmail || '', waOwnerOff: !!S.settings.waOwnerOff, waQuick: S.settings.waQuick || [] }))
   await page.evaluate(async ([C1, C2, C3, PC1, STAFF, OWNER]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'submitted', fee: 1000, tags: [], log: [], scans: [], docs: [], waDocs: [] } /* מזהים קבועים: כתיבה מלאה לא מורידה שדות (דן 17/12) — מאפסים במפורש */
     await write('clients/' + C1, { id: C1, name: 'אורית בדיקתוואטס', phone: PC1, email: 'orit-e2e@example.com', ...base })

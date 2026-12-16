@@ -42,7 +42,7 @@ try {
   await dan.page.evaluate(async ([PN, RUN]) => {
     const ID = (k) => 'e2erami-' + k + '-' + RUN
     const us = (S.settings.users || []).filter((u) => normUser(u.username) !== 'rami')
-    await write('settings/main', { users: [...us, { username: 'rami', resp: 'rami', label: 'רמי', role: 'center', divisions: ['finance'] }], notifyPhones: { ...(S.settings.notifyPhones || {}), nissim: PN }, waQuiet: { from: '00:00', to: '00:00' } }, 'update')
+    await write('settings/main', { users: [...us, { username: 'rami', resp: 'rami', label: 'רמי', role: 'center', divisions: ['finance'] }], notifyPhones: { ...(S.settings.notifyPhones || {}), nissim: PN }, waQuiet: { from: '00:00', to: '00:00' }, waApproval: false /* דן 17/12: באישור — נבדק ב-e2e-wa-approve */ }, 'update')
     const L = (k, name, extra) => write('leads/' + ID(k), { id: ID(k), name, phone: '05' + String(Math.floor(Math.random() * 9e7) + 1e7).slice(0, 8), division: 'finance', stage: 'new', createdAt: stamp(), updatedAt: stamp(), ...extra })
     await L('priv', 'יוסי פרטי', { source: 'api', marketer: 'אפטר יו', channel: 'אפטר יו' })
     await write('intakes/' + ID('priv'), { id: ID('priv'), clientId: ID('priv'), kind: 'property', request: { amount: 100000 }, property: { type: 'apartment' }, borrowers: [{ name: 'יוסי פרטי', income: 12000 }, {}], balLoans: 40000, updatedAt: stamp() })

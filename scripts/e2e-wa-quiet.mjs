@@ -55,11 +55,11 @@ const setBot = (cfg) => page.evaluate(async (cfg) => { await write('settings/mai
 const ilHm = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + ms))
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  saved = await page.evaluate(() => ({ waBot: S.settings.waBot || null, waQuiet: S.settings.waQuiet || null }))
+  saved = await page.evaluate(() => ({ waBot: S.settings.waBot || null, waQuiet: S.settings.waQuiet || null, waApproval: S.settings.waApproval ?? null }))
   await setBot({ docType: true, ack: true, leadBot: true, cmds: true, hours: CLOSED })
   /* שעות השקט סביב השעה הנוכחית — כאילו עכשיו 21:00 */
   const Q = { from: ilHm(-5 * 60e3), to: ilHm(60 * 60e3) }
-  await page.evaluate(async (Q) => { await write('settings/main', { waQuiet: Q }, 'update') }, Q)
+  await page.evaluate(async (Q) => { await write('settings/main', { waQuiet: Q, waApproval: false /* האישור — e2e-wa-approve */ }, 'update') }, Q)
 
   step('בשעות השקט (' + Q.from + '–' + Q.to + '): ליד חדש כותב מחוץ לשעות הפעילות → הבוט לא עונה')
   await hook(msg(wa(L1), 'ליד לילה', txt('היי, רציתי לשאול על הלוואה'))); await new Promise((x) => setTimeout(x, 2500))
@@ -79,7 +79,7 @@ try {
   console.log('\nשעות שקט ללקוחות — הכל עבר ✓')
 } catch (e) { console.error(e); process.exitCode = 1 }
 finally {
-  await page.evaluate(async (saved) => { if (saved) await write('settings/main', { waBot: saved.waBot, waQuiet: saved.waQuiet }, 'update').catch(() => {})
+  await page.evaluate(async (saved) => { if (saved) await write('settings/main', { waBot: saved.waBot, waQuiet: saved.waQuiet, waApproval: saved.waApproval }, 'update').catch(() => {})
     for (const l of [...S.leads.values()].filter((x) => /^05(211|212)/.test(String(x.phone || '').replace(/\D/g, '').replace(/^972/, '0')) && x.source === 'whatsapp')) await write('leads/' + l.id, { deletedAt: stamp() }, 'update').catch(() => {}) }, saved).catch(() => {})
   await b.close(); mock.close()
 }
