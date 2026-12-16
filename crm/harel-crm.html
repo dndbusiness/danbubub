@@ -1797,7 +1797,9 @@ const live = (map) => { let all = [...map.values()].filter((x) => !x.deletedAt);
   return all; };
 const inDiv = (x) => canSeeDiv(x.division || 'finance') && (S.division === 'all' || (x.division || 'finance') === S.division);
 /* משימה שייכת לחטיבה של הלקוח שלה; משימה בלי לקוח מופיעה בכל התצוגות. */
-const taskInDiv = (t) => { const d = taskDiv(t); return canSeeDiv(d) && (S.division === 'all' || d === S.division); };
+/* דן 17/12 (רמי): "תוריד לו את המשימות של הצוות — רק את שלו תשאיר". נציג (center) רואה רק משימות שלו / שהוא פתח */
+const taskInDiv = (t) => { const d = taskDiv(t); return canSeeDiv(d) && (S.division === 'all' || d === S.division) && (!ownTasksOnly() || isMyTask(t) || (!!S.me && (t.createdBy === S.me.id || t.by === S.me.id))); };
+const ownTasksOnly = () => !S.isOwner && (!!S.isCenter || !!(typeof myLeadSup === 'function' && myLeadSup())); /* נציג / מי שעובד על לידים של ספק (רמי) */
 /* "רווח לחלוקה" עם ניסים = הר-אל פתרונות בלבד. הר-אל השקעות לא קשורה לניסים — שם החלוקה 33/33/33. */
 const distDiv = () => (S.division === 'realestate' ? 'realestate' : 'finance');
 const distLabel = () => (S.division === 'realestate' ? 'רווח לחלוקה 33/33/33 · נדל״ן' : 'רווח לחלוקה עם ניסים · פתרונות');
@@ -2886,7 +2888,7 @@ function dashRows(key, w = {}) {
     return { kind: 'lead', rows: rows.filter((l) => (!who || l.resp === who) && (k2 === 'due' || inP(dateOf(l)))) };
   }
   if (k1 === 'task') {
-    let rows = live(S.tasks).filter((t) => !S.isCenter || isMyTask(t)).filter((t) => !who || taskResp(t) === who);
+    let rows = live(S.tasks).filter((t) => !ownTasksOnly() || isMyTask(t)).filter((t) => !who || taskResp(t) === who);
     if (k2 === 'open') rows = rows.filter((t) => t.status !== 'done' && (!P.from || !t.due || t.due <= P.to));
     else if (k2 === 'overdue') rows = rows.filter((t) => t.status !== 'done' && t.due && t.due < t0);
     else if (k2 === 'today') rows = rows.filter((t) => t.status !== 'done' && t.due === t0);
@@ -3370,7 +3372,7 @@ function vClient(id) {
   const st0 = c.division === 'realestate' ? null : procSteps(c), cur0 = st0 ? procCur(c) : null, ci0 = st0 ? procIdx(c, cur0) : -1, hist0 = (c.proc || {}).hist || {};
   const since0 = st0 && hist0[cur0] && hist0[cur0].start, days0 = since0 ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(dayOf(since0))) / 864e5)) : null;
   const wa0 = c.phone && waLink(c.phone), stTone = { open: 'committed', won: 'actual', hold: 'expected' }[c.status] || 'muted';
-  const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' +
+  const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) +
     '<section class="card chead"><div class="chtop">' + avaOf(c.name) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1><span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span></div>' +
         '<div class="chsub">' + '<span class="chip ch-div">' + IC('pin') + L.division[c.division || 'finance'] + '</span>' + '<span class="chip">' + (L.product[c.product] || esc(c.product || 'ללא מוצר')) + '</span>' +
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
@@ -3911,7 +3913,7 @@ function taskTiles(all) {
   const t0 = today(), wk = addDays(t0, 7), open = all.filter((t) => t.status !== 'done' && (!S.f.taskWho || taskResp(t) === S.f.taskWho));
   const B = { late: open.filter((t) => t.due && t.due < t0), urgent: open.filter((t) => taskBucketOf(t) === 'urgent'), later: open.filter((t) => taskBucketOf(t) === 'later'), low: open.filter((t) => taskBucketOf(t) === 'low'), today: open.filter((t) => t.due === t0), week: open.filter((t) => t.due && t.due >= t0 && t.due <= wk) };
   const tone = { late: 'open', urgent: 'p-urgent', later: 'p-normal', low: 'p-low', today: 'committed', week: 'committed' };
-  const ppl = S.isCenter ? [] : [...new Set(all.filter((t) => t.status !== 'done').map(taskResp).filter(Boolean))].filter((k) => { const pd = PERSON_DIVS(k); return !pd || pd.some(canSeeDiv); });
+  const ppl = ownTasksOnly() ? [] : [...new Set(all.filter((t) => t.status !== 'done').map(taskResp).filter(Boolean))].filter((k) => { const pd = PERSON_DIVS(k); return !pd || pd.some(canSeeDiv); });
   return (ppl.length > 1 ? '<div class="seg" role="group" aria-label="של מי" style="margin:0 0 10px;flex-wrap:wrap"><button data-taskwho="" aria-pressed="' + !S.f.taskWho + '">כולם</button>' + ppl.map((k) => '<button data-taskwho="' + esc(k) + '" aria-pressed="' + (S.f.taskWho === k) + '">' + esc(L.resp[k] || (staff().find((p) => p.key === k) || {}).label || k) + '</button>').join('') + '</div>' : '') +
     '<div class="grid4 ttiles" style="margin-bottom:14px">' + Object.keys(TASK_BUCKET).map((k) => '<button class="card kpi click" style="text-align:start;border-inline-start:4px solid var(--' + tone[k] + ')' + (S.f.taskView === 'bucket' && S.f.taskBucket === k ? ';outline:2px solid var(--' + tone[k] + ')' : '') + '" data-taskbucket="' + k + '"><h3>' + TASK_BUCKET[k] + '</h3><span class="v num m ' + (B[k].length ? tone[k] : 'muted') + '">' + B[k].length + '</span>' + (k === 'urgent' && B.late.filter((t) => taskBucketOf(t) === 'urgent').length ? '<span class="hint">' + B.late.filter((t) => taskBucketOf(t) === 'urgent').length + ' מהן באיחור</span>' : '') + '</button>').join('') + '</div>';
 }
@@ -5850,7 +5852,7 @@ async function signSendRun(c, key, o) {
   if (c._lead) leadSignSnap(c.id, r.envelopeId, null).catch(() => {});
   S.signDocs = null; signLoad(c); setTimeout(() => signResult(c), 0); /* אחרי שהמגירה של השליחה המהירה נסגרת */
   /* דן 17/12: נשלח הסכם הלוואה פרטית / רכב → גם הסיווג ב"הכר את הלקוח" והתהליך בכרטיס */
-  { const type = Object.keys(FIXED_DEFAULT).find((k) => FIXED_DEFAULT[k] === key); if (type === 'פרטית' || type === 'רכב') syncKindFromType(c.id, type).catch(() => {}); }
+  { const type = Object.keys(FIXED_DEFAULT).find((k) => FIXED_DEFAULT[k] === key || fixedDefault(k) === key); if (type === 'פרטית' || type === 'רכב') syncKindFromType(c.id, type).catch(() => {}); }
   return r;
 }
 /* "איך זה מגיע ללקוח" — אחרי שליחה / קישור חדש: לכל חותם הקישור, העתקה, וואטסאפ ומה קרה עם המייל */
@@ -5963,6 +5965,25 @@ async function signedConvertRun() {
     try { if (SHORT_PROC.includes(procType(cc))) await procEnter(cc, 'submit'); else await procFromSale(cc.id); } catch (e) {}
     wiseAutoClient(cc.id);
   }
+}
+/* דן 17/12: "שיופיע בלידים האלה למעלה בכרטיס — נחתם הסכם, בכפתור גדול, ואפשרות צפייה בהסכם החתום".
+   מהכרטיס (agreementFileId / agreementPdfUrl — נשמר בחתימה, lib/sign/store.ts), ואם אין (נחתם לפני כן) — מהמסמכים שנשלחו לחתימה */
+function signedDoc(x, lead) {
+  const own = x.agreementFileId ? '/api/files/' + x.agreementFileId : x.agreementPdfUrl || '';
+  if (x.agreementStatus === 'signed' && own) return { url: own, at: x.agreementSignedAt || '' };
+  const ids = [x.id, lead ? x.clientId : x.leadId].filter(Boolean);
+  for (const id of ids) { const L0 = (S.signRes || {})[id]; if (L0 === undefined && window.__harelServer && !(S._signAsk = S._signAsk || {})[id]) { S._signAsk[id] = 1; setTimeout(() => signLoad({ id }), 0); }
+    const e = Array.isArray(L0) ? L0.find((v) => v.category === 'agreement' && (v.state === 'completed' || v.status === 'completed')) : null;
+    if (e) return { url: e.drive_url || (e.pdf_file_id ? '/api/files/' + e.pdf_file_id : ''), at: e.completed_at || '' }; }
+  return x.agreementStatus === 'signed' ? { url: '', at: x.agreementSignedAt || '' } : null;
+}
+function signedBanner(x, lead) {
+  const d = signedDoc(x, lead); if (!d) return '';
+  const toClient = lead && x.clientId && S.clients.get(x.clientId);
+  return '<section class="card" id="signedBanner" style="border-inline-start:6px solid var(--actual);display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
+    '<span class="pill actual" style="font-size:18px;padding:8px 16px">✍️ נחתם הסכם</span>' + (d.at ? '<span class="hint">' + dLabel(dayOf(d.at)) + '</span>' : '') + '<span class="grow"></span>' +
+    (d.url ? '<a class="btn primary" style="font-size:16px;padding:10px 18px" href="' + esc(d.url) + '" target="_blank" rel="noopener">📄 צפייה בהסכם החתום</a>' : '<span class="hint">הקובץ החתום עוד בהכנה</span>') +
+    (toClient ? '<button class="btn" data-client="' + esc(toClient.id) + '">לכרטיס הלקוח ←</button>' : '') + '</section>';
 }
 /* שורת ההסכם על שכ״ט המתעניין — נכנסת להערות שבמסמך החתום */
 function leadFeeLine(l) { const S0 = (l && l.sign) || {}, amt = n(S0.amount);
@@ -6345,7 +6366,10 @@ const PRODUCT_TYPE = { private_loan: 'פרטית', car_loan: 'רכב', vehicle_l
 const signTypeOf = (c) => c.ctype || (c._lead ? leadType(c) || ((c.division || 'finance') === 'finance' ? 'נכסים' : '') : c.product ? (PRODUCT_TYPE[c.product] || ((c.division || 'finance') === 'finance' ? 'נכסים' : '')) : '');
 /* ברירת מחדל (דן, 20/10 — ההסכמים ששלח): נכסים / עסקים / רכב. בהגדרות אפשר לבחור אחר */
 const FIXED_DEFAULT = { 'נכסים': 'lib:finance-property-pledge-loan', 'עסקים': 'lib:finance-business-plan', 'רכב': 'lib:finance-car-advisor', 'פרטית': 'lib:finance-private-loan' };
-function signFixedOf(c) { if ((c.division || 'finance') !== 'finance') return null; const t = signTypeOf(c), f0 = (S.settings.signFixed || {})[t], f = f0 && f0.key ? f0 : FIXED_DEFAULT[t] ? { key: FIXED_DEFAULT[t], notes: (f0 && f0.notes) || '' } : null; if (!f || !f.key) return null;
+/* דן 17/12: "תקצר משמעותית את ההסכם — דף אחד ושטר חוב". הנוסח המקוצר נטען לספרייה כטיוטה; ברגע שדן מאשר אותו — הוא ברירת המחדל ל"פרטית" */
+const PRIVATE_SHORT = 'lib:finance-private-loan-short';
+const fixedDefault = (t) => { if (t === 'פרטית') { const x = (S.settings.signLibrary || []).find((v) => v.key === PRIVATE_SHORT && !v.deletedAt); if (x && !isSignDraft(x.body)) return PRIVATE_SHORT; } return FIXED_DEFAULT[t]; };
+function signFixedOf(c) { if ((c.division || 'finance') !== 'finance') return null; const t = signTypeOf(c), f0 = (S.settings.signFixed || {})[t], f = f0 && f0.key ? f0 : fixedDefault(t) ? { key: fixedDefault(t), notes: (f0 && f0.notes) || '' } : null; if (!f || !f.key) return null;
   if (String(f.key).startsWith('pdf:') ? !(S.pdfTpls && pdfTplOf(String(f.key).slice(4))) : !signLibrary('finance').some((t) => t.key === f.key)) return null; return f; }
 /* חותמת החברה (דן, 20/10) — מעלים פעם אחת; הרקע מנוקה כאן (פיקסל בהיר = שקוף) והתמונה נחתכת לגבולות הדיו */
 function stampCard() {
@@ -6376,7 +6400,7 @@ function signFixedCard() {
   const opts = (cur) => '<option value="">— בלי הסכם קבוע —</option><optgroup label="נוסח מוקלד">' + lib.filter((t) => !isSignDraft(t.body) || t.key === cur).map((t) => '<option value="' + esc(t.key) + '"' + (t.key === cur ? ' selected' : '') + '>' + esc(t.title) + '</option>').join('') + '</optgroup>' +
     (ptpls.length ? '<optgroup label="טפסי PDF שהועלו">' + ptpls.map((t) => '<option value="pdf:' + esc(t.id) + '"' + ('pdf:' + t.id === cur ? ' selected' : '') + '>' + esc((t.folder ? t.folder + ' — ' : '') + t.name) + '</option>').join('') + '</optgroup>' : '');
   return '<section class="card" id="signFixed"><header><h2>הסכם קבוע לפי סוג</h2></header><p class="hint" style="margin:-4px 0 10px">ההסכם שנבחר אוטומטית בשליחה לחתימה, לפי סוג הליד / המוצר בתיק. הסכם שירותים משלך — מעלים כטופס PDF ב"תבניות המסמכים" ובוחרים כאן. ההערות הקבועות נכנסות ל"הערות לטופס" — הלקוח רואה אותן ובמסמך החתום, ואפשר לשנות לפני כל שליחה.</p>' +
-    FIXED_TYPES.map((t) => { const f = F[t] && F[t].key ? F[t] : { ...(F[t] || {}), key: lib.some((x) => x.key === FIXED_DEFAULT[t]) ? FIXED_DEFAULT[t] : '' }; return '<div class="row" style="align-items:flex-start;gap:8px;margin-bottom:10px;flex-wrap:wrap"><b style="min-width:60px;margin-top:22px">' + (TYPE_EMOJI[t] || '') + ' ' + esc(t) + '</b><label class="fl" style="flex:1 1 220px">הסכם<select class="f" data-sfix="' + esc(t) + ':key">' + opts(f.key || '') + '</select></label>' +
+    FIXED_TYPES.map((t) => { const f = F[t] && F[t].key ? F[t] : { ...(F[t] || {}), key: lib.some((x) => x.key === fixedDefault(t)) ? fixedDefault(t) : '' }; return '<div class="row" style="align-items:flex-start;gap:8px;margin-bottom:10px;flex-wrap:wrap"><b style="min-width:60px;margin-top:22px">' + (TYPE_EMOJI[t] || '') + ' ' + esc(t) + '</b><label class="fl" style="flex:1 1 220px">הסכם<select class="f" data-sfix="' + esc(t) + ':key">' + opts(f.key || '') + '</select></label>' +
       '<label class="fl" style="flex:2 1 280px">הערות קבועות בהסכם<textarea class="f" rows="2" maxlength="2000" data-sfix="' + esc(t) + ':notes" placeholder="למשל: שכר הטרחה אינו כולל אגרות ושמאות">' + esc(f.notes || '') + '</textarea></label></div>'; }).join('') +
     '<div class="row"><button class="btn small primary" data-act="signFixedSave">שמור</button></div></section>';
 }
@@ -8506,7 +8530,7 @@ function vLeadBoard() {
 function vLeadBoardDiv(div) {
   const per = S.f.boardPer || 'month', t0 = today(), defs = stageDefs(div).filter((x) => !x.hide);
   const from = { today: t0, week: addDays(t0, -6), month: t0.slice(0, 7) + '-01', all: '0000' }[per] || '0000';
-  const ppl = S.isCenter ? [] : peopleFor(div), who = S.isCenter ? S.myKey : ppl.some((p) => p.key === S.f.boardWho) ? S.f.boardWho : '';
+  const ppl = ownTasksOnly() ? [] : peopleFor(div), who = S.isCenter ? S.myKey : ppl.some((p) => p.key === S.f.boardWho) ? S.f.boardWho : '';
   const mine = live(S.leads).filter((l) => leadDiv(l) === div && (!who || l.resp === who)), inPer = mine.filter((l) => dayOf(l.createdAt) >= from);
   const whoLabel = who ? (staff().find((p) => p.key === who) || {}).label || L.resp[who] || who : '';
   const tasksOpen = who ? live(S.tasks).filter((t) => t.status !== 'done' && taskResp(t) === who) : [], tLate = tasksOpen.filter((t) => t.due && t.due < t0).length;
@@ -9243,7 +9267,7 @@ function vLead(id) {
   const quick = isRE ? [noA, ...['re_later', 're_call_next', 're_zoom_set', 're_zoom_again', 're_feedback', 'lost', 'invalid', 'duplicate'].map((k) => stageDefs('realestate').find((x) => x.key === k)).filter((x) => x && !x.hide).map((x) => [x.key, x.label])]
     : [noA, ...['followup', 'fin_waiting', 'fin_later', 'thinking', ...(leadType(l) === 'רכב' ? ['checking', 'fin_checked_inelig'] : []), 'fin_agreement', 'lost', 'fin_fee_high', 'ineligible', 'invalid', 'fin_denies', 'fin_arab', 'fin_noprop', 'duplicate'].map((k) => stageDefs(leadDiv(l)).find((x) => x.key === k)).filter((x) => x && !x.hide).map((x) => [x.key, crLbl(l, x.label)])];
   const D = [[leadDiv(l) === 'realestate' ? '' : 'סוג', leadClass(l) + (leadAssetsOf(l).length >= 3 ? ' — נכס + רכב + עסקי' : '')], ['הסיווג אצל הספק', l.supplierStatus ? l.supplierStatus + (l.supplierStatusAt ? ' · עודכן ' + dLabel(dayOf(l.supplierStatusAt)) : '') : ''], ['מזהה אצל הספק', l.supplierLeadId], ['העברה', l.backfill ? 'רטרואקטיבית — מהמערכת של הספק' : ''], ['מקור / משווק', leadChannel(l)], ['קמפיין', l.campaign], ['מודעה', l.ad], ['דף נחיתה', l.landing], ['בכוורת', (() => { const k = poolOf(l.phone); return k ? 'כרטיס ' + k.kid + ' · ' + k.name + (k.ok ? ' · אישר דיוור' : '') : l.kaveretId ? 'כרטיס ' + l.kaveretId : ''; })()], ...Object.entries(l.answers || {}).filter(([h]) => leadDiv(l) !== 'realestate' || !RE_LEAD_Q.some((d) => d[3].test(h))), ['סטטוס בקובץ', l.importStatus], ['נשלח ל-WISE', l.wiseSent], ['סטטוס בטבלה', l.sheetStatus], ['נכנס', l.createdAt ? dLabel(dayOf(l.createdAt)) + ' ' + leadTime(l) : ''], ['טבלה', l.sheet ? l.sheet + (l.sheetRow ? ' · שורה ' + l.sheetRow : '') : ''], ['צבע בטבלה', l.sheetColor ? COLOR_LABEL[l.sheetColor] : l.source === 'sheet' && !l.sheetStatus && leadChannel(l) === 'אבינועם' ? 'בלי צבע' : '']].filter((r) => r[0] && r[1]);
-  return '<div class="row"><button class="btn small' + (S.leadBack ? ' primary' : ' ghost') + '" data-leadback>' + (S.leadBack ? '↩ חזרה לרשימה — לאותו מקום' : '← לידים') + '</button><h1 class="grow">' + esc(l.name || '—') + '</h1>' + leadPill(l) + (delPending('leads', l.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') +
+  return signedBanner(l, true) + '<div class="row"><button class="btn small' + (S.leadBack ? ' primary' : ' ghost') + '" data-leadback>' + (S.leadBack ? '↩ חזרה לרשימה — לאותו מקום' : '← לידים') + '</button><h1 class="grow">' + esc(l.name || '—') + '</h1>' + leadPill(l) + (delPending('leads', l.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') +
     (l.callback && l.callback.on ? '<span class="pill expected">⏰ ' + esc(String(l.callback.at).slice(11, 16)) + '</span><button class="btn small ghost" data-cboff="' + esc(l.id) + '">בטל התראה</button>' : '') + (isLeadOpen(l) ? callChip(l) : '') + '</div>' +
     '<section class="card"><div class="row" style="align-items:center">' + (l.phone ? '<a class="btn primary" href="tel:' + esc(normPhone(l.phone)) + '">חייג ' + esc(normPhone(l.phone)) + '</a>' + vcBtn(l.phone, true, 'lead:' + l.id) : '') +
       (waLink(l.phone) ? '<a class="btn" href="' + waLink(l.phone) + '" target="_blank" rel="noopener">וואטסאפ</a>' : '') + copyBtns('l:' + l.id, true) +
@@ -12798,7 +12822,7 @@ function gsFind(q0) {
     [c.phone, c.spousePhone, ...(c.extraPhones || []), ...(c.moreBorrowers || []).map((b) => b.phone)]) })).filter((r) => r.s));
   take('lead', live(S.leads).filter((l) => canSeeDiv(leadDiv(l)) && (!S.isCenter || l.resp === S.myKey)).map((l) => ({ l, t: l.name, s: score([l.name, l.city, l.email, l.campaign], [l.phone]) })).filter((r) => r.s));
   if (!S.isCenter) take('contact', live(S.contacts || new Map()).map((x) => ({ x, t: x.name || x.org, s: score([x.name, x.org, x.email, x.role], [x.phone]) })).filter((r) => r.s));
-  take('task', live(S.tasks).filter((t) => t.status !== 'done' && (!S.isCenter || isMyTask(t))).map((t) => ({ k: t, t: t.title, s: score([t.title, t.notes, t.clientName], []) })).filter((r) => r.s));
+  take('task', live(S.tasks).filter((t) => t.status !== 'done' && (!ownTasksOnly() || isMyTask(t))).map((t) => ({ k: t, t: t.title, s: score([t.title, t.notes, t.clientName], []) })).filter((r) => r.s));
   return out;
 }
 const GS_HEAD = { client: 'לקוחות', lead: 'לידים', contact: 'אנשי קשר', task: 'משימות פתוחות' };

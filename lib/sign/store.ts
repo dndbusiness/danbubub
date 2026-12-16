@@ -535,10 +535,10 @@ export async function finalizeEnvelope(id: string, now: Date, justSigned?: strin
   const [fh] = await sql<{ sha256: string }[]>`select sha256 from stored_files where id = ${fileId}`.catch(() => [])
   const fileHash = fh?.sha256 ?? null
   await crmLog(env.client_doc, `"${env.title}" נחתם ע"י ${signed.map((r) => r.signer_name).join(', ')}` + (fileHash ? ` · טביעת הקובץ ${fileHash.slice(0, 12)}…` : '') + (driveUrl ? ` · נשמר בדרייב (${folderFor(env.category)})` : driveErr ? ' — ' + driveErr.slice(0, 140) : env.recipient_kind === 'lead' ? ' · נשמר במערכת (מתעניין — אין תיקייה בדרייב)' : ''), now,
-    agreementPatch(env, lastSigned, driveUrl ?? null), coll).catch(() => {})
+    agreementPatch(env, lastSigned, driveUrl ?? null, fileId), coll).catch(() => {})
   /* דן 17/12: מתעניין חתם על הסכם → עובר ללקוחות לבד, עם השכ״ט שנחתם (lib/crm/lead-signed.ts) */
   if (env.recipient_kind === 'lead' && env.category === 'agreement') {
-    await leadSignedToClient(env.client_doc, { id: env.id, title: env.title, division: env.division }, lastSigned, driveUrl ?? null)
+    await leadSignedToClient(env.client_doc, { id: env.id, title: env.title, division: env.division }, lastSigned, driveUrl ?? null, fileId)
       .catch((e) => console.error('lead → client:', (e as Error).message))
   }
   const payload = { fileId, fileName }
@@ -629,8 +629,8 @@ function inviteHtml(name: string, title: string, url: string, signers: number, r
     `<p style="color:#6B7280;font-size:13px">החתימה נעשית בטלפון או במחשב, בלי הרשמה. אחרי שכולם חותמים יישלח אליך עותק חתום.${reminder ? ' הקישור הקודם כבר לא פעיל.' : ''}</p><p>הר-אל</p></div>`
 }
 
-const agreementPatch = (env: EnvelopeRow, signedAt: string, url: string | null) => env.category === 'agreement' && env.recipient_kind !== 'lead'
-  ? { agreementStatus: 'signed', agreementSignedAt: signedAt, agreementSignId: env.id, ...(url ? { agreementPdfUrl: url } : {}) } : {}
+const agreementPatch = (env: EnvelopeRow, signedAt: string, url: string | null, fileId: string | null = null) => env.category === 'agreement' && env.recipient_kind !== 'lead'
+  ? { agreementStatus: 'signed', agreementSignedAt: signedAt, agreementSignId: env.id, ...(url ? { agreementPdfUrl: url } : {}), ...(fileId ? { agreementFileId: fileId } : {}) } : {}
 
 async function clientDriveFolder(clientDoc: string): Promise<string | null> {
   const [r] = await sql<{ folder: string | null }[]>`select data->>'driveFolder' as folder from crm_docs where coll = 'clients' and doc_id = ${clientDoc} and deleted_at is null`

@@ -15,6 +15,7 @@ import { wiseImportJob } from '@/lib/jobs/wise'
 import { accountantPayrollSendJob, payrollReminderJob } from '@/lib/jobs/payroll'
 import { coldBackupJob, reportsToDriveJob } from '@/lib/jobs/backup'
 import { dataRepairJob } from '@/lib/jobs/data-repair'
+import { ramiLeadsJob } from '@/lib/jobs/rami-leads'
 import { crmMirrorJob } from '@/lib/jobs/crm-mirror'
 import { attendanceWatchJob } from '@/lib/jobs/attendance-watch'
 import { waWarmJob } from '@/lib/jobs/wa-warm'
@@ -63,6 +64,9 @@ const JOBS = {
   /** דן 17/12: סריקה (ספירה בלבד) / שחזור של מה שהמערכת הורידה לבד. ידני — workflow_dispatch או מהמסך */
   data_scan: (d: string) => dataRepairJob(d, false),
   data_repair: (d: string) => dataRepairJob(d, true),
+  /** דן 17/12: 100 לידים של אפטר יו עד 100K מתחילת החודש → רמי (מהחדש לישן). ידני */
+  rami_leads_scan: (d: string) => ramiLeadsJob(d, false),
+  rami_leads: (d: string) => ramiLeadsJob(d, true),
 } as const
 
 /**

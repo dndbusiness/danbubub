@@ -69,6 +69,14 @@ try {
   await page.evaluate((id) => go('client', id), L1); await page.waitForSelector('main h1')
   assert(!(await page.$(`main [data-intake="${L1}"].btn.primary`)), 'בכרטיס: אין כפתור "הכר את הלקוח" (הלוואה מהירה)')
   assert(/8,000/.test(await page.textContent('main')), 'בכרטיס: שכ״ט 8,000')
+  /* דן 17/12: "שיופיע בלידים האלה למעלה בכרטיס — נחתם הסכם, בכפתור גדול, ואפשרות צפייה בהסכם החתום" */
+  await page.waitForSelector('#signedBanner a[href^="/api/files/"]', { timeout: 15000 })
+  assert(/נחתם הסכם/.test(await page.textContent('#signedBanner')), 'כרטיס הלקוח: "✍️ נחתם הסכם" למעלה')
+  const href = await page.getAttribute('#signedBanner a', 'href')
+  const pdf = await page.evaluate(async (u) => { const r = await fetch(u); return { st: r.status, ct: r.headers.get('content-type') } }, href)
+  assert(pdf.st === 200 && /pdf/.test(pdf.ct || ''), 'צפייה בהסכם החתום: ה-PDF נפתח')
+  await page.evaluate((id) => go('lead', id), L1); await page.waitForSelector('#signedBanner', { timeout: 15000 })
+  assert(/נחתם הסכם/.test(await page.textContent('#signedBanner')) && !!(await page.$('#signedBanner a[href]')) && !!(await page.$('#signedBanner [data-client]')), 'כרטיס הליד: "נחתם הסכם" + צפייה + לכרטיס הלקוח')
   await page.evaluate(() => signedConvertSweep()); await page.waitForTimeout(500)
   assert(await page.evaluate((id) => live(S.tasks).filter((t) => t.clientId === id && t.status !== 'done').length, L1) >= 1, 'ריצה שנייה — לא נפתחות משימות כפולות')
 
