@@ -10,6 +10,9 @@ import { driveIntakeScanJob } from '@/lib/jobs/drive-intake-scan'
 import { calendarSyncJob } from '@/lib/jobs/calendar-sync'
 import { accountantPackJob, pnlReportJob, weeklyReportJob } from '@/lib/jobs/reports'
 import { dbBackupJob, dealDecayJob } from '@/lib/jobs/maintenance'
+import { backupDue } from '@/lib/rules/backup-due'
+import { writeDoc } from '@/lib/crm/store'
+import { sql } from '@/lib/db'
 import { greenInvoiceImportJob } from '@/lib/jobs/greeninvoice'
 import { wiseImportJob } from '@/lib/jobs/wise'
 import { accountantPayrollSendJob, payrollReminderJob } from '@/lib/jobs/payroll'
@@ -47,6 +50,15 @@ const JOBS = {
   accountant_pack: (d: string) => accountantPackJob(d),
   deal_decay: (d: string) => dealDecayJob(d),
   db_backup: (d: string) => dbBackupJob(d),
+  /** דן 17/12: "אין גיבוי עדכני" — כל 15 דק׳: אם עוד לא נשמר היום (שעון ישראל, מ-03:00) עותק בדרייב / במייל, מריץ את db_backup עכשיו */
+  db_backup_ensure: async () => {
+    const [r] = await sql<{ data: Record<string, unknown> }[]>`select data from crm_docs where coll = 'runs' and doc_id = 'drive' and deleted_at is null`
+    const now = new Date(), due = backupDue((r?.data ?? null) as never, now)
+    if (!due.due) return { rowsTouched: 0, skipped: due.why }
+    await writeDoc('runs/drive', 'update', { tryAt: now.toISOString() }, { via: 'job' }).catch(() => {})
+    const out = await dbBackupJob(due.day)
+    return { ...out, ensure: due.why }
+  },
   greeninvoice_import: (d: string) => greenInvoiceImportJob(d),
   wise_import: (d: string) => wiseImportJob(d),
   payroll_reminder: (d: string) => payrollReminderJob(d),
