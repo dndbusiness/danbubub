@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     data = guardPerms(restoreSecrets(data as Record<string, unknown>, cur), cur, s!)
   }
   try {
-    const r = await writeDoc(body.path, body.op as WriteOp, data)
+    const r = await writeDoc(body.path, body.op as WriteOp, data, { by: s!.k, via: req.headers.get('x-crm-keeper') || req.headers.get('x-gh-oidc') ? 'keeper' : 'page' })
     return NextResponse.json(r)
   } catch (e) {
     const code = (e as { code?: string }).code

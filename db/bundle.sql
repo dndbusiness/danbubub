@@ -1,6 +1,6 @@
 -- ══════════════════════════════════════════════════════════════════════════
 -- מערכת הכספים של הר-אל — סכימה מלאה בקובץ אחד.
--- נוצר אוטומטית מ-32 קבצים ע"י scripts/build-sql-bundle.mjs. אין לערוך כאן.
+-- נוצר אוטומטית מ-33 קבצים ע"י scripts/build-sql-bundle.mjs. אין לערוך כאן.
 -- להדביק ב-SQL editor של בסיס הנתונים ולהריץ פעם אחת, על מסד ריק (או מהדפדפן: /crm → "הקמת מסד הנתונים").
 -- ריצה שנייה נכשלת על טיפוסים וטבלאות שכבר קיימים — שינויי סכימה אחר כך: migration עם גיבוי (הנחיה 10).
 -- ══════════════════════════════════════════════════════════════════════════
@@ -2136,6 +2136,15 @@ create index if not exists crm_docs_wa_wamid_idx on crm_docs ((data->>'wamid')) 
 alter table outbox drop constraint if exists outbox_channel_check;
 alter table outbox add constraint outbox_channel_check
   check (channel in ('email', 'whatsapp', 'calendar', 'drive', 'sheets', 'gmail_forward', 'sms', 'wise'));
+
+-- ─── db/schema/023_crm_docs_writer.sql ─────────────────────────────────
+-- ════════════════════════════════════════════════════════════════════════════
+-- 023 — מי כתב כל שינוי במסמכי ה-CRM (דן 17/12: "חוץ מפעולות יזומות שלי — שהמערכת לא תמחק ולא תשנה לבד").
+-- written_by = שם המשתמש (dan, hadas…) או 'system'. written_via = page / job:<שם> / webhook:<שם>.
+-- audit_log שומר את השורה כולה (to_jsonb(new)) — ולכן מכאן כל שינוי ביומן אומר מי ואיך. לא הרסני: עמודות חדשות, ריקות.
+-- ════════════════════════════════════════════════════════════════════════════
+alter table crm_docs add column if not exists written_by text;
+alter table crm_docs add column if not exists written_via text;
 
 -- ─── db/views/001_base.sql ─────────────────────────────────────────────
 -- ════════════════════════════════════════════════════════════════════════════

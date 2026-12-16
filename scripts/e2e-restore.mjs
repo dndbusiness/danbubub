@@ -6,6 +6,7 @@
 import { chromium } from 'playwright'
 import { readFileSync, existsSync } from 'node:fs'
 import { createHmac } from 'node:crypto'
+import { execSync } from 'node:child_process'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000'
 const env = existsSync('.env.local') ? Object.fromEntries(readFileSync('.env.local', 'utf8').split('\n').filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()])) : {}
@@ -49,6 +50,25 @@ try {
   const c = await page.evaluate((x) => S.clients.get(x), CID)
   assert(c.fee === 18000 && c.submissions.length === 3 && c.phone === '0500000000' && !c.deletedAt, 'שוחזר: הלקוח חזר, 3 הגשות, שכ״ט 18,000')
 
+  /* 🛟 מה שהמערכת הורידה לבד (דן 17/12): עותק ישן דרס בעבר את היומן והוריד שדה — נכתב ישר למסד, כמו הקוד הישן (מקומי בלבד) */
+  let sim = true
+  try { execSync(`./scripts/dev-db.sh psql -c "insert into crm_docs (coll, doc_id, data) values ('clients','${CID}-s','{\\"name\\":\\"דריסה ${RUN}\\",\\"docReview\\":{\\"at\\":\\"x\\"},\\"log\\":[{\\"at\\":\\"2026-12-02\\",\\"by\\":\\"u\\",\\"text\\":\\"ב\\"},{\\"at\\":\\"2026-12-01\\",\\"by\\":\\"u\\",\\"text\\":\\"א\\"}]}'); update crm_docs set data = '{\\"name\\":\\"דריסה ${RUN}\\",\\"log\\":[{\\"at\\":\\"2026-12-03\\",\\"by\\":\\"u\\",\\"text\\":\\"ג\\"}]}' where id = 'clients/${CID}-s'"`, { stdio: 'ignore' }) } catch { sim = false }
+  if (sim) {
+    await page.waitForFunction((x) => S.clients.has(x), CID + '-s', { timeout: 15000 })
+    await page.click('#auditCard [data-act="dataScan"]'); await page.waitForFunction(() => S.runs.get('dataRepair') && !S.runs.get('dataRepair').applied, null, { timeout: 60000 })
+    await page.waitForFunction((n) => document.querySelector('#auditCard').textContent.includes(n), 'דריסה ' + RUN)
+    assert(await page.evaluate((x) => (S.clients.get(x).log || []).length === 1, CID + '-s'), 'סריקה: נמצא — ולא שינתה כלום')
+    await page.click('#auditCard [data-act="dataRepair"]')
+    await page.waitForFunction((x) => { const c = S.clients.get(x); return c && c.docReview && (c.log || []).length >= 3 }, CID + '-s', { timeout: 60000 })
+    const s2 = await page.evaluate((x) => S.clients.get(x), CID + '-s')
+    assert(s2.log.some((e) => e.text === 'א') && s2.log.some((e) => e.text === 'ב') && s2.log.some((e) => e.text === 'ג') && s2.log.some((e) => /שוחזר מה שהמערכת הורידה לבד/.test(e.text)), '🛟 שחזר הכל: היומן חזר (א, ב, ג) + שדה שנעלם (סקירת מסמכים) + רשומה ביומן')
+    /* מכאן — כתיבה מעותק ישן לא מוחקת: */
+    await page.evaluate(async (x) => { const c = S.clients.get(x); await write('clients/' + x, { name: c.name, log: [{ at: stamp(), by: 'u', text: 'ד' }] }) }, CID + '-s')
+    await page.waitForFunction((x) => (S.clients.get(x).log || []).some((e) => e.text === 'ד'), CID + '-s')
+    const s3 = await page.evaluate((x) => S.clients.get(x), CID + '-s')
+    assert(s3.docReview && s3.log.some((e) => e.text === 'א') && s3.log.length >= 5, 'מעכשיו: כתיבה מלאה מעותק ישן לא מוחקת יומן ולא שדות של השרת')
+  } else console.log('· דילוג על סימולציית הדריסה (אין גישה למסד המקומי)')
+
   /* לא בעלים — אין גישה */
   const gate = (await ctx.cookies()).filter((k) => k.name !== 'harel_crm_user').map((k) => k.name + '=' + k.value).join('; ')
   const st = []
@@ -61,6 +81,6 @@ try {
   assert(!errs.length, 'בלי שגיאות' + (errs.length ? ': ' + errs[0] : ''))
   console.log('\n✓ הכל עבר')
 } finally {
-  await page.evaluate(async (id) => { await write('clients/' + id, { deletedAt: stamp() }, 'update').catch(() => {}) }, CID).catch(() => {})
+  await page.evaluate(async (id) => { for (const x of [id, id + '-s']) await write('clients/' + x, { deletedAt: stamp() }, 'update').catch(() => {}) }, CID).catch(() => {})
   await b.close()
 }

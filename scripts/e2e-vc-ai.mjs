@@ -73,9 +73,9 @@ try {
   step('ניסים (לא בעלים) פותח את כרטיס הלקוח')
   await page.evaluate(() => { S.isOwner = false; S.canTask = true })
   await page.evaluate((C) => go('client', C), C); await page.waitForSelector('text=שיחות')
-  const card = await page.locator('section.card', { hasText: 'מהמרכזייה' }).textContent()
+  const card = await page.locator('#clientCalls').textContent()
   assert(card.includes('בירור על מצב ההגשה') && card.includes('הלקוח שואל מתי') && card.includes('לשלוח לו רשימת מסמכים') && card.includes('הלקוח מבקש הלוואה'), 'בכרטיס הלקוח: תיאור, סיכום, הערות — וגם השיחה מלפני החתימה (מהליד)')
-  assert((await page.locator('section.card', { hasText: 'מהמרכזייה' }).locator('audio').count()) >= 2, 'ההקלטות בכרטיס הלקוח')
+  assert((await page.locator('#clientCalls').locator('audio').count()) >= 2, 'ההקלטות בכרטיס הלקוח')
   await page.evaluate(() => { S.isOwner = true })
   await page.evaluate((C) => write('clients/' + C, { deletedAt: stamp() }, 'update'), C).catch(() => {})
 

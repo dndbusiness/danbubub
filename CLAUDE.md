@@ -171,7 +171,7 @@ node scripts/e2e-submit-to.mjs     # לקוחות (דן 16/12): משכנתא ב"
 node scripts/e2e-rami-pay.mjs      # רמי — עמלות ו"עד 100K" (דן 16/12): הרשאות ← אפטר יו + "עד 100K" → רואה רק מי שביקש עד 100K (לא ידוע — לא) · היום שלי ← 💰 העמלות שלי (מהשרת, lib/rules/center-pay.ts): שעות × 45 · מהירה / רכב 10% ממה שנגבה לפני מע״מ, 20 בחודש → 15% רטרו · ליד לנכס 300 + 1,500 בגבייה · החתימות שלי · איפה כל תיק עומד · דן ← הגדרות ← אותו חישוב · 390px
 node scripts/e2e-lend-uniq.mjs     # גופי מימון (דן 16/12): "כל ההגשות" / "כל לקוח פעם אחת" — לקוח שהוגש ל-3 גופים נספר פעם אחת בסכום הבקשות ובהועבר · הסכום השני לידו · נשמר · 390px
 node scripts/e2e-kind-sync.mjs     # סוג ההסכם → הסיווג (דן 17/12): 💳 פרטית בהסכם של ליד → "הכר את הלקוח": "הלוואה פרטית" + הבקשה (נכס — רק אם מסמנים) · 🚗 רכב בליד שיש לו לקוח → מוצר, ציר קצר וסינון "רכב" + ביומן · גם בשליחת הסכם פרטית / רכב מהספרייה
-node scripts/e2e-restore.mjs       # 🛟 שחזור נתונים (דן 17/12: "נמחק מידע"): הגדרות ← שחזור נתונים → מצב המערכת (שכפול = גיבוי של הדף הישן דורס כל שעה / עובדים מכאן) · מחיקות וכתיבות מגיבוי לפי יום · לקוח שהתקצרו לו ההגשות וירד השכ״ט ונמחק → ↺ שחזר → חזר עם הכל · עובד אחר = 403 · 390px
+node scripts/e2e-restore.mjs       # 🛟 שחזור נתונים (דן 17/12: "נמחק מידע" · "לא לבצע מחיקות כלל"): הגדרות ← שחזור נתונים → מצב המערכת · מחיקות לפי יום · לקוח שהתקצרו לו ההגשות וירד השכ״ט ונמחק → ↺ שחזר · 🔍 סרוק / 🛟 שחזר הכל: יומן שנדרס מעותק ישן + שדה שנעלם חוזרים (data_repair) · מעכשיו כתיבה מעותק ישן לא מוחקת יומן / שדות של השרת (protectDoc) · עובד אחר = 403 · 390px
 node scripts/e2e-dti.mjs          # יחס החזר 40% / 50% / 60% (דן 8/12): כל ההלוואות מדוח האשראי + הכנסות → "❓ אילו הלוואות ייסגרו?" → סימון "ייסגר" → הלוואה חדשה = סכום מבוקש + כיסוי → עומד / לא עומד + פער בחודש / בסכום / בהכנסה · גם בסקירת המסמכים (PDF)
 node scripts/e2e-doc-auto.mjs     # 🤖 סקירת מסמכים ודוח אשראי אוטומטיים (דן 5/12; הג'וב doc_review עצמו — tests/doc-review.test.ts): בכרטיס "נסקר אוטומטית" + ממתינים + המסמך המסכם · דוח אשראי שנמצא בתיקייה נמשך לבד לסריקה, פעם אחת · "סקור עכשיו"
 node scripts/e2e-mail-clients.mjs # ✉️ מיילים בכרטיס (דן 5/12; הג'וב mail_clients — tests/mail-clients.test.ts): "איפה הדברים עומדים — לפי המיילים" · 🏦 עדכון מגוף (לפי השם בנושא) · סיכום Claude + מה לעשות · קבצים → "מהמייל" · גם בליד · 390px
@@ -179,6 +179,7 @@ node scripts/e2e-kv-import.mjs    # ייבוא מכוורת (קבצים סינת
 WORKBOOK=<הקובץ.xlsx> node scripts/e2e-workbook.mjs   # ייבוא הקובץ מהדפדפן (בלי שורת פקודה) + §11.9
 node scripts/jobs.mjs alerts_eval   # ג'וב מחלק ג' דרך POST /api/jobs/<name> (JOBS_SECRET ב-.env.local); 26 ג'ובים: day_close, alerts_eval, daily_summary, anchor_reminder, gmail_scan, drive_intake_scan,
 #                                   calendar_sync, weekly_report, pnl_draft, pnl_final, accountant_pack, deal_decay, db_backup, greeninvoice_import, wise_import, payroll_reminder, accountant_payroll_send, reports_to_drive, cold_backup, attendance_watch, wa_warm, wa_sync, wa_office, doc_review, mail_clients, wa_eod
+#                                   + ידני בלבד (דן 17/12): data_scan (סופר מה שהמערכת הורידה לבד) · data_repair (מחזיר — רק מוסיף, לא מוחק)
 # גוגל (ב.1): GOOGLE_CLIENT_ID/SECRET + SECRETS_KEY ב-.env.local → /settings → "חבר את גוגל"
 ```
 

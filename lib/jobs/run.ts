@@ -19,6 +19,8 @@ export type JobName =
   | 'wa_eod'
   | 'doc_review'
   | 'mail_clients'
+  /** סריקה ושחזור של מה שהמערכת הורידה לבד — דן ביקש במפורש (17/12/26). ידני בלבד, לא מתוזמן */
+  | 'data_scan' | 'data_repair'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 

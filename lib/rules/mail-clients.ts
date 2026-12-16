@@ -58,7 +58,7 @@ export function mailLogText(r: MailRec): string {
   return who + ': ' + (r.subject || '(בלי נושא)') + (r.summary ? '\n🤖 ' + r.summary : r.snippet ? '\n' + r.snippet.slice(0, 200) : '') + (r.update ? '\nמה זה אומר על התיק: ' + r.update : '') +
     (r.actions && r.actions.length ? '\nלעשות: ' + r.actions.join(' · ') : '') + (r.files && r.files.length ? '\n📎 ' + r.files.join(', ') + ' — נשמרו בתיקייה (מהמייל)' : '')
 }
-/** רשימת המיילים בכרטיס: החדש קודם, עד 60, בלי כפילויות */
-export function addMail(list: MailRec[] | null | undefined, r: MailRec, max = 60): MailRec[] {
+/** רשימת המיילים בכרטיס: החדש קודם, בלי כפילויות. דן 17/12: לא נחתך — אף מייל לא נעלם */
+export function addMail(list: MailRec[] | null | undefined, r: MailRec, max = Infinity): MailRec[] {
   return [r, ...(list ?? []).filter((x) => x.id !== r.id)].sort((a, b) => b.at.localeCompare(a.at)).slice(0, max)
 }

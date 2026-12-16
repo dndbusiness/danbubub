@@ -19,7 +19,12 @@ export async function crmBackup(now: Date, day = israelDay(now)): Promise<CrmBac
   const rows = await sql<{ coll: string; doc_id: string; data: CrmDoc }[]>`
     select coll, doc_id, data from crm_docs where deleted_at is null order by coll, doc_id`
   const dump = dumpFromDocs(rows, now.toISOString(), BACKUP_SKIP)
-  const json = JSON.stringify(dump)
+  /* דן 17/12: "שהגיבוי ישמור הכל" — גם מה שנמחק (מחיקה = סימון). בצד, תחת trash: שחזור רגיל לא מחזיר אותם, אבל הם בקובץ */
+  const gone = await sql<{ coll: string; doc_id: string; data: CrmDoc; deleted_at: string }[]>`
+    select coll, doc_id, data, deleted_at::text from crm_docs where deleted_at is not null and not (coll = any(${[...BACKUP_SKIP]}::text[])) order by coll, doc_id`
+  const trash: Record<string, Record<string, CrmDoc>> = {}
+  for (const r of gone) (trash[r.coll] ??= {})[r.doc_id] = { ...r.data, _deletedAt: r.deleted_at }
+  const json = JSON.stringify({ ...dump, trash, trashCount: gone.length })
   const total = Object.values(dump.counts).reduce((a, n) => a + n, 0)
   return { name: `harel-crm-${day}.json.gz`, gz: gzipSync(Buffer.from(json, 'utf8')), jsonBytes: json.length, total, counts: dump.counts }
 }
