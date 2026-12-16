@@ -92,9 +92,9 @@ export async function buildEod(me: { key: string; label: string }, now: Date): P
   for (const l of LF.filter((x) => dayOfIso(x.createdAt).slice(0, 7) === month)) {
     const k = String(l.campaign || chan(l)), r = camp.get(k) ?? camp.set(k, { k, leads: 0, calls: 0, effective: 0, signed: 0 }).get(k)!, C = l.clientId ? cl.get(String(l.clientId)) : null
     r.leads++; for (const x of callsOf(l)) { r.calls++; if (x.kind === 'effective') r.effective++ }
-    if (l.stage === 'won' || (C && C.signDate && !['lost', 'cancelled'].includes(String(C.status ?? '')))) r.signed++
+    if (l.stage === 'won' || (C && C.signDate && !['lost', 'cancelled', 'rejected'].includes(String(C.status ?? '')))) r.signed++
   }
-  const CF = clients.map((c) => c.data).filter((c) => notRE(c) && !['lost', 'cancelled'].includes(String(c.status ?? '')))
+  const CF = clients.map((c) => c.data).filter((c) => notRE(c) && !['lost', 'cancelled', 'rejected'].includes(String(c.status ?? '')))
   const openC = CF.filter((c) => c.status === 'open' && !c.noPotential), appr = openC.filter(afterApproval)
   const fee = (A: Doc[]) => Math.round(A.reduce((a, c) => a + N(c.fee), 0))
 

@@ -32,7 +32,7 @@ async function rows(coll: string): Promise<{ id: string; data: Doc }[]> {
 async function docById(coll: string, id: string): Promise<Doc | null> {
   const [r] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = ${coll} and doc_id = ${id} and deleted_at is null`; return r?.data && live(r.data) ? r.data : null
 }
-const CLOSED = new Set(['lost', 'cancelled', 'done', 'completed', 'closed'])
+const CLOSED = new Set(['lost', 'cancelled', 'rejected', 'done', 'completed', 'closed'])
 
 /** מה פתוח אצל איש צוות: משימות להיום ובאיחור (של לקוח / ליד), ותיקים שלו שהצעד הבא שלהם הגיע */
 export async function eodItems(key: string, today: string): Promise<OfficeItem[]> {

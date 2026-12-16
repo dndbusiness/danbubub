@@ -1,6 +1,6 @@
 /**
  * 📒 דן 17/12: "הדוח של היום חסר חלקים שהיו בדוח מ-24/11 — הכנסות, הוצאות ומקדמות לניסים".
- * הגדרות ← "כספים — מה היה בתאריך ואיננו היום": הכנסה ומקדמה שהיו ב-20/11 → אחת נמחקה, באחת שונה הסכום → בהשוואה ל-24/11: "נעלם" + "שונה" (סכום: לפני ← היום)
+ * הגדרות ← "כספים — מה היה בתאריך ואיננו היום" + 🧾 התחשבנות מתוקנת (אותו מצב חשבון מ-24/11 מול היום, שורה מול שורה, ⚠ כפול): הכנסה ומקדמה שהיו ב-20/11 → אחת נמחקה, באחת שונה הסכום → בהשוואה ל-24/11: "נעלם" + "שונה" (סכום: לפני ← היום)
  *   → ↺ החזר → חוזרות בדיוק לגרסה מאותו יום · כרטיס לקוח ששמו הוחלף מאז → מופיע · עובד אחר = 403 · 390px
  * נתונים סינתטיים; זמני היומן מוזזים ל-20/11 במסד המקומי בלבד. BASE_URL=http://localhost:3000 CHROMIUM=/opt/pw-browsers/chromium node scripts/e2e-fin-gaps.mjs
  */
@@ -48,6 +48,23 @@ try {
   assert(ren && /אלי בדיקתפער/.test(ren.then) && ren.now === 'דן שם טוב בדיקה', 'כרטיס לקוח ששמו הוחלף: "אלי…" ← "דן שם טוב…"')
   const t = (await page.textContent('#finGapsCard')).replace(/\s+/g, ' ')
   assert(/הכנסה שנמחקו|הכנסה שנעלמו/.test(t) && /מקדמה לניסים/.test(t) && /נטו: 11400 ← 1140/.test(t), 'במסך: סיכום לפי סוג + "נטו: 11400 ← 1140"')
+
+  /* 🧾 התחשבנות מתוקנת: אותו מצב חשבון — כמו ב-24/11 מול היום, שורה מול שורה + כפילות אפשרית */
+  const M1 = 'e2efg-mk1-' + RUN, M2 = 'e2efg-mk2-' + RUN
+  await page.evaluate(async ([M1, M2, RUN]) => {
+    for (const [id, d] of [[M1, '2026-12-03'], [M2, '2026-12-09']]) await write('transactions/' + id, { id, nature: 'expense', division: 'finance', deductible: true, category: 'שיווק', counterparty: 'ספק לידים בדיקה ' + RUN, date: d, net: -25000, gross: -29500, createdAt: stamp() })
+  }, [M1, M2, RUN])
+  await page.click('#finReconCard [data-act="frLoad"]')
+  await page.waitForFunction(() => S.frSt && (S.frSt.sections || S.frSt.message), null, { timeout: 30000 })
+  const fr = await page.evaluate(([T1, T2, RUN]) => { const R = S.frSt; if (R.message) return { msg: R.message }; const sec = (k) => R.sections.find((x) => x.k === k).rows
+    return { inc: sec('income').find((r) => /בדיקתפער|דן שם טוב בדיקה/.test(r.who) && r.v0 === 96000), adv: sec('adv').find((r) => r.v0 === 11400 && r.v1 === 1140), mk: sec('mkt').filter((r) => r.who.includes(RUN)), owe: [R.owe0, R.owe1] } }, [T1, T2, RUN])
+  assert(!fr.msg, 'התחשבנות מתוקנת נבנתה' + (fr.msg ? ': ' + fr.msg : ''))
+  assert(fr.inc && fr.inc.st === 'gone' && fr.inc.note === 'נמחק', 'בהתחשבנות: ההכנסה 96,000 — "לא בדוח היום · נמחק"')
+  assert(fr.adv && fr.adv.st === 'changed', 'בהתחשבנות: המקדמה 11,400 ← 1,140 — "שונה"')
+  assert(fr.mk.length === 2 && fr.mk.every((r) => r.st === 'new' && r.dup), 'שני תשלומים של 25,000 לאותו ספק בדצמבר — "חדש מאז" + ⚠ כפול?')
+  const ft = (await page.textContent('#finReconCard')).replace(/\s+/g, ' ')
+  assert(/כפולות אפשריות/.test(ft) && /לא בדוח היום/.test(ft) && /היום:/.test(ft), 'במסך: מצב לניסים אז והיום + ⚠ כפולות + "לא בדוח היום"')
+  await page.evaluate(async (ids) => { for (const id of ids) await write('transactions/' + id, { deletedAt: stamp() }, 'update') }, [M1, M2])
 
   await page.click(`#finGapsCard [data-fgrestore="${g1.auditId}"]`)
   await page.waitForFunction((id) => { const x = S.transactions.get(id); return x && !x.deletedAt }, T1, { timeout: 15000 })

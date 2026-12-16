@@ -48,3 +48,18 @@ export async function finSnapshotDiff(at: string): Promise<{ at: string; gaps: F
   const settingsKeys = sThen?.data && sNow ? [...new Set([...Object.keys(sThen.data), ...Object.keys(sNow.data)])].filter((k) => !NOISE.has(k) && !eq(sThen.data![k], sNow.data[k])).sort() : []
   return { at, gaps, added, renamed, settingsKeys }
 }
+
+/** כל מסמכי הכספים כמו שהיו בתאריך (לחישוב מחדש של אותו דוח — "התחשבנות מתוקנת"), וההגדרות של אז. */
+export async function finSnapshotAt(at: string): Promise<{ docs: Record<string, Doc[]>; settings: Doc | null; clients: Record<string, string> }> {
+  const rows = await sql<{ row_id: string; data: Doc | null; del: boolean }[]>`
+    select distinct on (row_id) row_id, new_value->'data' as data, (new_value->>'deleted_at') is not null as del
+    from audit_log where table_name = 'crm_docs' and split_part(row_id, '/', 1) = any(${FIN_COLLS}::text[]) and changed_at <= ${at}::timestamptz and new_value is not null
+    order by row_id, changed_at desc, id desc`
+  const docs: Record<string, Doc[]> = Object.fromEntries(FIN_COLLS.map((c) => [c, []]))
+  for (const r of rows) if (live(r.data, r.del)) { const [c, ...rest] = r.row_id.split('/'); docs[c!]?.push({ ...r.data!, id: rest.join('/') }) }
+  const [sThen] = await sql<{ data: Doc | null }[]>`select new_value->'data' as data from audit_log where table_name = 'crm_docs' and row_id = 'settings/main' and changed_at <= ${at}::timestamptz and new_value is not null order by changed_at desc, id desc limit 1`
+  const cl = await sql<{ row_id: string; name: string | null }[]>`
+    select distinct on (row_id) row_id, new_value->'data'->>'name' as name from audit_log
+    where table_name = 'crm_docs' and split_part(row_id, '/', 1) = 'clients' and changed_at <= ${at}::timestamptz and new_value is not null order by row_id, changed_at desc, id desc`
+  return { docs, settings: sThen?.data ?? null, clients: Object.fromEntries(cl.filter((c) => c.name).map((c) => [c.row_id.slice(8), c.name!])) }
+}
