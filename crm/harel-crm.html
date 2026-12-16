@@ -3242,13 +3242,33 @@ function clientTable(rows, compact) {
         '<td>' + (m.open ? money(m.open, { tone: 'expected' }) : m.writeOff ? '<span class="pill muted" title="נסגר עם פער של ' + esc(plain(m.writeOff)) + '">✓ נסגר</span>' : '<span class="pill actual">✓</span>') + (!compact && fullCollOk(c, m) ? ' <button class="btn small ghost" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</td>' : '') +
       '<td class="num">' + (ot ? '<span class="pill committed">' + ot + '</span>' : '<span class="hint">0</span>') + (S.canTask && !compact ? ' <button class="btn small ghost" data-addtaskfor="' + esc(c.id) + '" aria-label="משימה ל' + esc(c.name) + '">+</button>' : '') + '</td>' +
       /* דן 21/10: בעמודת הצעד הבא — הצעד הבא שנקבע, וכל המשימות הפתוחות של הלקוח: מי עושה ומה. ואחריהן ההערה הקבועה */
-      '<td class="wide" style="min-width:220px">' + nextCell(c, compact) + '</td></tr>';
+      '<td class="wide" style="min-width:220px">' + (submitToCell(c) || nextCell(c, compact)) + '</td></tr>';
   }).join('');
   return '<div class="scroll"><table><thead><tr><th>לקוח</th><th>אחראי</th><th>אישור</th><th>שלב</th>' + ($$ ? '<th>שכ״ט</th>' + (compact ? '' : '<th>נגבה</th>') + '<th>פתוח</th>' : '') + '<th>משימות</th><th>הצעד הבא · משימות פתוחות</th></tr></thead><tbody>' + body + '</tbody>' +
     (compact || !$$ ? '' : '<tfoot><tr><td>' + rows.length + ' לקוחות</td><td></td><td></td><td></td><td>' + money(tf) + '</td><td>' + money(tc, { tone: 'actual' }) + '</td><td>' + money(to, { tone: 'expected' }) + '</td><td></td><td></td></tr></tfoot>') + '</table></div>';
 }
 
 /* ── כרטיס לקוח ──────────────────────────────────────────────────────────── */
+/* לאן להגיש: גופים שמופיעים ב"הנחיות להגשה" של דן ועוד לא הוגש אליהם; אחרת — ההתאמה מ"הכר את הלקוח".
+   "פריסבי" בהגשה = "פריסבי / אלבר" בהתאמה — משווים לפי כל חלק בשם */
+function whereToSubmit(c, x, C, done, flow) {
+  const guide = procNote(c, 'prep'), named = guide ? live(S.lenders).filter((l) => l.name && guide.includes(l.name)).map((l) => l.name) : [];
+  const match = x && x.kind !== 'car' && C ? fundMatch(x, C).top.map((o) => o.f.name) : [];
+  const same = (a, b) => { const P = (y) => String(y || '').split('/').map((z) => z.trim()).filter(Boolean); return P(a).some((y) => P(b).some((z) => y === z || y.includes(z) || z.includes(y))); };
+  const todo = (named.length ? named : match).filter((b) => ![...done].some((d0) => same(d0, b)) && !flow.some((a) => same(a.bank, b)));
+  return { guide, named, todo };
+}
+/* דן 16/12: ברשימת הלקוחות, משכנתא ב"חתם / איסוף מסמכים" שעוד לא הוגשה — במקום "הצעד הבא": לאן להגיש, במודגש. אחרי ההגשה — חוזר לצעד הבא */
+function submitToCell(c) {
+  if ((c.division || 'finance') === 'realestate' || c.stage !== 'signed_collecting_docs' || procType(c) !== 'mortgage') return null;
+  const subs = (c.submissions || []).filter((s0) => s0 && s0.bank), flow = subsOfClient(c).filter((a) => a.status === 'pending' || subUnsent(a));
+  if (subs.length || flow.length) return null;
+  const x0 = S.intakes.get(c.id) || (c.leadId && S.intakes.get(c.leadId)) || null, x = x0 ? (x0.kind ? x0 : { ...x0, kind: intakeKind(x0, c.id) }) : null;
+  let C = null; try { C = x ? intakeCalc(x) : null; } catch (e) { C = null; }
+  const { named, todo } = whereToSubmit(c, x, C, new Set(), []);
+  return '<div style="font-size:15px"><b>לאן להגיש: ' + (todo.length ? todo.map(esc).join(' · ') : '<span style="color:var(--open)">עוד לא נקבע</span>') + '</b></div>' +
+    '<div class="hint">' + (todo.length ? (named.length ? 'לפי ההנחיות להגשה' : 'לפי ההתאמה ב"הכר את הלקוח"') : 'ממלאים "הנחיות להגשה" בכרטיס או "הכר את הלקוח"') + '</div>';
+}
 /* ── תמצית התיק (דן 21/10): מעל הכרטיס — לאן להגיש, מה הוגש, מה אושר, על איזה סכום, והלקוח בקצרה ── */
 const SUB_TONE = { prep: 'muted', submitted: 'expected', review: 'expected', approved: 'committed', executed: 'actual', declined: 'open' };
 function caseSummaryCard(c) {
@@ -3257,12 +3277,7 @@ function caseSummaryCard(c) {
   const subs = (c.submissions || []).filter((s0) => s0 && s0.bank), done = new Set(subs.map((s0) => s0.bank));
   const flow = subsOfClient(c).filter((a) => a.status === 'pending' || subUnsent(a));
   const amount = n(c.baseAmount) || (C && C.amount) || 0;
-  /* לאן להגיש: גופים שמופיעים ב"הנחיות להגשה" של דן ועוד לא הוגש אליהם; אחרת — ההתאמה מ"הכר את הלקוח" */
-  const guide = procNote(c, 'prep'), named = guide ? live(S.lenders).filter((l) => l.name && guide.includes(l.name)).map((l) => l.name) : [];
-  const match = x && x.kind !== 'car' && C ? fundMatch(x, C).top.map((o) => o.f.name) : [];
-  /* "פריסבי" בהגשה = "פריסבי / אלבר" בהתאמה — משווים לפי כל חלק בשם */
-  const same = (a, b) => { const P = (x) => String(x || '').split('/').map((y) => y.trim()).filter(Boolean); return P(a).some((x) => P(b).some((y) => x === y || x.includes(y) || y.includes(x))); };
-  const todo = (named.length ? named : match).filter((b) => ![...done].some((d0) => same(d0, b)) && !flow.some((a) => same(a.bank, b)));
+  const { guide, named, todo } = whereToSubmit(c, x, C, done, flow);
   const tile = (h, body) => '<div><h3>' + h + '</h3>' + body + '</div>';
   const ln = (b, pill, extra) => '<div class="ln"><b>' + esc(b) + '</b>' + pill + (extra ? '<span class="hint">' + extra + '</span>' : '') + '</div>';
   const subLines = subs.map((s0) => ln(s0.bank, '<span class="pill ' + (SUB_TONE[s0.status] || 'muted') + '">' + esc(SUBST[s0.status] || s0.status || 'הוגש') + '</span>', s0.amount ? plain(s0.amount) : '')).join('') +
