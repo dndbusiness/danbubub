@@ -39,8 +39,23 @@ try {
   const t = (await page.textContent('#decisions')).replace(/\s+/g, ' ')
   assert(/ההחלטות שלי/.test(t) && /24\/11/.test(t) && /מייל לדוחות/.test(t) && /התאמה מול הבנק/.test(t), 'במסך: ההתחשבנות מ-24/11 · מייל לדוחות · התאמה מול הבנק')
   await page.click(`#decisions [data-decnosplit="${T1}"]`)
-  await page.waitForFunction((id) => S.transactions.get(id).splitDecided === 'out', T1)
-  assert(!((await item('income-noclient')) || { ids: [] }).ids.includes(T1), '"לא בחלוקה" → יוצא מהרשימה (ונשמר בתנועה)')
+  await page.waitForFunction((id) => S.transactions.get(id).splitDecided === 're', T1)
+  assert(!((await item('income-noclient')) || { ids: [] }).ids.includes(T1), '"הר-אל נדל״ן" → יוצא מהרשימה (ונשמר בתנועה)')
+  /* "7050" — כרטיס שהשם שלו מספר → התנועות עוברות לכרטיס הלקוח האמיתי · "כולן — הר-אל נדל״ן" */
+  const NUM = String(Date.now()).slice(-6), NC = ID('num'), TX = ID('numtx'), T3 = ID('noclient2')
+  await page.evaluate(async ([NUM, NC, TX, T3, RUN]) => {
+    await write('clients/' + NC, { id: NC, name: NUM, division: 'finance', status: 'open', stage: 'execution', log: [], createdAt: stamp() })
+    await write('transactions/' + TX, { id: TX, nature: 'expense', division: 'finance', clientId: NC, deductible: true, date: '2026-08-30', net: -5063.2, gross: -5974.58, description: 'שמאות ' + RUN, createdAt: stamp() })
+    await write('transactions/' + T3, { id: T3, nature: 'income', division: 'finance', date: '2026-09-24', net: 1000, gross: 1180, description: 'נדלן ' + RUN, createdAt: stamp() })
+  }, [NUM, NC, TX, T3, RUN])
+  await page.waitForSelector(`#decisions [data-decmerge="${NC}"]`, { timeout: 15000 })
+  await page.fill(`#decisions [data-decmergeto="${NC}"]`, 'לקוח החלטות ' + RUN); await page.click(`#decisions [data-decmerge="${NC}"]`)
+  await page.waitForFunction(([TX, C]) => S.transactions.get(TX).clientId === C, [TX, C])
+  await page.waitForFunction(([NC, C]) => S.clients.get(NC).mergedInto === C && (S.clients.get(C).log || []).some((x) => /הועברו 1 תנועות/.test(x.text)), [NC, C], { timeout: 15000 }).catch(() => {})
+  assert(await page.evaluate(([NC, C]) => S.clients.get(NC).mergedInto === C && (S.clients.get(C).log || []).some((x) => /הועברו 1 תנועות/.test(x.text)), [NC, C]), 'כרטיס "' + NUM + '" → "העבר את התנועות" → ההוצאה בכרטיס הלקוח + ביומן, והכרטיס יורד מההחלטות')
+  await page.click('#decisions [data-decreall="1"]')
+  await page.waitForFunction((id) => S.transactions.get(id).splitDecided === 're', T3)
+  assert(!(await item('income-noclient')), '"כולן — הר-אל נדל״ן" → אין יותר הכנסות בלי כרטיס בהחלטות')
   await page.click(`#decisions [data-decdelplan="${P1}"]`)
   await page.waitForFunction((id) => S.planned.get(id).deletedAt, P1)
   assert(!(await item('adv-dup')) || !(await item('adv-dup')).ids.includes(P1), '"מחק את הצפי" → הצפי הכפול נמחק (soft)')
@@ -66,6 +81,6 @@ try {
   assert(!errs.length, 'בלי שגיאות' + (errs.length ? ': ' + errs[0] : ''))
   console.log('\n✓ הכל עבר')
 } finally {
-  await page.evaluate(async ([tx, P1, C]) => { for (const id of tx) await write('transactions/' + id, { deletedAt: stamp() }, 'update').catch(() => {}); await write('planned/' + P1, { deletedAt: stamp() }, 'update').catch(() => {}); await write('clients/' + C, { deletedAt: stamp() }, 'update').catch(() => {}) }, [[T1, T2, A1], P1, C]).catch(() => {})
+  await page.evaluate(async ([tx, P1, C]) => { for (const id of tx) await write('transactions/' + id, { deletedAt: stamp() }, 'update').catch(() => {}); for (const id of ['numtx', 'noclient2']) await write('transactions/e2edc-' + id + '-' + C.split('-').pop(), { deletedAt: stamp() }, 'update').catch(() => {}); await write('planned/' + P1, { deletedAt: stamp() }, 'update').catch(() => {}); await write('clients/' + C, { deletedAt: stamp() }, 'update').catch(() => {}) }, [[T1, T2, A1], P1, C]).catch(() => {})
   await b.close()
 }

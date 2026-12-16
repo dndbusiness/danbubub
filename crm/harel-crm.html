@@ -2443,7 +2443,12 @@ function decisionItems() {
   const D = S.settings.decisions || {}, fin = (t) => (t.division || 'finance') === 'finance', out = [];
   const tx = live(S.transactions).filter(fin);
   const noCl = tx.filter((t) => t.nature === 'income' && !t.clientId && !t.splitDecided).sort((a, b) => String(a.date).localeCompare(b.date));
-  if (noCl.length) out.push({ key: 'income-noclient', title: 'הכנסות בלי כרטיס לקוח — לא נכנסות לחלוקה עם ניסים', why: 'לשייך ללקוח (ואז הן נכנסות לחלוקה) או לסמן "לא בחלוקה".', rows: noCl.map((t) => ({ t, btns: '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">שייך ללקוח</button><button class="btn small ghost" data-decnosplit="' + esc(t.id) + '">לא בחלוקה</button>' })) });
+  /* דן 17/12: "זה היה הר-אל נדל״ן — כבר לא יהיו כאלה" → "הר-אל נדל״ן" לכולן בלחיצה אחת */
+  if (noCl.length) out.push({ key: 'income-noclient', title: 'הכנסות בלי כרטיס לקוח — לא נכנסות לחלוקה עם ניסים', why: 'הכנסה של הר-אל נדל״ן — "הר-אל נדל״ן" (לא בחלוקה). הכנסה של לקוח מימון — "שייך ללקוח" ואז היא נכנסת לחלוקה.', bulk: '<button class="btn small" data-decreall="1">כולן — הר-אל נדל״ן</button>', rows: noCl.map((t) => ({ t, btns: '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">שייך ללקוח</button><button class="btn small ghost" data-decnosplit="' + esc(t.id) + '">הר-אל נדל״ן</button>' })) });
+  /* דן 17/12: "7050 — תשלום השמאי של אלי זמיר" — כרטיס שהשם שלו מספר: להעביר את התנועות לכרטיס הלקוח האמיתי */
+  const numCards = live(S.clients).filter((c) => /^\s*\d{3,}\s*$/.test(String(c.name || '')) && !c.mergedInto).map((c) => ({ c, txs: tx.filter((t) => t.clientId === c.id) })).filter((x) => x.txs.length);
+  numCards.forEach((x) => out.push({ key: 'numcard-' + x.c.id, title: 'כרטיס "' + x.c.name + '" — שם שהוא מספר, עם ' + x.txs.length + ' תנועות', why: 'לבחור את הלקוח האמיתי — התנועות עוברות לכרטיס שלו (ונכנסות שם להכנסות / הוצאות הישירות).',
+    bulk: '<input class="f" list="decClients" data-decmergeto="' + esc(x.c.id) + '" placeholder="שם הלקוח" style="width:160px"><button class="btn small" data-decmerge="' + esc(x.c.id) + '">העבר את התנועות</button>', rows: x.txs.map((t) => ({ t, btns: '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">פתח</button>' })) }));
   const unconf = tx.filter((t) => t.nature === 'income' && t.clientId && !isConfirmed(t)).sort((a, b) => String(a.date).localeCompare(b.date));
   if (unconf.length) out.push({ key: 'income-unconfirmed', title: 'תקבולים שעוד לא אושרו', why: 'נספרים במצב החשבון כ"ממתין". לבדוק מול הבנק ולאשר, או לתקן סכום / תאריך.', rows: unconf.map((t) => ({ t, btns: '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">פתח</button>' })) });
   const adv = tx.filter((t) => t.nature === 'advance'), pd = live(S.planned).filter((p) => p.kind === 'advance' && adv.some((t) => String(t.date).slice(0, 7) === String(p.date).slice(0, 7) && Math.abs(Math.abs(n(t.gross || t.net)) - n(p.amount)) < 1));
@@ -2461,19 +2466,28 @@ function decisionsCard(full) {
   if (!open.length && !full) return '';
   const row = (r) => { const t = r.t, p = r.p; return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><span class="num">' + dLabel((t || p).date || '') + '</span><bdi class="grow" style="min-width:0;flex:1 1 160px">' + esc(t ? (cname(t.clientId) || t.description || t.counterparty || '') : (p.label || '')) + '</bdi>' + money(t ? Math.abs(n(t.net)) : n(p.amount)) + (w ? r.btns : '') + '</div>'; };
   const item = (x) => '<div style="border-top:1px solid var(--border);padding:8px 0"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b>' + esc(x.title) + '</b>' + (x.rows ? '<span class="pill open">' + x.rows.length + '</span>' : '') + '<span class="grow"></span>' +
-    (x.link ? '<button class="btn small" data-act="' + x.link[0] + '">' + x.link[1] + '</button>' : '') + (x.href ? '<a class="btn small" href="' + x.href[0] + '" target="_blank" rel="noopener">' + x.href[1] + '</a>' : '') +
+    (x.bulk && !x.done && S.canWrite ? x.bulk : '') + (x.link ? '<button class="btn small" data-act="' + x.link[0] + '">' + x.link[1] + '</button>' : '') + (x.href ? '<a class="btn small" href="' + x.href[0] + '" target="_blank" rel="noopener">' + x.href[1] + '</a>' : '') +
     (w ? (x.done ? '<button class="btn small ghost" data-decundo="' + esc(x.key) + '">החזר לפתוח</button>' : '<button class="btn small ghost" data-decdone="' + esc(x.key) + '">✓ הוחלט</button>') : '') + '</div>' +
     '<p class="hint" style="margin:2px 0 4px">' + esc(x.why) + (x.done ? ' · ✓ הוחלט ' + dLabel(dayOf(x.done.at)) : '') + '</p>' + (x.rows && !x.done ? x.rows.slice(0, S.f['decLim' + x.key] || 6).map(row).join('') + (x.rows.length > (S.f['decLim' + x.key] || 6) ? '<button class="btn small ghost" data-decmore="' + esc(x.key) + '">עוד ' + (x.rows.length - (S.f['decLim' + x.key] || 6)) + '</button>' : '') : '') + '</div>';
   return '<section class="card" id="decisions" style="border-inline-start:4px solid var(--open)"><header><h2>🧭 ההחלטות שלי</h2><span class="pill ' + (open.length ? 'open' : 'actual') + '">' + (open.length ? open.length + ' פתוחות' : 'הכל הוחלט') + '</span></header>' +
+    (open.some((x) => x.key.startsWith('numcard-')) ? '<datalist id="decClients">' + live(S.clients).filter((c) => !/^\s*\d+\s*$/.test(String(c.name || ''))).map((c) => '<option value="' + esc(c.name || '') + '">').join('') + '</datalist>' : '') +
     open.map(item).join('') + (done.length ? '<details style="margin-top:6px"><summary class="hint">הוחלטו (' + done.length + ')</summary>' + done.map(item).join('') + '</details>' : '') + '</section>';
 }
 async function decMark(key, on) { const D = { ...(S.settings.decisions || {}) }; if (on) D[key] = { at: stamp(), by: S.me.id }; else delete D[key]; await write('settings/main', { decisions: D }, 'update'); render(); }
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-decdone],[data-decundo],[data-decnosplit],[data-decdelplan],[data-decmore]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
+  const b = e.target.closest && e.target.closest('[data-decdone],[data-decundo],[data-decnosplit],[data-decdelplan],[data-decmore],[data-decreall],[data-decmerge]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
+  if (d.decreall) { const L = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && t.nature === 'income' && !t.clientId && !t.splitDecided); if (!L.length || !confirm('לסמן ' + L.length + ' הכנסות בלי כרטיס כהכנסות של הר-אל נדל״ן (לא בחלוקה עם ניסים)?')) return;
+    for (const t of L) await write('transactions/' + t.id, { splitDecided: 're', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast(L.length + ' סומנו — הר-אל נדל״ן'); return render(); }
+  if (d.decmerge) { const src = S.clients.get(d.decmerge), inp = document.querySelector('[data-decmergeto="' + d.decmerge + '"]'), name = String(inp && inp.value || '').trim();
+    const dst = live(S.clients).find((c) => c.name === name && c.id !== d.decmerge); if (!dst) return toast('לבחור לקוח מהרשימה');
+    const L = live(S.transactions).filter((t) => t.clientId === d.decmerge); if (!confirm('להעביר ' + L.length + ' תנועות מ"' + (src.name || '') + '" אל ' + dst.name + '?')) return;
+    for (const t of L) await write('transactions/' + t.id, { clientId: dst.id, movedFromClient: d.decmerge }, 'update');
+    await write('clients/' + d.decmerge, { mergedInto: dst.id, mergedAt: stamp() }, 'update'); await logClient(dst.id, 'הועברו ' + L.length + ' תנועות מהכרטיס "' + (src.name || '') + '"', false);
+    toast('הועברו ' + L.length + ' תנועות ל' + dst.name); return render(); }
   if (d.decdone) return decMark(d.decdone, true);
   if (d.decundo) return decMark(d.decundo, false);
   if (d.decmore) { S.f['decLim' + d.decmore] = (S.f['decLim' + d.decmore] || 6) + 20; return render(); }
-  if (d.decnosplit) { if (!confirm('לסמן שההכנסה הזו לא נכנסת לחלוקה עם ניסים?')) return; await write('transactions/' + d.decnosplit, { splitDecided: 'out', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast('סומן — לא בחלוקה'); return render(); }
+  if (d.decnosplit) { if (!confirm('לסמן כהכנסה של הר-אל נדל״ן (לא בחלוקה עם ניסים)?')) return; await write('transactions/' + d.decnosplit, { splitDecided: 're', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast('סומן — הר-אל נדל״ן'); return render(); }
   if (d.decdelplan) { if (!confirm('למחוק את הצפי? (נשמר ביומן ואפשר לשחזר)')) return; await write('planned/' + d.decdelplan, { deletedAt: stamp(), deletedBy: S.me.id }, 'update'); toast('הצפי נמחק'); return render(); }
 }, true);
 function waApproveCard() {
@@ -14317,7 +14331,7 @@ function vSettle() {
     : e.kind === 'ads' ? '<button class="btn small" data-act="settleAdd" data-kind="adsGo" data-m="' + m + '">לקמפיינים</button>'
     : '<button class="btn small" data-act="settleAdd" data-kind="fixedPay" data-exp="' + esc(e.id) + '" data-m="' + m + '">שולם — רשום</button>';
   const tplRows = drill === 'fixed' || drill === 'owe' ? settleFixedLeft(r, m).items.map((e) => '<tr><td class="num"><span class="pill expected">צפוי</span></td><td class="wide">' + esc(e.name) + '<div class="hint">' + esc(e.sub || 'הוצאה קבועה — עוד לא נרשם תשלום החודש') + '</div></td><td>' + money(-e.amount, { cents: true, tone: 'expected' }) + '<div>' + tplBtn(e) + '</div></td></tr>').join('') : '';
-  return finSplitStatusCard(m) + whoGotCard() + stmtCard() + accrualsCard() + dupCard() + '<div class="row"><div class="seg" role="group" aria-label="חודש">' + card.map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div>' +
+  return finSplitStatusCard(m) + whoGotCard() + nisPointCard() + stmtCard() + accrualsCard() + dupCard() + '<div class="row"><div class="seg" role="group" aria-label="חודש">' + card.map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div>' +
       '<span class="pill ' + (R.status === 'final' ? 'actual' : 'expected') + '">' + (R.status === 'final' ? 'סופי' : 'טיוטה') + '</span><span class="grow"></span>' +
       (w && D.unconfirmed.length ? '<button class="btn primary" data-act="confirmMonth">אשר את כל תקבולי החודש (' + D.unconfirmed.length + ')</button>' : '') +
       (w ? '<button class="btn primary" data-act="nissimEntry">+ רישום מול ניסים</button>' : '') + '<button class="btn" data-act="settleXlsx">דוח לאקסל</button><button class="btn" data-act="settleMail">שלח לי במייל</button></div>' +
@@ -14808,6 +14822,92 @@ function accPaidDrawer(id) {
       await accSave({ ...A, items: A.items.map((k) => k.id === x.id ? { ...k, paidTxId: tid, paidAt: stamp() } : k) }); toast('נרשם כתשלום — לא נוכה פעמיים'); render();
     }, '', 'רשום תשלום');
 }
+/* ═════════ 📍 נקודות התחשבנות עם ניסים (דן 17/12) ═════════
+   "לתעד נקודת התחשבנות: נכנס כסף לאותה תקופה, שולמו ההוצאות, יש פער לטובת ניסים של X אחרי מפרעות — ואז איפוס.
+    סיכום שאפשר לגשת אליו גם כמה פעמים בחודש, בין התחשבנות להתחשבנות, אחרי כיסוי כל הוצאות החברה — למעט הלוואות קיימות."
+   התקופה = מהיום שאחרי הנקודה האחרונה עד היום (או עד תאריך שבוחרים). הכנסות מלקוחות, פחות קבועות + שיווק + ישירות + התחייבויות שעוד לא שולמו
+   (בלי הלוואות והתחייבויות קודמות — הן על דן ויונס). חלקו של ניסים לפי האחוז של החודש של כל שורה. פחות מקדמות בתקופה.
+   "סגור נקודה" שומר את הסיכום (settings.nisPoints), רושם את מה ששולם לניסים כמקדמה מסומנת (settleId) — או מקשר מקדמה שכבר רשומה —
+   והיתרה שנשארה (בדרך כלל 0) עוברת לתקופה הבאה. תשלום של נקודה לא נספר שוב כמקדמה בתקופה שאחריה. */
+const NP_METHOD = { cash: 'מזומן', credit: 'אשראי', transfer: 'העברה', payslip: 'תלוש', check: 'שיק' };
+const nisPoints = () => (Array.isArray(S.settings.nisPoints) ? S.settings.nisPoints : []).filter((p) => !p.deletedAt).sort((a, b) => String(a.upTo).localeCompare(b.upTo) || String(a.at).localeCompare(b.at));
+function nisSince(from, to, opening) { /* from — לא כולל (היום של הנקודה הקודמת), to — כולל */
+  const inR = (d) => { const x = String(d || '').slice(0, 10); return x && (!from || x > from) && x <= to; };
+  const tx = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && inR(t.date)).sort((a, b) => String(a.date).localeCompare(b.date));
+  const income = tx.filter((t) => t.nature === 'income' && t.clientId && !t.splitDecided);
+  const fixedAll = tx.filter((t) => t.nature === 'expense' && !t.clientId && t.deductible && !isOwnersOnlyTx(t));
+  const mkt = fixedAll.filter(isMktTx), fixed = fixedAll.filter((t) => !isMktTx(t));
+  const direct = tx.filter((t) => t.nature === 'expense' && t.clientId && t.deductible !== false);
+  const own = tx.filter(isOwnersOnlyTx);
+  const adv = tx.filter((t) => t.nature === 'advance' && !t.settleId);
+  const A = accrualsOf(), ms = [...new Set(tx.map((t) => String(t.date).slice(0, 7)).concat([String(to).slice(0, 7)]))];
+  const acc = (A.items || []).filter((i) => !i.deletedAt && !i.paidTxId && !i.own && i.month && (!from || i.month > String(from).slice(0, 7)) && i.month <= String(to).slice(0, 7));
+  const accNet = (i) => r2(i.vatIncl ? n(i.amount) / (1 + VATR()) : n(i.amount));
+  const pct = (d) => nisPct(String(d).slice(0, 7)), abs = (t) => Math.abs(n(t.net));
+  const S_ = (L) => r2(L.reduce((a, t) => a + abs(t), 0)), Sh = (L, sg) => L.reduce((a, t) => a + sg * abs(t) * pct(t.date), 0);
+  const inc = S_(income), fx = S_(fixed), mk = S_(mkt), dr = S_(direct), ac = r2(acc.reduce((a, i) => a + accNet(i), 0));
+  const profit = r2(inc - fx - mk - dr - ac);
+  let share = r2(Sh(income, 1) + Sh(fixed, -1) + Sh(mkt, -1) + Sh(direct, -1) - acc.reduce((a, i) => a + accNet(i) * nisPct(i.month), 0));
+  const mode = S.settings.lossSharing || 'shared', lossNote = share < 0 && mode !== 'shared';
+  if (lossNote) share = 0;
+  const advs = r2(adv.reduce((a, t) => a + Math.abs(n(t.gross || t.net)), 0));
+  const due = r2(n(opening) + share - advs);
+  return { from, to, income, fixed, mkt, direct, own, adv, acc, inc, fx, mk, dr, ac, own$: S_(own), profit, share, advs, opening: n(opening), due, lossNote, months: ms.sort() };
+}
+function nisPointNow(to) { const P = nisPoints(), last = P[P.length - 1]; return nisSince(last ? last.upTo : null, to || today(), last ? n(last.closing) : 0); }
+function nisPointHtml(R) {
+  const m = (v) => money(v), sec = (title, L, val, who) => '<details><summary class="row" style="gap:6px;cursor:pointer"><span class="grow">' + title + ' <span class="hint">(' + L.length + ')</span></span>' + m(val) + '</summary>' +
+    (L.length ? '<div class="scroll"><table><tbody>' + L.map((t) => '<tr><td class="num">' + dLabel(String(t.date || (t.month ? t.month + '-01' : '')).slice(0, 10)) + '</td><td class="wide"><bdi>' + esc(who(t)) + '</bdi></td><td>' + m(t.label ? (t.vatIncl ? n(t.amount) / (1 + VATR()) : n(t.amount)) : t.nature === 'advance' ? Math.abs(n(t.gross || t.net)) : Math.abs(n(t.net))) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="hint">אין</p>') + '</details>';
+  const who = (t) => cname(t.clientId) || t.counterparty || t.description || t.label || '';
+  return '<div class="hint" style="margin-bottom:6px">' + (R.from ? 'מ-' + dLabel(addDays(R.from, 1)) : 'מתחילת הפעילות') + ' עד ' + dLabel(R.to) + '</div>' +
+    sec('נכנס מלקוחות (נטו)', R.income, R.inc, who) + sec('הוצאות קבועות', R.fixed, -R.fx, who) + sec('שיווק', R.mkt, -R.mk, who) + sec('ישירות על לקוחות', R.direct, -R.dr, who) +
+    (R.acc.length ? sec('התחייבויות שעוד לא שולמו', R.acc, -R.ac, who) : '') +
+    '<div class="row" style="gap:6px;border-top:1px solid var(--border);padding:6px 0"><b class="grow">רווח התקופה</b>' + m(R.profit) + '</div>' +
+    '<div class="row" style="gap:6px"><span class="grow">חלקו של ניסים <span class="hint">(לפי האחוז של כל חודש' + (R.lossNote ? ' · הפסד — לא מתחלק' : '') + ')</span></span>' + m(R.share) + '</div>' +
+    (R.opening ? '<div class="row" style="gap:6px"><span class="grow">' + (R.opening > 0 ? 'יתרה לזכותו מהנקודה הקודמת' : 'קיבל יותר בנקודה הקודמת') + '</span>' + m(R.opening) + '</div>' : '') +
+    sec('פחות: מקדמות בתקופה', R.adv, -R.advs, who) +
+    (R.own.length ? '<p class="hint" style="margin:4px 0">הלוואות והתחייבויות קודמות (' + plain(R.own$) + ') — לא נוכו מניסים, על דן ויונס בלבד.</p>' : '') +
+    '<div class="row" style="gap:6px;border-top:2px solid var(--border);padding:8px 0 2px"><b class="grow">' + (R.due >= 0 ? 'מגיע לניסים עכשיו' : 'ניסים קיבל יותר מחלקו') + '</b><b>' + m(Math.abs(R.due)) + '</b></div>';
+}
+function nisPointCard() {
+  if (!S.isOwner || isInvest()) return '';
+  const P = nisPoints(), R = nisPointNow(S.f.npTo), w = S.canWrite;
+  return '<section class="card" id="nisPoints"><header><h2>📍 התחשבנות עם ניסים — מאז הנקודה האחרונה</h2><span class="pill ' + (R.due > 0 ? 'committed' : R.due < 0 ? 'open' : 'actual') + '">' + (R.due > 0 ? 'מגיע לו ' + plain(R.due) : R.due < 0 ? 'קיבל יותר ' + plain(-R.due) : 'מאוזן') + '</span><span class="grow"></span>' +
+      '<label class="fl">עד<input class="f" type="date" data-npto value="' + esc(S.f.npTo || today()) + '"></label>' + (w ? '<button class="btn primary small" data-act="npClose">📍 סגור נקודה</button>' : '') + '</header>' +
+    '<p class="hint" style="margin:-4px 0 8px">סיכום בין התחשבנות להתחשבנות — כמה פעמים בחודש אם צריך. כל ההוצאות של החברה נוכות, חוץ מהלוואות קיימות. "סגור נקודה" שומר את הסיכום, רושם מה ששולם לו, ומאפס.</p>' +
+    nisPointHtml(R) +
+    (P.length ? '<h3 class="sec">נקודות קודמות (' + P.length + ')</h3>' + [...P].reverse().map((p) => '<details style="border-top:1px solid var(--border);padding:4px 0"><summary class="row" style="gap:6px;cursor:pointer;flex-wrap:wrap"><b>עד ' + dLabel(p.upTo) + '</b><span class="hint">חלקו ' + plain(n(p.snap && p.snap.share)) + ' · מקדמות ' + plain(n(p.snap && p.snap.advs)) + ' · שולם ' + plain((p.paid || []).reduce((a, x) => a + n(x.amount), 0)) + ' · נשאר ' + plain(n(p.closing)) + '</span></summary>' +
+      '<div class="hint">' + (p.snap ? 'נכנס ' + plain(p.snap.inc) + ' · קבועות ' + plain(p.snap.fx) + ' · שיווק ' + plain(p.snap.mk) + ' · ישירות ' + plain(p.snap.dr) + ' · רווח ' + plain(p.snap.profit) : '') + '</div>' +
+      (p.paid || []).map((x) => '<div class="hint">שולם ' + plain(x.amount) + ' ב' + esc(NP_METHOD[x.method] || x.method || '') + ' · ' + dLabel(x.date) + (x.linked ? ' (מקדמה שכבר הייתה רשומה)' : '') + '</div>').join('') + (p.note ? '<div class="hint">' + esc(p.note) + '</div>' : '') +
+      (w && p.id === P[P.length - 1].id ? '<button class="btn small ghost" data-npundo="' + esc(p.id) + '">בטל את הנקודה האחרונה</button>' : '') + '</details>').join('') : '') + '</section>';
+}
+function npCloseDrawer() {
+  const to = S.f.npTo || today(), R = nisPointNow(to), P = nisPoints(), last = P[P.length - 1];
+  const cand = live(S.transactions).filter((t) => t.nature === 'advance' && !t.settleId && (t.division || 'finance') === 'finance' && String(t.date) > (last ? last.upTo : '0000') ).sort((a, b) => String(b.date).localeCompare(a.date)).slice(0, 12);
+  drawer('📍 סגירת נקודת התחשבנות — עד ' + dLabel(to),
+    '<div class="card" style="padding:10px">' + nisPointHtml(R) + '</div>' +
+    '<p class="hint">מה ששולם לניסים כדי לסגור את הנקודה (יירשם כמקדמה מסומנת ולא ייספר שוב). אם התשלום כבר רשום כמקדמה — לסמן אותו למטה במקום להזין סכום.</p>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('amount', 'שולם עכשיו (₪)', R.due > 0 ? String(R.due) : '0', 'number', 'step="0.01" min="0"') + '<label class="fl">אמצעי<select class="f" name="method">' + Object.entries(NP_METHOD).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></label>' + fi('payDate', 'תאריך התשלום', today(), 'date') + '</div>' +
+    (cand.length ? '<div class="fl">מקדמה שכבר רשומה — היא התשלום של הנקודה הזו<div>' + cand.map((t) => '<label class="check"><input type="checkbox" class="cb" name="link_' + esc(t.id) + '"><span>' + dLabel(t.date) + ' · ' + esc(t.description || t.counterparty || '') + ' · ' + plain(Math.abs(n(t.gross || t.net))) + '</span></label>').join('') + '</div></div>' : '') +
+    fi('note', 'הערה', '', 'text'),
+    async (d) => {
+      const amount = r2(n(d.amount)), linked = cand.filter((t) => d['link_' + t.id]);
+      const id = 'np-' + to + '-' + uid().slice(0, 6), paid = [];
+      if (amount > 0) { const tid = uid(); await write('transactions/' + tid, { id: tid, nature: 'advance', division: 'finance', date: d.payDate || today(), net: amount, gross: amount, counterparty: 'ניסים', description: 'התחשבנות עד ' + dLabel(to) + ' — ' + (NP_METHOD[d.method] || ''), paidVia: d.method, settleId: id, createdAt: stamp(), by: S.me.id }); paid.push({ amount, method: d.method, date: d.payDate || today(), txId: tid }); }
+      for (const t of linked) { await write('transactions/' + t.id, { settleId: id }, 'update'); paid.push({ amount: Math.abs(n(t.gross || t.net)), method: t.paidVia || null, date: t.date, txId: t.id, linked: true }); }
+      /* מקדמה שקושרה כתשלום הנקודה לא נכללת במקדמות התקופה — מחשבים מחדש אחרי הסימון */
+      const R2 = nisPointNow(to), paidSum = r2(paid.reduce((a, x) => a + x.amount, 0));
+      const snap = { from: R2.from, to, inc: R2.inc, fx: R2.fx, mk: R2.mk, dr: R2.dr, ac: R2.ac, own: R2.own$, profit: R2.profit, share: R2.share, advs: R2.advs, opening: R2.opening, due: R2.due, counts: { income: R2.income.length, fixed: R2.fixed.length, mkt: R2.mkt.length, direct: R2.direct.length, adv: R2.adv.length } };
+      const pt = { id, upTo: to, at: stamp(), by: S.me.id, snap, paid, closing: r2(R2.due - paidSum), note: d.note || '' };
+      await write('settings/main', { nisPoints: [...(Array.isArray(S.settings.nisPoints) ? S.settings.nisPoints : []), pt] }, 'update');
+      S.f.npTo = null; toast('נקודת ההתחשבנות נשמרה' + (pt.closing ? ' — נשאר ' + plain(pt.closing) : ' — מאופס')); render();
+    }, '', 'שמור נקודה');
+}
+document.addEventListener('click', async (e) => { const b = e.target.closest && e.target.closest('[data-npundo]'); if (!b) return; e.stopPropagation();
+  if (!confirm('לבטל את נקודת ההתחשבנות האחרונה? התשלום שנרשם בה יימחק (נשמר ביומן), ומקדמות שקושרו יחזרו להיות רגילות.')) return;
+  const all = Array.isArray(S.settings.nisPoints) ? S.settings.nisPoints : [], p = all.find((x) => x.id === b.dataset.npundo); if (!p) return;
+  for (const x of p.paid || []) { if (x.linked) await write('transactions/' + x.txId, { settleId: null }, 'update'); else await write('transactions/' + x.txId, { deletedAt: stamp(), deletedBy: S.me.id }, 'update'); }
+  await write('settings/main', { nisPoints: all.map((x) => x.id === p.id ? { ...x, deletedAt: stamp(), deletedBy: S.me.id } : x) }, 'update'); toast('הנקודה בוטלה'); render(); }, true);
 function stmtPeriods() { const ms = nissimCard().map((r) => r.month); return ['all', ...[...new Set(ms.map(qOf))].sort().reverse(), ...[...ms].reverse()]; }
 function stmtCard() {
   const ps = stmtPeriods(); if (!ps.length) return '';
@@ -17459,6 +17559,7 @@ document.addEventListener('click', async (e) => {
         case 'auditLoad': S.f.auditLim = 60; return auditLoad();
         case 'fgLoad': return finGapsLoad();
         case 'frLoad': return frLoad();
+        case 'npClose': return npCloseDrawer();
         case 'frOpen': go('settings'); setTimeout(() => { const t = $('finReconCard'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return frLoad();
         case 'fgOpen': go('settings'); setTimeout(() => { const t = $('finGapsCard'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return;
         case 'frPdf': return frPdf();
@@ -17885,6 +17986,7 @@ document.addEventListener('change', async (e) => {
   if (el.dataset && el.dataset.ltmode) { if (!S.isOwner) return; await write('settings/main', { leadTaskModes: { ...(S.settings.leadTaskModes || {}), [el.dataset.ltmode]: el.value } }, 'update'); toast((L.resp[el.dataset.ltmode] || el.dataset.ltmode) + ': ' + (el.value === 'reminders' ? 'משימה רק מתזכורת' : 'משימה לכל ליד חדש')); return leadTaskSweep().catch(() => {}); }
   if (el.matches('[data-waapproval]')) { if (!S.isOwner) return; await write('settings/main', { waApproval: el.checked }, 'update'); return toast(el.checked ? 'הודעות אוטומטיות ללקוחות — רק באישור' : 'הודעות אוטומטיות יוצאות לבד'); }
   if (el.matches('[data-fgat]')) { S.f.fgAt = el.value || '2026-11-24'; return finGapsLoad(); }
+  if (el.matches('[data-npto]')) { S.f.npTo = el.value || null; return render(); }
   if (el.matches('[data-frall]')) { S.f.frAll = !!el.checked; return render(); }
   if (el.matches('[data-auditdays]')) { S.f.auditDays = Number(el.value) || 14; return auditLoad(); }
   if (el.matches('[data-wiseauto]')) { if (!S.isOwner) return; await write('settings/main', { wiseAuto: el.checked }, 'update'); return toast(el.checked ? 'ליד שחתם — נשלח ל-WISE אוטומטית' : 'שליחה אוטומטית ל-WISE כבויה'); }
