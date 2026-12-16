@@ -7,7 +7,7 @@
  */
 import { randomBytes, randomUUID } from 'node:crypto'
 import { sql } from '@/lib/db'
-import { writeDoc } from '@/lib/crm/store'
+import { freeDocId, writeDoc } from '@/lib/crm/store'
 import { leadByPhone } from '@/lib/crm/voicenter'
 import { phoneVariants } from '@/lib/crm/inbound'
 import { flushOutbox } from '@/lib/jobs/outbox'
@@ -92,6 +92,7 @@ async function inbound(m: WaIn, now: Date, staff: { key: string; label: string }
   if (!leadId && !clientId) {
     leadId = 'wa-' + phone + '-' + at.slice(0, 10)
     if (!(await docById('leads', leadId))) {
+      leadId = await freeDocId('leads', leadId) /* ליד מאותו יום שנמחק — לא נדרס, נפתח חדש לידו */
       await writeDoc('leads/' + leadId, 'set', { id: leadId, name: m.name || 'וואטסאפ ' + phone, phone, division: 'finance', source: 'whatsapp', channel: 'וואטסאפ', platform: 'וואטסאפ', stage: 'new', createdAt: at,
         log: [{ at, by: 'whatsapp', who: 'וואטסאפ', text: 'נפתח מהודעת וואטסאפ: ' + preview(m), auto: true }] })
       createdLead = true

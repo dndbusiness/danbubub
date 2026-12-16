@@ -4762,12 +4762,16 @@ async function syncLeadSheet(src, quiet, cache) {
       ad = cv('F', row); if (/^https?:/i.test(ad)) { try { ad = new URL(ad).searchParams.get('utm_content') || 'קישור ממודעה'; } catch (e) { ad = 'קישור ממודעה'; } }
       note = [cv('G', row), ...extraCols.map((c) => cv(c, row))].filter(Boolean).join(' · ');
     }
+    /* דן 17/12: תא ריק בטבלה לא מוחק את מה שכבר נשמר בליד (הערה, תשובות) */
+    if (cur && !note && cur.note) note = cur.note;
+    if (cur && form && answers && !Object.keys(answers).length && cur.answers && Object.keys(cur.answers).length) answers = cur.answers;
     let noteSt = null; if (!sheetStage && note && (src.division || 'finance') === 'finance') { noteSt = noteToStatus(note); if (noteSt) { sheetStage = noteSt.stage; if (noteSt.tries && !tries) tries = noteSt.tries; } }
     /* הסטטוס בטבלה קובע רק כשהוא חדש או השתנה — עבודה במערכת (סטטוס, אחראי, מעקב, הערות) לא נדרסת */
     const untouched = cur && (cur.stage || 'new') === 'new' && !(cur.log || []).some((e) => e.who !== 'סנכרון');
     const changed = !cur || (form ? (cur.sheetStatus || '') !== rawSt : (cur.sheetColor || null) !== color) || !!(untouched && sheetStage && sheetStage !== 'new');
     const stage = cur && !changed ? (cur.stage || 'new') : sheetStage || (cur && cur.stage) || 'new';
-    const keepName = cur && cur.name && cur.name !== (cur.sheetName || cur.name);
+    /* דן 17/12: שם שהוקלד במערכת (גם בליד ידני שהטבלה תפסה לפי טלפון ושעה) לא נדרס בשם מהטבלה */
+    const keepName = cur && cur.name && (cur.sheetName ? cur.name !== cur.sheetName : cur.source !== 'sheet');
     const client = stage === 'won' && np ? live(S.clients).find((c) => normPhone(c.phone) === np) : null;
     const sName = name || phone, body = { id, name: keepName ? cur.name : sName, sheetName: sName, ...(cur && cur.phone && normPhone(cur.phone) !== np ? {} : { phone }), ...(cur && cur.city ? {} : form ? {} : { city: cv('D', row) }),
       platform: form ? (src.marketer || 'פייסבוק') : cv('E', row) || 'טבלת לידים', campaign: src.campaign || src.label || 'טבלת לידים', marketer: srcManual(src) ? (src.label || 'ידני') : (src.marketer || 'אבינועם'), channel, ctype, srcKey: srcKey(src), ad: ad || (form ? '' : 'ללא מודעה'), note, stage, ...(noteSt && stage === noteSt.stage && (!cur || changed) ? { sub: noteSt.sub || null } : {}),
@@ -9272,7 +9276,7 @@ async function vSave(l) {
   const pur = val('purpose'), rq = { ...(x.request || {}) }; if (num('amount') != null) rq.amount = num('amount');
   const PUR = { consolidation: 'consolidation', property: 'any', business: 'business', private: 'any' }; if (PUR[pur]) rq.purpose = PUR[pur]; x.request = rq;
   const need = String(val('need') || '').trim(), C = vsCfg(), extra = {}; C.extra.forEach((q, i) => { const v0 = F['x' + i] !== undefined ? F['x' + i] : ((l.verify || {}).extra || {})[q]; if (String(v0 || '').trim()) extra[q] = String(v0).trim(); });
-  if (need && need !== (l.verify || {}).need) x.freeText = ((x.freeText ? x.freeText + '\n' : '') + dLabel(today()) + ' (' + whoAmI() + '): ' + need).slice(-6000);
+  if (need && need !== (l.verify || {}).need) x.freeText = ((x.freeText ? x.freeText + '\n' : '') + dLabel(today()) + ' (' + whoAmI() + '): ' + need);
   await write('intakes/' + l.id, { ...x, id: l.id, clientId: l.id, updatedAt: stamp(), by: S.me.id, createdAt: x.createdAt || stamp(), createdBy: x.createdBy || S.me.id });
   const verify = { at: stamp(), by: S.myKey || S.me.id, who: whoAmI(), purpose: pur || null, need, extra };
   await leadPatch(l.id, { verify }, '✅ אימות פרטים: ' + [val('prop') ? 'נכס — ' + (val('prop') === 'yes' ? 'כן' : 'לא') : '', num('income') != null ? 'הכנסה ' + plain(num('income')) : '', num('loans') != null ? 'הלוואות ' + plain(num('loans')) : '', num('amount') != null ? 'צריך ' + plain(num('amount')) : '', pur ? (VP.find((p) => p[0] === pur) || [])[1] : ''].filter(Boolean).join(' · ') + (need ? ' · "' + need.slice(0, 160) + '"' : ''));
@@ -13459,7 +13463,7 @@ async function mailLink(c, id, given) {
     let lab = (await gLabels()).find((l) => l.name === name);
     if (!lab) { await gmail('create_label', { displayName: name }); lab = (await gLabels(true)).find((l) => l.name === name); }
     if (lab) await gmail('label_thread', { threadId: id, labelIds: [lab.labelId] });
-    await write('clients/' + c.id, { emails: [{ id: t.id, subject: t.subject, from: t.from, date: t.date, url: t.url }, ...(c.emails || []).filter((x) => x.id !== id)].slice(0, 100), updatedAt: stamp() }, 'update');
+    await write('clients/' + c.id, { emails: [{ id: t.id, subject: t.subject, from: t.from, date: t.date, url: t.url }, ...(c.emails || []).filter((x) => x.id !== id)], updatedAt: stamp() }, 'update');
     await logClient(c.id, 'מייל שויך לתיק: ' + t.subject);
     toast(lab ? 'תויג ב-Gmail ושויך לתיק' : 'שויך לתיק (התווית לא נוצרה)');
   } catch (e) { toast(MAIL_FIX[e && e.code] || 'התיוג נכשל'); return; }
@@ -13475,7 +13479,7 @@ async function mailLinkMany(c, ids) {
     if (!lab) { await gmail('create_label', { displayName: name }); lab = (await gLabels(true)).find((l) => l.name === name); }
     if (lab) for (const t of ts) await gmail('label_thread', { threadId: t.id, labelIds: [lab.labelId] });
     const cur = S.clients.get(c.id) || c;
-    await write('clients/' + c.id, { emails: [...ts.map((t) => ({ id: t.id, subject: t.subject, from: t.from, date: t.date, url: t.url })), ...(cur.emails || []).filter((x) => !ts.some((t) => t.id === x.id))].slice(0, 100), updatedAt: stamp() }, 'update');
+    await write('clients/' + c.id, { emails: [...ts.map((t) => ({ id: t.id, subject: t.subject, from: t.from, date: t.date, url: t.url })), ...(cur.emails || []).filter((x) => !ts.some((t) => t.id === x.id))], updatedAt: stamp() }, 'update');
     await logClient(c.id, ts.length + ' מיילים שויכו לתיק: ' + ts.map((t) => t.subject).join(' · ').slice(0, 200)).catch(() => {});
     toast(ts.length + ' מיילים נשמרו בתיק' + (lab ? ' ותויגו ב-Gmail' : ''));
   } catch (e) { return toast(MAIL_FIX[e && e.code] || 'התיוג נכשל'); }
@@ -15779,7 +15783,7 @@ async function ikApply(cid) {
   const s = S.ikSug; if (!s || s.cid !== cid) return; const on = s.rows.filter((r) => r.on); if (!on.length) return toast('לא סומן אף שדה');
   const x = JSON.parse(JSON.stringify(intakeDoc(cid)));
   for (const r of on) { setPath(x, r.path, r.val); if (r.path === 'kind' && r.val === 'business') x.biz = { ...(x.biz || {}), on: true }; }
-  await write('intakes/' + cid, { ...x, id: cid, clientId: cid, extracted: [...(x.extracted || []).slice(-19), { at: stamp(), by: S.me.id, paths: on.map((r) => r.path) }], updatedAt: stamp(), by: S.me.id, createdAt: x.createdAt || stamp(), createdBy: x.createdBy || S.me.id });
+  await write('intakes/' + cid, { ...x, id: cid, clientId: cid, extracted: [...(x.extracted || []), { at: stamp(), by: S.me.id, paths: on.map((r) => r.path) }], updatedAt: stamp(), by: S.me.id, createdAt: x.createdAt || stamp(), createdBy: x.createdBy || S.me.id });
   S.ikSug = { cid, rows: [], ask: s.ask, applied: on.length }; render(); toast(on.length + ' שדות עודכנו מהשיחה');
 }
 function ikSugHtml(s) {
@@ -16446,6 +16450,7 @@ function wiseLoad() { S.wiseSt = null; fetch('/api/crm/wise', { cache: 'no-store
    כל שינוי נשמר בשרת עם הגרסה הקודמת המלאה; כאן רואים מה נמחק / התרוקן / ירד, ומחזירים בלחיצה (/api/crm/audit) */
 const AUD_COLL = { clients: 'לקוח', transactions: 'תקבול / תנועה', expenses: 'הוצאה', planned: 'צפי', private: 'פרייבט', reTx: 'נדל״ן — תנועה', reExpenses: 'נדל״ן — הוצאה', rePlanned: 'נדל״ן — צפי', payroll: 'שכר', leads: 'ליד', intakes: 'הכר את הלקוח', approvals: 'אישור', leadBills: 'חשבון לידים', valuations: 'שמאות', accruals: 'התחייבות' };
 const AUD_KEY = { fee: 'שכ״ט', paidBefore: 'שולם מראש', baseAmount: 'סכום', amount: 'סכום', net: 'נטו', gross: 'ברוטו', vat: 'מע״מ', value: 'שווי', expectedPayAmount: 'צפי תשלום', submissions: 'הגשות', installments: 'תשלומים', checklist: 'רשימת מסמכים', scans: 'מסמכים', payments: 'תשלומים', tranches: 'פעימות', phone: 'טלפון', email: 'מייל', notes: 'הערות', note: 'הערה', name: 'שם', stage: 'שלב', product: 'מוצר', files: 'קבצים', docs: 'מסמכים', idNum: 'ת״ז', clientId: 'שיוך ללקוח', date: 'תאריך', month: 'חודש', resp: 'אחראי' };
+const nameOfUser = (k) => { if (!k || k === 'system') return 'המערכת'; if (k === 'dan') return 'דן'; const u = (S.settings.users || []).find((x) => x.username === k); return (u && (u.label || u.name)) || k; };
 const AUD_KIND = { removed: 'נעלם', emptied: 'התרוקן', shrunk: 'התקצר', money: 'ירד' };
 function auditLoad() { S.auditSt = null; render(); fetch('/api/crm/audit?days=' + (S.f.auditDays || 14), { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.auditSt = j; render(); }).catch(() => { S.auditSt = { error: 'השרת לא ענה' }; render(); }); }
 function auditCard() {
@@ -16469,10 +16474,17 @@ function auditCard() {
   const lbl = { all: 'הכל', del: 'מחיקות', money: 'כספים', clients: 'לקוחות', mirror: 'מגיבוי הדף הישן' };
   const chips = '<div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">' + Object.keys(lbl).map((k) => '<button class="btn small' + (f === k ? '' : ' ghost') + '" data-auditkind="' + k + '">' + lbl[k] + ' (' + groups[k].length + ')</button>').join('') + '</div>';
   const list = groups[f] || all, lim = S.f.auditLim || 60;
-  const row = (x) => '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border)"><div style="min-width:0;flex:1 1 220px"><span class="hint">' + dLabel(dayOf(x.at.replace(' ', 'T'))) + ' ' + x.at.slice(11) + ' · ' + esc(AUD_COLL[x.coll] || x.coll) + '</span> <b><bdi>' + esc(x.name || x.path.split('/')[1]) + '</bdi></b>' + (x.mirror ? ' <span class="pill open">מגיבוי</span>' : '') +
+  const row = (x) => '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border)"><div style="min-width:0;flex:1 1 220px"><span class="hint">' + dLabel(dayOf(x.at.replace(' ', 'T'))) + ' ' + x.at.slice(11) + ' · ' + esc(AUD_COLL[x.coll] || x.coll) + '</span> <b><bdi>' + esc(x.name || x.path.split('/')[1]) + '</bdi></b>' + (x.mirror ? ' <span class="pill open">מגיבוי</span>' : '') + (x.via ? ' <span class="hint">· ' + (x.via === 'page' ? 'ע״י ' + esc(nameOfUser(x.by)) : x.via === 'keeper' ? 'אוטומטי (השומר)' : x.via === 'restore' ? 'שחזור — ' + esc(nameOfUser(x.by)) : 'אוטומטי (' + esc(String(x.via).replace(/^(job|webhook):/, '')) + ')') + '</span>' : '') +
     '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">' + x.losses.map((l) => l.kind === 'deleted' ? '<span class="pill open">נמחק</span>' : '<span class="chip" style="white-space:normal">' + esc(AUD_KEY[l.key] || l.key) + ' ' + AUD_KIND[l.kind] + ': <bdi>' + esc(l.from) + '</bdi> ← <bdi>' + esc(l.to) + '</bdi></span>').join('') + '</div></div>' +
     '<button class="btn small" data-auditrestore="' + esc(x.auditId) + '" data-auditat="' + esc(x.at) + '" data-auditname="' + esc(x.name || '') + '">↺ שחזר</button></div>';
-  return '<section class="card" id="auditCard">' + head + intro + modeRow + mirrorAt + dayTbl + chips +
+  const R = S.runs && S.runs.get('dataRepair'), CL = (k) => AUD_COLL[k] || k;
+  const repairBox = '<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:8px 0"><b>🛟 מה שהמערכת הורידה לבד</b> <span class="hint">— יומן שנחתך / נדרס מעותק ישן, שדה שנעלם, הערה מהטבלה שהתרוקנה. מחיקות שאדם עשה לא נוגעים בהן.</span>' +
+    (R ? '<p style="margin:6px 0">' + (R.applied ? '✓ שוחזר ' : 'נמצא ') + dLabel(dayOf(R.at)) + ' ' + hm(R.at) + ': <b>' + (R.items || []).length + '</b> רשומות' +
+      (Object.keys(R.byColl || {}).length ? ' (' + Object.entries(R.byColl).map(([k, v]) => CL(k) + ' ' + v.docs + (v.logAdded ? ', ' + v.logAdded + ' שורות יומן' : '')).join(' · ') + ')' : '') + (R.more ? ' · <b>יש עוד — הריצו שוב</b>' : '') + '</p>' +
+      ((R.items || []).length ? '<details><summary class="hint">פירוט</summary>' + R.items.slice(0, 300).map((x) => '<div class="hint">' + esc(CL(x.path.split('/')[0])) + ' · <bdi>' + esc(x.name || x.path.split('/')[1]) + '</bdi> — ' + esc(x.keys.map((k) => AUD_KEY[k] || (k === 'log' ? 'יומן' : k)).join(', ')) + (x.logAdded ? ' (+' + x.logAdded + ')' : '') + '</div>').join('') + '</details>' : '') +
+      '<p class="hint" style="margin:6px 0 0">מחיקות לפי סוג (מאז שעובדים מהשרת): ' + (R.deletions || []).map((d) => CL(d.coll) + ' ' + (d.softDeleted + d.rowDeleted)).join(' · ') + '. כל מחיקה ניתנת להחזרה ב"↺ שחזר" למטה.</p>' : '<p class="hint" style="margin:6px 0">עוד לא נסרק.</p>') +
+    '<div class="row" style="gap:6px"><button class="btn small ghost" data-act="dataScan">🔍 סרוק</button><button class="btn small" data-act="dataRepair">🛟 שחזר הכל</button></div></div>';
+  return '<section class="card" id="auditCard">' + head + intro + modeRow + mirrorAt + repairBox + dayTbl + chips +
     (list.length ? '<div>' + list.slice(0, lim).map(row).join('') + '</div>' + (list.length > lim ? '<button class="btn small ghost" data-act="auditMore">הצג עוד (' + (list.length - lim) + ')</button>' : '') : '<p class="hint">לא נמצא שינוי חשוד בקטגוריה הזו.</p>') +
     (V.capped ? '<p class="hint">מוצגים 1,500 השינויים האחרונים — לתקופה ארוכה יותר בחרו מספר ימים קטן.</p>' : '') +
     '<p class="hint" style="margin-top:8px">"↺ שחזר" מחזיר את הרשומה בדיוק למצב שלפני השינוי. מה שנכתב בה אחרי זה מתבטל — אבל גם זה נשמר כאן ואפשר להחזיר. גיבוי מלא להורדה: <a href="/api/crm/backup?mark=0" download>⬇ גיבוי עכשיו</a></p></section>';
@@ -17159,6 +17171,11 @@ document.addEventListener('click', async (e) => {
         case 'vcStatusReload': return vcStatusLoad();
         case 'wiseReload': return wiseLoad();
         case 'auditLoad': S.f.auditLim = 60; return auditLoad();
+        case 'dataScan': case 'dataRepair': { if (d.act === 'dataRepair' && !confirm('להחזיר את כל מה שהמערכת הורידה לבד? רק מוסיף — לא מוחק ולא דורס.')) return;
+          el.disabled = true; toast(d.act === 'dataRepair' ? 'משחזר…' : 'סורק…', 30000);
+          const r = await fetch('/api/crm/audit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: d.act === 'dataRepair' ? 'repair' : 'scan' }) }); const j = await r.json().catch(() => ({})); el.disabled = false;
+          if (!r.ok) return toast(j.message || j.error || 'לא עבר');
+          toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
         case 'auditMore': S.f.auditLim = (S.f.auditLim || 60) + 100; return render();
         case 'auditLive': { if (!confirm('לעבור לעבודה מהשרת בלבד? גיבויים של הדף הישן ב-Claude לא ייטענו יותר ולא ידרסו כאן.')) return;
           const r = await fetch('/api/crm/mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'live' }) }); if (!r.ok) return toast('לא עבר — נסו שוב');
@@ -17340,7 +17357,7 @@ document.addEventListener('click', async (e) => {
         case 'saveNext': { const text = $('naText').value.trim(), date = $('naDate').value || null;
           await write('clients/' + c.id, { nextAction: { text, date }, updatedAt: stamp() }, 'update'); if (text) await logClient(c.id, 'הצעד הבא: ' + text + (date ? ' (' + dLabel(date) + ')' : '')); return toast('נשמר'); }
         case 'cnoteAdd': { const t = $('cnoteText').value.trim(); if (!t) return; const pin = !!($('cnotePin') || {}).checked, cur = S.clients.get(c.id) || c;
-          await write('clients/' + c.id, { cnotes: [{ id: uid(), at: stamp(), by: S.me.id, who: whoAmI(), text: t.slice(0, 4000), pin }, ...(cur.cnotes || [])].slice(0, 200), updatedAt: stamp(), updatedBy: S.me.id }, 'update', { journal: true }); return toast(pin ? 'נוסף דגש חשוב' : 'ההערה נוספה'); }
+          await write('clients/' + c.id, { cnotes: [{ id: uid(), at: stamp(), by: S.me.id, who: whoAmI(), text: t.slice(0, 4000), pin }, ...(cur.cnotes || [])], updatedAt: stamp(), updatedBy: S.me.id }, 'update', { journal: true }); return toast(pin ? 'נוסף דגש חשוב' : 'ההערה נוספה'); }
         case 'addNote': { const t = $('noteText').value.trim(); if (!t) return; await logClient(c.id, t, false); return toast('נוסף ליומן'); }
         case 'addChk': { const t = $('chkNew').value.trim(); if (!t) return; await write('clients/' + c.id, { checklist: [...(c.checklist || []), { label: t, status: 'pending' }], updatedAt: stamp() }, 'update'); return; }
         case 'archiveClient': return deleteOrRequest('clients', c, 'לקוח: ' + c.name, () => go('clients'), 'הלקוח הועבר לארכיון — התנועות שלו נשארות');

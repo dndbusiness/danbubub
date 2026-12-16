@@ -25,3 +25,25 @@ describe('מה אבד בשינוי', () => {
     expect(lossScore([{ key: 'log', kind: 'shrunk', from: '', to: '' }], 'clients')).toBe(0)
   })
 })
+
+import { mergeAppendOnly, protectDoc } from '@/lib/rules/crm-diff'
+describe('לא למחוק כלום — הגנה בכל כתיבה', () => {
+  const e = (at: string, text: string) => ({ at, by: 'u', text })
+  it('יומן: עותק ישן / קיצוץ לא מוחק רשומות; הסדר נשמר (חדש-ראשון)', () => {
+    const prev = [e('2026-12-03', 'ג'), e('2026-12-02', 'ב'), e('2026-12-01', 'א')]
+    const next = [e('2026-12-04', 'ד'), e('2026-12-03', 'ג')] /* הכותב החזיק עותק חלקי */
+    expect((mergeAppendOnly(prev, next) as { text: string }[]).map((x) => x.text)).toEqual(['ד', 'ג', 'ב', 'א'])
+  })
+  it('יומן ישן-ראשון (השרת מוסיף בסוף) — נשאר ישן-ראשון', () => {
+    const prev = [e('2026-12-01', 'א'), e('2026-12-02', 'ב')]
+    expect((mergeAppendOnly(prev, [e('2026-12-02', 'ב'), e('2026-12-03', 'ג')]) as { text: string }[]).map((x) => x.text)).toEqual(['א', 'ב', 'ג'])
+  })
+  it('שיחות לפי id: עדכון גובר, לא נעלמות', () => {
+    const out = mergeAppendOnly([{ id: 1, kind: 'x', at: '1' }, { id: 2, at: '2' }], [{ id: 1, kind: 'y', at: '1' }], true) as { id: number; kind?: string }[]
+    expect(out.length).toBe(2); expect(out.find((c) => c.id === 1)?.kind).toBe('y')
+  })
+  it('set בלי שדות השרת לא מוחק אותם; שדה רגיל — כן מתעדכן', () => {
+    const out = protectDoc({ name: 'א', docReview: { at: 'x' }, log: [e('1', 'א')], fee: 10 }, { name: 'ב', fee: 0 })
+    expect(out).toEqual({ name: 'ב', fee: 0, docReview: { at: 'x' }, log: [e('1', 'א')] })
+  })
+})

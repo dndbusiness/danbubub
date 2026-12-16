@@ -44,3 +44,48 @@ export function lossScore(ls: Loss[], coll: string): number {
   }
   return s
 }
+
+/* ── "לא למחוק כלום" (דן 17/12): הגנה בכל כתיבה ──────────────────────────────────────────────
+   כל כתיבה (מהדף, מג'וב, מ-webhook) עוברת כאן לפני שנשמרת:
+   1. יומן (log) והיסטוריית סטטוסים (stHist) — רק מתווספים. רשומה שהייתה נשארת, גם כשהכותב
+      החזיק עותק ישן או קיצץ ל-300. לפי מפתח (id, ואם אין — זמן + כותב + טקסט); הגרסה החדשה גוברת.
+   2. שיחות (calls) — לפי id: מתווספות ומתעדכנות, לא נעלמות.
+   3. שדות שהשרת כותב (סקירת מסמכים, דוחות, AI, מיילים) — set שלא כולל אותם לא מוחק אותם. */
+export const APPEND_ONLY = ['log', 'stHist', 'calls'] as const
+export const SERVER_KEYS = ['docReview', 'repAuto', 'reports', 'ai', 'mails', 'log', 'stHist', 'calls', 'cnotes'] as const
+
+type Ent = Record<string, unknown>
+const entKey = (e: unknown, byId: boolean): string => {
+  if (!e || typeof e !== 'object') return 'v:' + JSON.stringify(e)
+  const x = e as Ent
+  if (x.id != null && x.id !== '') return 'i:' + String(x.id)
+  if (byId) return 'j:' + JSON.stringify(x)
+  return 'k:' + String(x.at ?? '') + '|' + String(x.by ?? x.who ?? '') + '|' + String(x.text ?? x.kind ?? '')
+}
+const atOf = (e: unknown) => (e && typeof e === 'object' ? String((e as Ent).at ?? (e as Ent).date ?? '') : '')
+
+/** איחוד בלי איבוד: מה שבחדש (בסדר שלו) + מה שהיה בישן ונעלם, ממוין לפי הסדר של הרשימה (חדש-ראשון או ישן-ראשון) */
+export function mergeAppendOnly(prev: unknown, next: unknown, byId = false): unknown {
+  if (!Array.isArray(prev) || !prev.length) return next
+  if (!Array.isArray(next)) return next === undefined ? prev : next
+  const seen = new Set(next.map((e) => entKey(e, byId)))
+  const lost = prev.filter((e) => !seen.has(entKey(e, byId)))
+  if (!lost.length) return next
+  const all = [...next, ...lost]
+  const ref = next.length >= 2 ? next : prev
+  const desc = ref.length >= 2 && atOf(ref[0]) >= atOf(ref[ref.length - 1])
+  return all.map((e, i) => [e, i] as const).sort((a, b) => {
+    const x = atOf(a[0]), y = atOf(b[0])
+    if (x === y) return a[1] - b[1]
+    return (x < y ? -1 : 1) * (desc ? -1 : 1)
+  }).map(([e]) => e)
+}
+
+/** המסמך שיישמר: next, עם מה שאסור שייעלם מ-prev */
+export function protectDoc(prev: Doc | null | undefined, next: Doc): Doc {
+  if (!prev) return next
+  const out: Doc = { ...next }
+  for (const k of SERVER_KEYS) if (!(k in out) && prev[k] !== undefined && !isEmpty(prev[k])) out[k] = prev[k]
+  for (const k of APPEND_ONLY) if (k in out) out[k] = mergeAppendOnly(prev[k], out[k], k === 'calls')
+  return out
+}

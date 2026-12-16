@@ -5,6 +5,7 @@
 import { sql, withActor } from '@/lib/db'
 import { ensureCrmIndexes } from '@/lib/crm/perf'
 import { applySet, applyUpdate, docsFromDump, parsePath, type BackupDump, type CrmDoc } from '@/lib/crm/docs.js'
+import { protectDoc } from '@/lib/rules/crm-diff'
 import { isOwnerSession, memberId, pickMember, type CrmSession } from '@/lib/crm/auth'
 
 export interface Change { coll: string; id: string; seq: number; data: CrmDoc | null }
@@ -55,32 +56,65 @@ export async function changesSince(after: number, colls: string[] | null, limit 
 }
 
 export type WriteOp = 'set' | 'update' | 'delete'
+/** מי כותב — נשמר בשורה ולכן ביומן השינויים (023). בלי — 'system' (ג'וב / webhook) */
+export interface WriteMeta { by?: string; via?: string }
+let writerCols: Promise<boolean> | null = null
+/** 023 גם במסד שעוד לא הריץ את הסכימה (העמודות נוספות פעם אחת, לא הרסני). נכשל → כותבים בלי "מי" — הכתיבה עצמה לא נפגעת */
+export function ensureWriterCols(): Promise<boolean> {
+  return (writerCols ??= (async () => {
+    const [r] = await sql<{ n: number }[]>`select count(*)::int as n from information_schema.columns where table_name = 'crm_docs' and column_name in ('written_by', 'written_via')`
+    if ((r?.n ?? 0) < 2) {
+      await sql`alter table crm_docs add column if not exists written_by text`
+      await sql`alter table crm_docs add column if not exists written_via text`
+    }
+    return true
+  })().catch((e) => { console.error('crm_docs writer cols:', (e as Error).message); writerCols = null; return false }))
+}
 
-export async function writeDoc(path: string, op: WriteOp, data: unknown): Promise<{ seq: number }> {
+export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: WriteMeta = {}): Promise<{ seq: number }> {
   const p = parsePath(path)
+  const wcols = await ensureWriterCols()
+  const by = (meta.by || 'system').slice(0, 64), via = (meta.via || 'system').slice(0, 64)
   if (!p) throw Object.assign(new Error('נתיב לא חוקי'), { code: 'invalid_argument' })
   const [coll, id] = p
   return withActor(async (tx) => {
     if (op === 'delete') {
       const [r] = await tx<{ seq: string }[]>`
-        update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq')
+        update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq')${wcols ? tx`, written_by = ${by}, written_via = ${via}` : tx``}
         where coll = ${coll} and doc_id = ${id} and deleted_at is null returning seq::text`
       return { seq: r ? Number(r.seq) : 0 }
     }
-    let next: CrmDoc
-    if (op === 'update') {
-      const [cur] = await tx<{ data: CrmDoc }[]>`
-        select data from crm_docs where coll = ${coll} and doc_id = ${id} and deleted_at is null for update`
-      next = applyUpdate(cur?.data ?? null, data)
-    } else next = applySet(data)
-    const [r] = await tx<{ seq: string }[]>`
+    /* הגרסה הנוכחית — גם אם נמחקה: עדכון למסמך שנמחק לא יוצר "בדל" רק עם השדות של העדכון (דן 17/12) */
+    const [cur] = await tx<{ data: CrmDoc; deleted: boolean }[]>`
+      select data, deleted_at is not null as deleted from crm_docs where coll = ${coll} and doc_id = ${id} for update`
+    const next = protectDoc(cur?.data ?? null, op === 'update' ? applyUpdate(cur?.data ?? null, data) : applySet(data)) as CrmDoc
+    /* update לא מחיה מסמך שנמחק (עותק ישן בלשונית אחרת, webhook על ליד שנמחק) — נשמר, אבל נשאר מחוק. set (שחזור) — מחיה */
+    const keepDeleted = op === 'update' && !!cur?.deleted
+    const [r] = wcols ? await tx<{ seq: string }[]>`
+      insert into crm_docs (coll, doc_id, data, source, created_by, written_by, written_via)
+      values (${coll}, ${id}, ${tx.json(next as never)}, 'app', current_actor(), ${by}, ${via})
+      on conflict (coll, doc_id) do update
+        set data = excluded.data, source = 'app', deleted_at = case when ${keepDeleted} then crm_docs.deleted_at else null end, seq = nextval('crm_docs_seq'),
+            written_by = excluded.written_by, written_via = excluded.written_via
+      returning seq::text` : await tx<{ seq: string }[]>`
       insert into crm_docs (coll, doc_id, data, source, created_by)
       values (${coll}, ${id}, ${tx.json(next as never)}, 'app', current_actor())
       on conflict (coll, doc_id) do update
-        set data = excluded.data, source = 'app', deleted_at = null, seq = nextval('crm_docs_seq')
+        set data = excluded.data, source = 'app', deleted_at = case when ${keepDeleted} then crm_docs.deleted_at else null end, seq = nextval('crm_docs_seq')
       returning seq::text`
     return { seq: Number(r?.seq ?? 0) }
   })
+}
+
+/** קיים בכלל — גם אם נמחק. ליד חדש מוואטסאפ / מהמרכזייה לא נכתב (set) על מזהה של ליד שנמחק: זה היה מחזיר אותו בלי ההיסטוריה שלו */
+export async function docIdTaken(coll: string, id: string): Promise<boolean> {
+  const [r] = await sql<{ n: number }[]>`select count(*)::int as n from crm_docs where coll = ${coll} and doc_id = ${id}`
+  return (r?.n ?? 0) > 0
+}
+/** מזהה פנוי: id, ואם תפוס (גם ע״י מסמך שנמחק) — id-2, id-3… */
+export async function freeDocId(coll: string, id: string): Promise<string> {
+  for (let i = 1; i < 50; i++) { const cand = i === 1 ? id : id + '-' + i; if (!(await docIdTaken(coll, cand))) return cand }
+  return id + '-' + Date.now().toString(36)
 }
 
 export interface MirrorResult { total: number; written: number; unchanged: number; removed: number; colls: string[] }
@@ -122,10 +156,8 @@ export async function importMirror(dump: BackupDump, opts: { force?: boolean } =
           where crm_docs.data is distinct from excluded.data or crm_docs.deleted_at is not null`
       written += r.count
     }
-    const keys = docs.map((d) => d.coll + '/' + d.id)
-    const gone = await tx`
-      update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq')
-      where coll = any(${colls}::text[]) and deleted_at is null and not (id = any(${keys}::text[]))`
+    /* דן 17/12: "לא לבצע מחיקות כלל" — מה שחסר בקובץ הגיבוי לא נמחק כאן (קובץ ישן / חלקי היה מוחק עבודה) */
+    const gone = { count: 0 }
     await tx`
       insert into settings (key, value, updated_by) values ('crm_mirror_last', ${tx.json({ at: new Date().toISOString(), exportedAt: dump.exportedAt ?? null, total: rows.length } as never)}, current_actor())
       on conflict (key) do update set value = excluded.value`

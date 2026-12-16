@@ -49,6 +49,7 @@ try {
   step('🚗 רכב בהסכם של ליד שכבר יש לו כרטיס לקוח')
   await pick(ID('b'), 'רכב')
   await page.waitForFunction((id) => S.clients.get(id).product === 'car_loan', ID('c'), { timeout: 15000 })
+  await page.waitForFunction((id) => (S.clients.get(id).log || []).some((e) => /לפי ההסכם שנבחר/.test(e.text)), ID('c'), { timeout: 15000 }).catch(() => {})
   const c = await page.evaluate((id) => { const c = S.clients.get(id); return { p: c.product, t: procType(c), k: clientKind(c), ik: (S.intakes.get(id) || {}).kind, log: (c.log || []).map((e) => e.text).join(' | ') } }, ID('c'))
   assert(c.p === 'car_loan' && c.t === 'car' && c.k === 'רכב', 'כרטיס הלקוח: הלוואת רכב, ציר רכב, בסינון "רכב"')
   assert(c.ik === 'car', '"הכר את הלקוח" של הלקוח: רכב')

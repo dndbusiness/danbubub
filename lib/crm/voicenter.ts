@@ -9,7 +9,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { sql } from '@/lib/db'
-import { writeDoc } from '@/lib/crm/store'
+import { freeDocId, writeDoc } from '@/lib/crm/store'
 import { crmSettings } from '@/lib/crm/auth'
 import { phoneVariants } from '@/lib/crm/inbound'
 import { repMap } from '@/lib/rules/voicenter'
@@ -86,7 +86,7 @@ export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
   let createdLead = false
   if (!lead && !client && !prev && c.dir === 'in' && !c.hidden && c.customer.length >= 9) {
     const didDiv = ((settings.vcDidDivision as Record<string, string> | undefined) ?? {})[c.did] === 'realestate' ? 'realestate' : 'finance'
-    const id = 'vc-' + c.customer + '-' + c.at.slice(0, 10)
+    const id = await freeDocId('leads', 'vc-' + c.customer + '-' + c.at.slice(0, 10)) /* ליד מאותו יום שנמחק — לא נדרס */
     const data: Doc = { id, name: 'שיחה נכנסת ' + c.customer, phone: c.customer, division: didDiv, source: 'voicenter', channel: 'שיחה נכנסת', platform: 'שיחה נכנסת',
       stage: 'new', createdAt: c.at, ...(c.did ? { did: c.did } : {}), ...(by && c.answered ? { resp: by } : {}),
       log: [{ at: c.at, by: 'voicenter', who: 'מרכזייה', text: 'נפתח משיחה נכנסת' + (c.answered ? ' (נענתה' + (c.rep ? ' ע"י ' + c.rep : '') + ')' : ' שלא נענתה'), auto: true }] }
