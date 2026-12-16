@@ -23,6 +23,8 @@ export type JobName =
   | 'data_scan' | 'data_repair'
   /** העברת לידים לרמי — דן ביקש במפורש (17/12/26). ידני בלבד */
   | 'rami_leads' | 'rami_leads_scan'
+  /** השוואת הכספים לתאריכים קודמים — דן ביקש במפורש (17/12/26). ידני, רק סופר */
+  | 'fin_gap_scan'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 
