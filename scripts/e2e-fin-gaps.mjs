@@ -64,7 +64,15 @@ try {
   assert(fr.mk.length === 2 && fr.mk.every((r) => r.st === 'new' && r.dup), 'שני תשלומים של 25,000 לאותו ספק בדצמבר — "חדש מאז" + ⚠ כפול?')
   const ft = (await page.textContent('#finReconCard')).replace(/\s+/g, ' ')
   assert(/כפולות אפשריות/.test(ft) && /לא בדוח היום/.test(ft) && /היום:/.test(ft), 'במסך: מצב לניסים אז והיום + ⚠ כפולות + "לא בדוח היום"')
-  await page.evaluate(async (ids) => { for (const id of ids) await write('transactions/' + id, { deletedAt: stamp() }, 'update') }, [M1, M2])
+  /* מקדמה של 25,000 בדצמבר שרשומה גם כ"שולם" וגם כ"עוד לא חויב" — נספרת פעם אחת */
+  const A1 = 'e2efg-adv25-' + RUN, P1 = 'e2efg-pl25-' + RUN
+  await page.evaluate(async ([A1, P1, RUN]) => {
+    await write('transactions/' + A1, { id: A1, nature: 'advance', division: 'finance', counterparty: 'ניסים', date: '2026-12-10', net: 25000, gross: 25000, description: 'מקדמה בדיקה ' + RUN, createdAt: stamp() })
+    await write('planned/' + P1, { id: P1, kind: 'advance', date: '2026-12-15', amount: 25000, label: 'כרטיס ניסים בדיקה ' + RUN, createdAt: stamp() })
+  }, [A1, P1, RUN])
+  const pd = await page.evaluate(([P1]) => { const D = stmtData('all'); return { dup: (D.pendingDup || []).some((p) => p.id === P1), counted: D.pending.some((p) => p.id === P1) } }, [P1])
+  assert(pd.dup && !pd.counted, 'מקדמה 25,000 בדצמבר שרשומה גם כ"שולם" וגם כ"עוד לא חויב" — נספרת פעם אחת ומסומנת ⚠')
+  await page.evaluate(async ([ids, P1]) => { for (const id of ids) await write('transactions/' + id, { deletedAt: stamp() }, 'update'); await write('planned/' + P1, { deletedAt: stamp() }, 'update') }, [[M1, M2, A1], P1])
 
   await page.click(`#finGapsCard [data-fgrestore="${g1.auditId}"]`)
   await page.waitForFunction((id) => { const x = S.transactions.get(id); return x && !x.deletedAt }, T1, { timeout: 15000 })

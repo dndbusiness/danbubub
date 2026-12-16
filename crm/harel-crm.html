@@ -14003,7 +14003,8 @@ function settleData(m) {
   const direct = tx.filter((t) => t.nature === 'expense' && t.clientId && t.deductible !== false);
   const skipped = tx.filter((t) => (t.nature === 'expense' && !fixed.includes(t) && !direct.includes(t)) || (t.nature === 'income' && !t.clientId));
   const adv = tx.filter((t) => t.nature === 'advance');
-  const pending = live(S.planned).filter((p) => p.kind === 'advance').sort(byDate);
+  const advAll = live(S.transactions).filter((t) => t.nature === 'advance');
+  const pending = live(S.planned).filter((p) => p.kind === 'advance' && !advAll.some((t) => String(t.date).slice(0, 7) === String(p.date).slice(0, 7) && Math.abs(Math.abs(n(t.gross || t.net)) - n(p.amount)) < 1)).sort(byDate); /* צפי שכבר חויב — לא פעמיים (דן 17/12) */
   const pendingSum = r2(pending.reduce((a, p) => a + n(p.amount), 0));
   const unconfirmed = income.filter((t) => !isConfirmed(t));
   const upTo = card.slice(0, i + 1);
@@ -14612,7 +14613,10 @@ function stmtData(period) {
   const direct = tx.filter((t) => t.nature === 'expense' && t.clientId && t.deductible !== false);
   const notDed = tx.filter((t) => t.nature === 'expense' && !fixedAll.includes(t) && !direct.includes(t));
   const adv = tx.filter((t) => t.nature === 'advance');
-  const pending = live(S.planned).filter((p) => p.kind === 'advance').sort(by);
+  /* דן 17/12: "25,000 של דצמבר נספרים פעמיים (ב'שולם' וב'עוד לא חויב')" — צפי מקדמה שכבר יש לו חיוב באותו חודש ובאותו סכום לא נספר שוב */
+  const advAll = live(S.transactions).filter((t) => t.nature === 'advance'), pendAll = live(S.planned).filter((p) => p.kind === 'advance').sort(by);
+  const pendingDup = pendAll.filter((p) => advAll.some((t) => String(t.date).slice(0, 7) === String(p.date).slice(0, 7) && Math.abs(Math.abs(n(t.gross || t.net)) - n(p.amount)) < 1));
+  const pending = pendAll.filter((p) => !pendingDup.includes(p));
   const S_ = (arr) => r2(arr.reduce((a, t) => a + Math.abs(n(t.net)), 0)), sum = (k) => r2(rows.reduce((a, r) => a + n(r[k]), 0));
   const inc = sum('income'), fx = S_(fixed), mk = S_(mkt), dr = sum('direct'), pay = sum('payroll');
   const own = sum('own'), accNet = r2(sum('accrued') - sum('accBack')), accItems = rows.flatMap((r) => (r.accItems || []).map((i) => ({ ...i, month: r.month }))), accBack = sum('accBack');
@@ -14622,7 +14626,7 @@ function stmtData(period) {
   const lossMonths = rows.filter((r) => r.profitAcc < 0), forSplit = D_forSplit(rows);
   const unconfirmed = income.filter((t) => !isConfirmed(t)).length;
   const qEnd = months[months.length - 1], payBy = addMonth(qEnd + '-10');
-  return { period, months, rows, own, income, fixed, mkt, direct, notDed, adv, pending, inc, fx, mk, dr, pay, accNet, accItems, accBack, profit, recovered, share, advs, opening, closing: last.closing, poolStart, poolEnd: n(last.pool), pendingSum, lossMonths, forSplit, released: n(rows[0].released), reserveEnd: n(last.reserve), group: (() => { const sp = finSplitAt(finSplitList(), months[months.length - 1]); return sp ? finSplitShare(0, sp, partnersOf('realestate'), 0, 0).who : partnersOf('finance'); })(),
+  return { period, months, rows, own, income, fixed, mkt, direct, notDed, adv, pending, pendingDup, inc, fx, mk, dr, pay, accNet, accItems, accBack, profit, recovered, share, advs, opening, closing: last.closing, poolStart, poolEnd: n(last.pool), pendingSum, lossMonths, forSplit, released: n(rows[0].released), reserveEnd: n(last.reserve), group: (() => { const sp = finSplitAt(finSplitList(), months[months.length - 1]); return sp ? finSplitShare(0, sp, partnersOf('realestate'), 0, 0).who : partnersOf('finance'); })(),
     pct: (() => { const ps = [...new Set(months.map((x) => pctLabel(nisPct(x))))]; return ps.length > 1 ? ps.join('% → ') : ps[0]; })(),
     harelPct: (() => { const ps = [...new Set(months.map((x) => pctLabel(1 - nisPct(x))))]; return ps.length > 1 ? ps.join('% → ') : ps[0]; })(), mode: S.settings.lossSharing || 'shared', unconfirmed, final: !unconfirmed && addMonth(qEnd + '-01') <= today(), payBy };
 }
@@ -14667,7 +14671,8 @@ function stmtHtml(D, forPdf) {
     (D.accItems.length ? h('התחייבויות שעוד לא שולמו — נוכו לפני החלוקה') + tbl(['חודש', 'מה', 'נטו', 'מצב'], [...D.accItems.map((i) => tr([hMonth(i.month), esc(i.label), m(i.net), i.status === 'paid' ? 'שולם — התשלום לא נוכה שוב' : 'פתוח'])), tr(['', 'סה״כ', m(r2(D.accItems.reduce((a, i) => a + i.net, 0))), ''], true)]) +
       (D.accBack ? '<p style="font-size:12px;color:#475467;margin:-6px 0 8px">תשלומים של התחייבויות שכבר נוכו בחודש שלהן (' + plain(D.accBack) + ') — לא נוכו פעם שנייה.</p>' : '') : '') +
     h('מקדמות לניסים') + tbl(['תאריך', 'תיאור', 'סכום'], [...D.adv.map((t) => tr([dLabel(t.date), esc(t.description || t.counterparty || ''), m(Math.abs(n(t.gross || t.net)))])), tr(['', 'סה״כ', m(D.advs)], true),
-      ...D.pending.map((p) => tr([dLabel(p.date), esc(p.label) + ' — עוד לא חויב', m(n(p.amount))]))]) +
+      ...D.pending.map((p) => tr([dLabel(p.date), esc(p.label) + ' — עוד לא חויב', m(n(p.amount))])),
+      ...(D.pendingDup || []).map((p) => tr([dLabel(p.date), esc(p.label) + ' — ⚠ כבר רשום כשולם באותו חודש, לא נספר שוב', '<span style="color:#475467;text-decoration:line-through">' + plain(n(p.amount)) + '</span>']))]) +
     h('לפי חודש') + tbl(['חודש', 'נכנס', 'נוכה', 'רווח', 'חלקו', 'מקדמות', 'יתרה'], D.rows.map((r) => tr([hMonth(r.month), m(r.income), m(-r2(r.fixed + r.direct + n(r.accrued) - n(r.accBack))), m(r.profitAcc ?? r.distributable), m(r.share), m(r.adv), m(r.closing)]))) +
     (D.notDed.length ? h('לא נוכו מהרווח (מסומנות "לא מוכרת")') + tbl(['תאריך', 'ספק', 'קטגוריה', 'נטו'], D.notDed.map((t) => tr([dLabel(t.date), who(t), esc(t.category || ''), m(Math.abs(n(t.net)))]))) : '') +
     '<p style="font-size:11px;color:#667085;margin-top:14px">הכנסות נספרות לפי יום הכניסה לבנק; הוצאות ישירות לפי חודש התשלום. ' + (D.mode === 'dan_first' ? 'הפסד מומן ע״י דן ומוחזר לו מהרווחים הבאים לפני החלוקה. ' : '') + 'החשבון רבעוני — ניסים מקבל את חלקו אחרי ניכוי ההוצאות והמקדמות. ' + (D.unconfirmed ? D.unconfirmed + ' תקבולים עוד לא אושרו.' : '') + '</p></div>';
@@ -16641,7 +16646,7 @@ function frBuild(snap) {
   const L = [['כספים שנכנסו (נטו)', 'inc', 1], ['הוצאות קבועות', 'fx', -1], ['שיווק', 'mk', -1], ['הוצאות ישירות על לקוחות', 'dr', -1], ['שכר ממסך השכר', 'pay', -1], ['התחייבויות שעוד לא שולמו', 'accNet', -1], ['רווח התקופה', 'profit', 1], ['רווח לחלוקה', 'forSplit', 1], ['חלקו של ניסים', 'share', 1], ['מקדמות לניסים', 'advs', 1]];
   const summary = L.map(([label, key, sg]) => ({ label, v0: r2(sg * n(D0[key])), v1: r2(sg * n(D1[key])) })).filter((r) => r.v0 || r.v1);
   const owe = (D) => r2(-n(D.closing));
-  return { at, D0, D1, sections, summary, accDup, owe0: owe(D0), owe1: owe(D1) };
+  return { at, D0, D1, sections, summary, accDup, pendDup: D1.pendingDup || [], owe0: owe(D0), owe1: owe(D1) };
 }
 function frHtml(R, forPdf, all) {
   const m = (v) => '<span style="direction:ltr;unicode-bidi:isolate;white-space:nowrap;' + (v < 0 ? 'color:#B42318' : '') + '">' + (v < 0 ? '−' : '') + fmt2.format(Math.abs(v)) + ' ₪</span>';
@@ -16659,7 +16664,8 @@ function frHtml(R, forPdf, all) {
     return '<h3 style="font-size:14px;margin:16px 0 4px">' + esc(s.label) + ' <span style="font-weight:400;color:#475467">' + plain(s.t0) + ' ← ' + plain(s.t1) + '</span></h3>' +
       (rows.length ? tbl(['תאריך', 'מי', dLabel(R.at), 'היום', 'מצב', 'הערה'], rows.map((r) => tr([dLabel(r.date), '<bdi>' + esc(r.who) + '</bdi>' + (r.thenWho && r.thenWho !== r.who ? ' <span style="color:#475467">(היה: <bdi>' + esc(r.thenWho) + '</bdi>)</span>' : ''), r.v0 ? m(r.v0) : '—', r.v1 ? m(r.v1) : '—', pill(r.st), esc(r.note || '') + (r.dup ? ' <b style="color:#B42318">⚠ כפול?</b>' : '')]))) : '<p style="font-size:12px;color:#475467;margin:2px 0 10px">כל השורות כמו ב-' + dLabel(R.at) + '.</p>'); }).join('');
   const acc = R.accDup.length ? '<h3 style="font-size:14px;margin:16px 0 4px;color:#B42318">⚠ התחייבות פתוחה שיש לה גם תשלום באותו חודש — נוכתה פעמיים</h3>' + tbl(['חודש', 'מה', 'נטו'], R.accDup.map((i) => tr([hMonth(i.month), esc(i.label), m(i.net)]))) + '<p style="font-size:12px;color:#475467;margin:-6px 0 8px">לתקן: הגדרות ← התחייבויות שעוד לא שולמו ← "שולם" וקישור לתשלום הקיים.</p>' : '';
-  return '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#101828;' + (forPdf ? 'width:760px;padding:24px 28px;background:#fff' : '') + '">' + head + '<h3 style="font-size:14px;margin:12px 0 4px">סיכום</h3>' + sum + acc + secs +
+  const pd = (R.pendDup || []).length ? '<h3 style="font-size:14px;margin:16px 0 4px;color:#B42318">⚠ מקדמה שרשומה גם כ"שולם" וגם כ"עוד לא חויב" — לא נספרת שוב</h3>' + tbl(['תאריך', 'מה', 'סכום'], R.pendDup.map((p) => tr([dLabel(p.date), esc(p.label || ''), m(n(p.amount))]))) + '<p style="font-size:12px;color:#475467;margin:-6px 0 8px">לנקות: תזרים ← צפי ← למחוק את הצפי שכבר חויב.</p>' : '';
+  return '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#101828;' + (forPdf ? 'width:760px;padding:24px 28px;background:#fff' : '') + '">' + head + '<h3 style="font-size:14px;margin:12px 0 4px">סיכום</h3>' + sum + acc + pd + secs +
     '<p style="font-size:11px;color:#667085;margin-top:14px">"' + dLabel(R.at) + '" = אותו מצב חשבון מחושב מהנתונים כמו שהיו בסוף אותו יום (יומן השינויים בשרת), עם ההגדרות של אז. "היום" = מהנתונים הנוכחיים. שורה שנמחקה או שונתה — אפשר להחזיר בהגדרות ← "כספים — מה היה בתאריך" (↺).</p></div>';
 }
 async function frLoad() {
