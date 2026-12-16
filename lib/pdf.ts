@@ -40,10 +40,17 @@ async function launch() {
   return chromium.launch({ executablePath: await mod.executablePath(pack), args: mod.args, headless: true })
 }
 
-export async function renderPdf(url: string, fileName: string): Promise<string> {
+/** דפדפן אחד לכמה קבצים — כל הפעלה של Chromium ב-serverless עולה שניות, ושלוש ברצף חרגו מ-60 שנ׳ (דוח שבועי, דן 17/12). */
+export type PdfBrowser = Awaited<ReturnType<typeof launch>>
+export async function withPdfBrowser<T>(fn: (b: () => Promise<PdfBrowser>) => Promise<T>): Promise<T> {
+  let b: Promise<PdfBrowser> | null = null
+  try { return await fn(() => (b ??= launch())) } finally { if (b) await (await (b as Promise<PdfBrowser>).catch(() => null))?.close().catch(() => {}) }
+}
+
+export async function renderPdf(url: string, fileName: string, shared?: PdfBrowser): Promise<string> {
   mkdirSync(REPORTS_DIR, { recursive: true })
   const out = path.join(REPORTS_DIR, fileName)
-  const browser = await launch()
+  const browser = shared ?? await launch()
   try {
     const ctx = await browser.newContext({ locale: 'he-IL' })
     // עמודי ההדפסה מאחורי שער הכניסה — הדפדפן הפנימי נכנס עם אותה עוגייה, אחרת ה-PDF הוא מסך הכניסה
@@ -53,7 +60,7 @@ export async function renderPdf(url: string, fileName: string): Promise<string> 
     if (res && (res.status() >= 400 || new URL(page.url()).pathname === '/gate')) throw new Error(`עמוד ההדפסה החזיר ${res.status()} (${new URL(page.url()).pathname})`)
     await page.pdf({ path: out, format: 'A4', printBackground: true, margin: { top: '14mm', bottom: '14mm', left: '12mm', right: '12mm' } })
   } finally {
-    await browser.close()
+    if (!shared) await browser.close()
   }
   return out
 }
