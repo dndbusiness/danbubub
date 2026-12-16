@@ -22,6 +22,9 @@ const COLLS = ['leads', 'clients', 'intakes', 'transactions', 'expenses', 'plann
 const DENY = new Set(['deletedAt', 'deletedBy', 'restoredAt', 'restoredFrom', 'repairedAt', 'updatedAt', 'updatedBy', 'seq', 'id',
   'match', 'sim', 'off', 'likeText', 'desc', 'date', 'wh', 'src', 'manager', 'leadSup', 'leadMax', 'ref', 'legacy', '_label',
   'lock', 'locked', 'draft', 'pending', 'busy', 'alarm', 'snooze', 'followUp', 'dupOf', 'warm', 'waSent', 'unread', 'readAt', 'lastSeen', 'lastActive', 'syncedAt', 'sheetNote'])
+/** שדות מצב — משתנים בכוונה (סטטוס, ניסיונות, שיוך, אישור תשלום…). לא מוחזרים אוטומטית; מוצגים לדן להחלטה ידנית (↺ במסך) */
+export const STATE = new Set(['stage', 'stageAt', 'status', 'sub', 'tries', 'resp', 'assignedAt', 'assignedBy', 'approval', 'proc', 'hot', 'payConf',
+  'creditState', 'creditRequestedAt', 'creditApprovedAt', 'sign', 'returns', 'wonAt', 'lostAt', 'closedAt', 'paid', 'paidAt', 'done', 'doneAt', 'doneTx', 'archivedAt', 'hold', 'holdAt'])
 const ARR = ['log', 'stHist', 'calls'] as const
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length)
 const NAME = ['name', 'fullName', 'clientName', 'title', 'desc', 'description', 'label', 'supplier', 'payee']
@@ -30,8 +33,8 @@ const nameOf = (d: Doc) => { for (const k of NAME) if (typeof d[k] === 'string' 
 export interface RepairItem { path: string; name: string; keys: string[]; logAdded: number }
 
 /** מה חסר במסמך עכשיו לעומת כל הגרסאות הקודמות שלו. פונקציה טהורה (נבדקת ב-tests/data-repair.test.ts) */
-export function repairPatch(coll: string, cur: Doc, versions: Doc[]): { patch: Doc; keys: string[]; logAdded: number } {
-  const patch: Doc = {}, keys: string[] = []
+export function repairPatch(coll: string, cur: Doc, versions: Doc[]): { patch: Doc; keys: string[]; logAdded: number; state: string[] } {
+  const patch: Doc = {}, keys: string[] = [], state = new Set<string>()
   let logAdded = 0
   for (const k of ARR) {
     let acc: unknown = cur[k]
@@ -44,6 +47,7 @@ export function repairPatch(coll: string, cur: Doc, versions: Doc[]): { patch: D
     const v = versions[i]!
     for (const [k, val] of Object.entries(v)) {
       if (k in cur || k in patch || DENY.has(k) || (ARR as readonly string[]).includes(k) || empty(val)) continue
+      if (STATE.has(k)) { state.add(k); continue }
       patch[k] = val; keys.push(k)
     }
   }
@@ -52,14 +56,17 @@ export function repairPatch(coll: string, cur: Doc, versions: Doc[]): { patch: D
     if (!(k in cur) || !empty(cur[k]) || k in patch) continue
     for (let i = versions.length - 1; i >= 0; i--) if (!empty(versions[i]![k])) { patch[k] = versions[i]![k]; keys.push(k); break }
   }
-  return { patch, keys, logAdded }
+  return { patch, keys, logAdded, state: [...state] }
 }
 
 export async function dataRepairJob(asOf: string, apply: boolean) {
   return runJob(apply ? 'data_repair' : 'data_scan', async () => {
-    const t0 = Date.now(), budget = 48_000
+    const t0 = Date.now(), budget = Number(process.env.DATA_REPAIR_BUDGET_MS) || 45_000
     /* מחיקות — נספרות, לא מבוטלות (פעולה של אדם) */
-    const dels = await sql<{ coll: string; row_del: number; soft: number; soft_by: number; now_deleted: number }[]>`
+    const [p0] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'runs' and doc_id = 'dataRepair'`
+    const resume = !!(p0 && p0.data.more && p0.data.applied === apply && p0.data.cursor)
+    /* בהמשך סבב — הספירות מהריצה הקודמת (לא סורקים שוב את כל היומן) */
+    const dels = resume ? [] : await sql<{ coll: string; row_del: number; soft: number; soft_by: number; now_deleted: number }[]>`
       select split_part(row_id, '/', 1) as coll,
              count(*) filter (where old_value->>'deleted_at' is null and new_value->>'deleted_at' is not null)::int as row_del,
              count(*) filter (where coalesce(old_value->'data'->>'deletedAt', '') = '' and coalesce(new_value->'data'->>'deletedAt', '') <> '')::int as soft,
@@ -69,10 +76,14 @@ export async function dataRepairJob(asOf: string, apply: boolean) {
         and (old_value->>'deleted_at' is null and new_value->>'deleted_at' is not null
              or coalesce(old_value->'data'->>'deletedAt', '') = '' and coalesce(new_value->'data'->>'deletedAt', '') <> '')
       group by 1 order by 1`
-    const deletedNow = await sql<{ coll: string; n: number }[]>`
+    const deletedNow = resume ? [] : await sql<{ coll: string; n: number }[]>`
       select coll, count(*)::int as n from crm_docs where coll = any(${COLLS}::text[]) and (deleted_at is not null or coalesce(data->>'deletedAt', '') <> '') group by 1`
 
     /* מועמדים: מסמכים שאי פעם איבדו שדה (נעלם) או רשומות ביומן / בהיסטוריה / בשיחות, או ליד שההערה שלו התרוקנה */
+    /* המשך מאיפה שעצרנו (ריצה של ~48 שנ׳ לא מספיקה להכל) — לפי סדר המזהים; בסוף הסבב מתחילים מחדש */
+    const [prev] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'runs' and doc_id = 'dataRepair'`
+    const cursor = prev && prev.data.more && prev.data.applied === apply && typeof prev.data.cursor === 'string' ? prev.data.cursor : ''
+    const prevItems = cursor && Array.isArray(prev?.data.items) ? (prev!.data.items as RepairItem[]) : []
     const cands = await sql<{ row_id: string }[]>`
       select distinct a.row_id from audit_log a
       where a.table_name = 'crm_docs' and a.action = 'UPDATE' and split_part(a.row_id, '/', 1) = any(${COLLS}::text[])
@@ -84,22 +95,26 @@ export async function dataRepairJob(asOf: string, apply: boolean) {
                   where jsonb_typeof(a.old_value->'data'->f) = 'array'
                     and jsonb_array_length(a.old_value->'data'->f) > coalesce(case when jsonb_typeof(a.new_value->'data'->f) = 'array' then jsonb_array_length(a.new_value->'data'->f) end, 0))
           or (split_part(a.row_id, '/', 1) = 'leads' and coalesce(a.old_value->'data'->>'note', '') <> '' and coalesce(a.new_value->'data'->>'note', '') = '')
-        )`
+        )
+        and a.row_id > ${cursor}
+      order by a.row_id`
 
     const items: RepairItem[] = []
     const byColl: Record<string, { docs: number; fields: number; logAdded: number }> = {}
     const keyCount: Record<string, number> = {}
-    let done = 0, skippedDeleted = 0, more = false
+    let done = 0, skippedDeleted = 0, more = false, last = cursor
+    const stateKeys: Record<string, number> = {}
     for (const { row_id } of cands) {
-      if (Date.now() - t0 > budget) { more = true; break }
-      done++
+      if (done > 0 && Date.now() - t0 > budget) { more = true; break }
+      done++; last = row_id
       const [coll] = row_id.split('/') as [string]
       const [cur] = await sql<{ data: Doc; deleted: boolean }[]>`select data, deleted_at is not null as deleted from crm_docs where id = ${row_id}`
       if (!cur) continue
       if (cur.deleted || cur.data.deletedAt) { skippedDeleted++; continue } /* נמחק בידי אדם — לא נוגעים */
       const vers = await sql<{ d: Doc }[]>`
         select old_value->'data' as d from audit_log where table_name = 'crm_docs' and row_id = ${row_id} and old_value ? 'data' order by changed_at, id`
-      const { patch, keys, logAdded } = repairPatch(coll, cur.data, vers.map((v) => v.d).filter((d) => d && typeof d === 'object' && !d.deletedAt))
+      const { patch, keys, logAdded, state } = repairPatch(coll, cur.data, vers.map((v) => v.d).filter((d) => d && typeof d === 'object' && !d.deletedAt))
+      for (const k of state) stateKeys[k] = (stateKeys[k] ?? 0) + 1
       if (!keys.length) continue
       const b = (byColl[coll] ??= { docs: 0, fields: 0, logAdded: 0 }); b.docs++; b.logAdded += logAdded; b.fields += keys.filter((k) => !['log', 'stHist', 'calls'].includes(k)).length
       for (const k of keys) keyCount[k] = (keyCount[k] ?? 0) + 1
@@ -112,10 +127,10 @@ export async function dataRepairJob(asOf: string, apply: boolean) {
         await writeDoc(row_id, 'update', { ...patch, log: desc ? [note, ...log] : [...log, note], repairedAt: note.at }, { by: 'system', via: 'job:data_repair' })
       }
     }
-    const summary = { at: new Date().toISOString(), asOf, applied: apply, candidates: cands.length, checked: done, more, skippedDeleted,
-      byColl, keyCount, deletions: dels.map((d) => ({ coll: d.coll, rowDeleted: d.row_del, softDeleted: d.soft, softWithUser: d.soft_by })),
-      deletedNow: Object.fromEntries(deletedNow.map((r) => [r.coll, r.n])) }
-    await writeDoc('runs/dataRepair', 'set', { id: 'dataRepair', ...summary, items: items.slice(0, 800) }).catch(() => {})
+    const summary = { at: new Date().toISOString(), asOf, applied: apply, candidates: cands.length, checked: done, more, cursor: more ? last : '', skippedDeleted,
+      byColl, keyCount, stateKeys, deletions: resume ? p0!.data.deletions : dels.map((d) => ({ coll: d.coll, rowDeleted: d.row_del, softDeleted: d.soft, softWithUser: d.soft_by })),
+      deletedNow: resume ? p0!.data.deletedNow : Object.fromEntries(deletedNow.map((r) => [r.coll, r.n])) }
+    await writeDoc('runs/dataRepair', 'set', { id: 'dataRepair', ...summary, items: [...prevItems, ...items].slice(0, 800) }).catch(() => {})
     return { rowsTouched: apply ? items.length : 0, detail: { ...summary, docs: items.length } }
   })
 }
