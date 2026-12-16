@@ -64,7 +64,7 @@
     {
       "name": "db_backup",
       "path": "/api/jobs/db_backup",
-      "schedule": "0 0 * * *"
+      "schedule": "13 0 * * *"
     },
     {
       "name": "greeninvoice_import",
