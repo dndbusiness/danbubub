@@ -15,8 +15,11 @@ type Doc = Record<string, unknown>
 export async function GET(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ ok: false, error: 'צריך להתחבר' }, { status: 401 })
   const u = new URL(req.url), month = /^\d{4}-\d{2}$/.test(u.searchParams.get('month') || '') ? u.searchParams.get('month')! : new Date().toISOString().slice(0, 7)
-  const key = s.r === 'owner' && u.searchParams.get('user') ? String(u.searchParams.get('user')).slice(0, 60) : s.k
-  const st = (await crmSettings()) as { centerTerms?: Record<string, Partial<CenterTerms>> }
+  const st = (await crmSettings()) as { centerTerms?: Record<string, Partial<CenterTerms>>; users?: { username?: string; resp?: string; deletedAt?: string | null }[] }
+  /* המפתח של הנציג במערכת = "המסלול" (resp) אם יש, אחרת שם המשתמש — כמו userKey בדף. הנוכחות (attendance.key) והלידים (resp) נשמרים לפיו.
+     דן 17/12 ("בדוק שהנוכחות והעמלה עובדים"): שם משתמש שונה מהמסלול — לא נמצאו שעות ולידים */
+  const me = (st.users || []).find((x) => x && !x.deletedAt && String(x.username ?? '').trim().toLowerCase() === s.k)
+  const key = s.r === 'owner' && u.searchParams.get('user') ? String(u.searchParams.get('user')).slice(0, 60) : (me?.resp || s.k)
   const terms: CenterTerms = { ...CENTER_TERMS, ...((st.centerTerms || {})[key] || {}) }
 
   const leads = await sql<{ id: string; data: Doc }[]>`select doc_id as id, data from crm_docs where coll = 'leads' and deleted_at is null and coalesce(data->>'deletedAt', '') = ''

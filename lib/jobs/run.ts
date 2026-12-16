@@ -21,6 +21,8 @@ export type JobName =
   | 'mail_clients'
   /** סריקה ושחזור של מה שהמערכת הורידה לבד — דן ביקש במפורש (17/12/26). ידני בלבד, לא מתוזמן */
   | 'data_scan' | 'data_repair'
+  /** העברת לידים לרמי — דן ביקש במפורש (17/12/26). ידני בלבד */
+  | 'rami_leads' | 'rami_leads_scan'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 

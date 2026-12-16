@@ -40,6 +40,9 @@ try {
     await L('h', 'נכס שהעביר', { resp: 'nissim', stage: 'won', hot: { by: 'rami', to: 'nissim', at: stamp() } })
     await write('clients/' + ID('h'), { id: ID('h'), name: 'נכס שהעביר', leadId: ID('h'), division: 'finance', product: 'nonbank_mortgage', status: 'open', stage: 'signed_collecting_docs', approval: 'pending', fee: 18000, createdAt: stamp(), updatedAt: stamp(), tags: [], log: [] })
     await write('attendance/' + ID('att'), { id: ID('att'), key: 'rami', label: 'רמי', date: month + '-02', in: { at: month + '-02T07:00:00.000Z' }, out: { at: month + '-02T09:00:00.000Z' } })
+    /* דן 17/12: "תוריד לו את המשימות של הצוות — רק את שלו תשאיר" */
+    await write('tasks/' + ID('tr'), { id: ID('tr'), title: 'משימה של רמי ' + RUN, resp: 'rami', status: 'open', priority: 'normal', division: 'finance', due: month + '-20', createdAt: stamp() })
+    await write('tasks/' + ID('tn'), { id: ID('tn'), title: 'משימה של ניסים ' + RUN, resp: 'nissim', status: 'open', priority: 'normal', division: 'finance', due: month + '-20', createdAt: stamp() })
   }, [RUN, month])
 
   step('הגדרות ← הרשאות: לרמי "עד 100K"')
@@ -65,6 +68,10 @@ try {
   assert(/החתימות שלי/.test(txt) && /פרטית של רמי/.test(txt) && /נכס שהעביר/.test(txt), 'החתימות שלי: שתיהן')
   assert(/התיקים שלי — איפה הם עומדים/.test(txt) && /העברה וביצוע/.test(txt) && /חתם \/ איסוף מסמכים/.test(txt), 'איפה הם עומדים: "העברה וביצוע" (פרטית) · "חתם / איסוף מסמכים" (נכס)')
   assert(!(await rami.page.evaluate(() => /פרטית של רמי/.test(JSON.stringify([...S.transactions.values()])))), 'רמי לא מקבל את התנועות עצמן — רק את החישוב מהשרת')
+  await rami.page.waitForFunction((ids) => ids.every((id) => S.tasks.has(id)), [ID('tr'), ID('tn')], { timeout: 15000 })
+  await rami.page.evaluate(() => { S.f.taskView = 'all'; go('tasks') }); await rami.page.waitForTimeout(400)
+  const tt = await rami.page.textContent('main')
+  assert(tt.includes('משימה של רמי ' + RUN) && !tt.includes('משימה של ניסים ' + RUN), 'משימות: רמי רואה רק את שלו — לא של הצוות (גם ב"הכל")')
   await rami.page.setViewportSize({ width: 390, height: 844 }); await rami.page.waitForTimeout(300)
   assert(await rami.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 2, '390px בלי גלילה לרוחב')
   assert(!rami.errs.length, 'בלי שגיאות בדף של רמי' + (rami.errs.length ? ': ' + rami.errs[0] : ''))
@@ -82,6 +89,7 @@ try {
     const ID = (k) => 'e2erp-' + k + '-' + RUN
     for (const k of ['s80', 'b150', 'unk', 'q', 'h']) await write('leads/' + ID(k), { deletedAt: stamp() }, 'update').catch(() => {})
     for (const k of ['q', 'h']) await write('clients/' + ID(k), { deletedAt: stamp() }, 'update').catch(() => {})
-    await write('transactions/' + ID('t1'), { deletedAt: stamp() }, 'update').catch(() => {}); await write('attendance/' + ID('att'), { deletedAt: stamp() }, 'update').catch(() => {}) }, [saved, RUN]).catch(() => {})
+    await write('transactions/' + ID('t1'), { deletedAt: stamp() }, 'update').catch(() => {}); await write('attendance/' + ID('att'), { deletedAt: stamp() }, 'update').catch(() => {})
+    for (const k of ['tr', 'tn']) await write('tasks/' + ID(k), { deletedAt: stamp() }, 'update').catch(() => {}) }, [saved, RUN]).catch(() => {})
   await b.close()
 }
