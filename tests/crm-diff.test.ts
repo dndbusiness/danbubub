@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest'
+import { docLosses, lossScore } from '@/lib/rules/crm-diff'
+
+describe('מה אבד בשינוי', () => {
+  it('מחיקה — בשדה ובעמודה', () => {
+    expect(docLosses({ name: 'א' }, { name: 'א', deletedAt: '2026-12-16' })[0]?.kind).toBe('deleted')
+    expect(docLosses({ name: 'א' }, { name: 'א' }, { newDeleted: true })[0]?.kind).toBe('deleted')
+    expect(docLosses({ name: 'א', deletedAt: 'x' }, { name: 'א', deletedAt: 'x' })).toEqual([])
+  })
+  it('שדה שנעלם / התרוקן', () => {
+    const ls = docLosses({ name: 'א', phone: '050', notes: 'חשוב' }, { name: 'א', notes: '' })
+    expect(ls.map((l) => l.kind + ':' + l.key).sort()).toEqual(['emptied:notes', 'removed:phone'])
+  })
+  it('רשימה שהתקצרה · סכום שירד', () => {
+    const ls = docLosses({ submissions: [1, 2, 3], fee: 18000 }, { submissions: [1], fee: 9000 })
+    expect(ls).toEqual([{ key: 'submissions', kind: 'shrunk', from: '3 פריטים', to: '1 פריטים' }, { key: 'fee', kind: 'money', from: '18000', to: '9000' }])
+  })
+  it('תוספת / עלייה / רעש — לא אובדן', () => {
+    expect(docLosses({ fee: 1000, log: [1], updatedAt: 'a' }, { fee: 2000, log: [1, 2], updatedAt: 'b', stage: 'x' })).toEqual([])
+    expect(docLosses({ updatedAt: 'a' }, {})).toEqual([])
+  })
+  it('חומרה: מחיקת לקוח / כסף גבוה, יומן שנחתך — אפס', () => {
+    expect(lossScore([{ key: '*', kind: 'deleted', from: '', to: '' }], 'clients')).toBe(10)
+    expect(lossScore([{ key: 'fee', kind: 'money', from: '1', to: '0' }], 'clients')).toBe(6)
+    expect(lossScore([{ key: 'log', kind: 'shrunk', from: '', to: '' }], 'clients')).toBe(0)
+  })
+})

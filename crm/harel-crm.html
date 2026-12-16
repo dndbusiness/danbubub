@@ -12422,7 +12422,7 @@ function vSettings() {
     '<div class="row">' + (s[key] || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button data-rm="' + key + '" data-v="' + esc(t) + '" aria-label="הסר">×</button>' : '') + '</span>').join('') + (!(s[key] || []).length ? '<span class="hint">ריק</span>' : '') + '</div>' +
     (w ? '<div class="row" style="margin-top:10px"><input class="f grow" id="add_' + key + '" placeholder="הוסף…" aria-label="' + label + '"><button class="btn small" data-addto="' + key + '">הוסף</button></div>' : '') + '</section>';
   const team = live(S.team);
-  return '<h1>הגדרות</h1>' + healthCard() + aiBudgetCard() +
+  return '<h1>הגדרות</h1>' + healthCard() + auditCard() + aiBudgetCard() +
     '<section class="card"><header><h2>הצוות</h2><span class="grow"></span></header><p class="hint" style="margin:-4px 0 10px">מי שבצוות מופיע ברשימות האחראים, מקבל התראות למייל שרשום כאן כשמשייכים לו משימה, ומנהל יום עבודה משלו. מחפשים לפי שם מתוך הארגון; שם ומייל ממלאים פעם אחת לכל אחד — המיילים האוטומטיים (בוקר, ערב, התראות) נשלחים לפיהם, ובלי שם יופיע "חבר צוות".</p>' +
       '<div class="tlist">' + teamIds().map((id) => { const t = team.find((x) => x.userId === id) || {};
         return '<div class="trow"><div class="tname"><span class="who">' + avatar(id) + esc(nameOf(id)) + (id === S.me.id ? ' (את/ה)' : '') + '</span>' + (t.role ? '<span class="hint"> · ' + esc(t.role) + '</span>' : '') + '</div><div class="tfields">' +
@@ -16442,6 +16442,41 @@ function wiseAutoClient(id) {
     .then((j) => { if (j.ok && j.status !== 'dup') toast('✓ נשלח ל-WISE'); else if (!j.ok && j.status !== 'queued' && !/לא מחובר/.test(j.error || '')) toast('WISE: ' + (j.error || 'לא נשלח')); }).catch(() => {}), 800);
 }
 function wiseLoad() { S.wiseSt = null; fetch('/api/crm/wise', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.wiseSt = j; render(); }).catch(() => { S.wiseSt = { ok: false, error: 'השרת לא ענה' }; render(); }); }
+/* הגדרות ← 🛟 שחזור נתונים (דן 17/12: "נמחק מידע — חוסר בכספים ובנתוני הלקוחות. איך משחזרים ומבינים איפה הפערים").
+   כל שינוי נשמר בשרת עם הגרסה הקודמת המלאה; כאן רואים מה נמחק / התרוקן / ירד, ומחזירים בלחיצה (/api/crm/audit) */
+const AUD_COLL = { clients: 'לקוח', transactions: 'תקבול / תנועה', expenses: 'הוצאה', planned: 'צפי', private: 'פרייבט', reTx: 'נדל״ן — תנועה', reExpenses: 'נדל״ן — הוצאה', rePlanned: 'נדל״ן — צפי', payroll: 'שכר', leads: 'ליד', intakes: 'הכר את הלקוח', approvals: 'אישור', leadBills: 'חשבון לידים', valuations: 'שמאות', accruals: 'התחייבות' };
+const AUD_KEY = { fee: 'שכ״ט', paidBefore: 'שולם מראש', baseAmount: 'סכום', amount: 'סכום', net: 'נטו', gross: 'ברוטו', vat: 'מע״מ', value: 'שווי', expectedPayAmount: 'צפי תשלום', submissions: 'הגשות', installments: 'תשלומים', checklist: 'רשימת מסמכים', scans: 'מסמכים', payments: 'תשלומים', tranches: 'פעימות', phone: 'טלפון', email: 'מייל', notes: 'הערות', note: 'הערה', name: 'שם', stage: 'שלב', product: 'מוצר', files: 'קבצים', docs: 'מסמכים', idNum: 'ת״ז', clientId: 'שיוך ללקוח', date: 'תאריך', month: 'חודש', resp: 'אחראי' };
+const AUD_KIND = { removed: 'נעלם', emptied: 'התרוקן', shrunk: 'התקצר', money: 'ירד' };
+function auditLoad() { S.auditSt = null; render(); fetch('/api/crm/audit?days=' + (S.f.auditDays || 14), { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.auditSt = j; render(); }).catch(() => { S.auditSt = { error: 'השרת לא ענה' }; render(); }); }
+function auditCard() {
+  if (!S.isDan || !window.__harelServer || isInvest()) return '';
+  const V = S.auditSt, f = S.f.auditKind || 'all', head = '<header><h2>🛟 שחזור נתונים — מה נמחק או השתנה</h2><span class="grow"></span>' +
+    (V === undefined ? '<button class="btn small" data-act="auditLoad">בדוק עכשיו</button>' : '<select class="f" data-auditdays aria-label="תקופה">' + [3, 7, 14, 30, 60].map((n) => '<option value="' + n + '"' + ((S.f.auditDays || 14) === n ? ' selected' : '') + '>' + n + ' ימים</option>').join('') + '</select><button class="btn small ghost" data-act="auditLoad">רענן</button>') + '</header>';
+  const intro = '<p class="hint" style="margin:-4px 0 10px">כל שינוי בלקוח, בליד, בתקבול ובהוצאה נשמר בשרת יחד עם הגרסה שלפניו. כאן רואים כל מחיקה, שדה שהתרוקן, רשימה שהתקצרה (הגשות, תשלומים, מסמכים) וסכום שירד — ומחזירים בלחיצה. גם השחזור נשמר, כך שאפשר לחזור ממנו.</p>';
+  if (V === undefined) return '<section class="card" id="auditCard">' + head + intro + '</section>';
+  if (!V) return '<section class="card" id="auditCard">' + head + '<p class="hint">בודק…</p></section>';
+  if (V.error || V.message) return '<section class="card" id="auditCard">' + head + '<p class="hint" style="color:var(--open)">' + esc(V.error || V.message) + '</p></section>';
+  const live = V.mode === 'live';
+  const modeRow = live ? '<p class="row"><span class="pill actual">✓ עובדים מהשרת</span><span class="hint">גיבוי של הדף הישן ב-Claude לא יכול לדרוס כאן.</span></p>' :
+    '<div class="row" style="border:1px solid var(--open);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:var(--open-bg, transparent)"><b style="color:var(--open)">⚠ המערכת עדיין במצב "שכפול".</b> <span>כל שעה היא בודקת אם יש גיבוי חדש של הדף הישן ב-Claude בדרייב — ואם יש, הוא <b>דורס</b> את מה שכאן ו<b>מוחק</b> מה שלא קיים בו. אם נכנסת לדף הישן, זה כנראה מה שקרה.</span>' +
+      '<button class="btn small" data-act="auditLive">עצור את הדריסה — עובדים מכאן</button></div>';
+  const mirrorAt = V.mirrorLast && V.mirrorLast.at ? '<p class="hint">גיבוי אחרון מהדף הישן נטען ב-' + dLabel(dayOf(V.mirrorLast.at)) + ' ' + hm(V.mirrorLast.at) + (V.mirrorLast.file ? ' (' + esc(V.mirrorLast.file) + ')' : '') + '</p>' : '';
+  const days = (V.byDay || []).filter((d) => d.mirror || d.removed || d.soft);
+  const dayTbl = days.length ? '<div class="scroll"><table style="margin:6px 0 10px"><thead><tr><th>יום</th><th>נמחקו</th><th>נדרסו מגיבוי הדף הישן</th><th>שינויים רגילים</th></tr></thead><tbody>' + days.map((d) => '<tr><td>' + dLabel(d.day) + '</td><td>' + ((d.removed || 0) + (d.soft || 0)) + '</td><td' + (d.mirror ? ' style="color:var(--open);font-weight:600"' : '') + '>' + (d.mirror || 0) + '</td><td>' + d.app + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="hint">אין מחיקות ואין דריסות מגיבוי בתקופה הזו.</p>';
+  const all = (V.items || []).slice().sort((a, b) => b.score - a.score || (a.at < b.at ? 1 : -1));
+  const isDel = (x) => x.losses.some((l) => l.kind === 'deleted'), isMoney = (x) => x.losses.some((l) => l.kind === 'money') || ['transactions', 'expenses', 'planned', 'private', 'reTx', 'reExpenses', 'rePlanned', 'payroll'].includes(x.coll);
+  const groups = { all: all, del: all.filter(isDel), money: all.filter(isMoney), clients: all.filter((x) => x.coll === 'clients'), mirror: all.filter((x) => x.mirror) };
+  const lbl = { all: 'הכל', del: 'מחיקות', money: 'כספים', clients: 'לקוחות', mirror: 'מגיבוי הדף הישן' };
+  const chips = '<div class="row" style="flex-wrap:wrap;gap:6px;margin:6px 0">' + Object.keys(lbl).map((k) => '<button class="btn small' + (f === k ? '' : ' ghost') + '" data-auditkind="' + k + '">' + lbl[k] + ' (' + groups[k].length + ')</button>').join('') + '</div>';
+  const list = groups[f] || all, lim = S.f.auditLim || 60;
+  const row = (x) => '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--border)"><div style="min-width:0;flex:1 1 220px"><span class="hint">' + dLabel(dayOf(x.at.replace(' ', 'T'))) + ' ' + x.at.slice(11) + ' · ' + esc(AUD_COLL[x.coll] || x.coll) + '</span> <b><bdi>' + esc(x.name || x.path.split('/')[1]) + '</bdi></b>' + (x.mirror ? ' <span class="pill open">מגיבוי</span>' : '') +
+    '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">' + x.losses.map((l) => l.kind === 'deleted' ? '<span class="pill open">נמחק</span>' : '<span class="chip" style="white-space:normal">' + esc(AUD_KEY[l.key] || l.key) + ' ' + AUD_KIND[l.kind] + ': <bdi>' + esc(l.from) + '</bdi> ← <bdi>' + esc(l.to) + '</bdi></span>').join('') + '</div></div>' +
+    '<button class="btn small" data-auditrestore="' + esc(x.auditId) + '" data-auditat="' + esc(x.at) + '" data-auditname="' + esc(x.name || '') + '">↺ שחזר</button></div>';
+  return '<section class="card" id="auditCard">' + head + intro + modeRow + mirrorAt + dayTbl + chips +
+    (list.length ? '<div>' + list.slice(0, lim).map(row).join('') + '</div>' + (list.length > lim ? '<button class="btn small ghost" data-act="auditMore">הצג עוד (' + (list.length - lim) + ')</button>' : '') : '<p class="hint">לא נמצא שינוי חשוד בקטגוריה הזו.</p>') +
+    (V.capped ? '<p class="hint">מוצגים 1,500 השינויים האחרונים — לתקופה ארוכה יותר בחרו מספר ימים קטן.</p>' : '') +
+    '<p class="hint" style="margin-top:8px">"↺ שחזר" מחזיר את הרשומה בדיוק למצב שלפני השינוי. מה שנכתב בה אחרי זה מתבטל — אבל גם זה נשמר כאן ואפשר להחזיר. גיבוי מלא להורדה: <a href="/api/crm/backup?mark=0" download>⬇ גיבוי עכשיו</a></p></section>';
+}
 function wiseCard() {
   if (!S.isDan || !window.__harelServer || isInvest()) return ''; if (S.wiseSt === undefined) setTimeout(wiseLoad, 0);
   const V = S.wiseSt, ok = (b) => b ? '<span class="pill actual">✓</span>' : '<span class="pill open">✗</span>';
@@ -16958,6 +16993,11 @@ document.addEventListener('click', async (e) => {
     if (d.paymonth) { S.f.payMonth = d.paymonth; return render(); }
     if (d.lenduniq != null) { S.f.lendUniq = d.lenduniq === '1'; try { localStorage.setItem('harel-lenduniq', S.f.lendUniq ? '1' : ''); } catch (e) {} return render(); }
     if (d.payuser) { S.f.payUser = d.payuser; return render(); }
+    if (d.auditkind) { S.f.auditKind = d.auditkind; S.f.auditLim = 60; return render(); }
+    if (d.auditrestore) { if (!confirm('להחזיר את "' + (d.auditname || 'הרשומה') + '" למצב שלפני ' + d.auditat + '?\nמה שנכתב בה אחרי זה יתבטל (גם זה נשמר ואפשר לחזור).')) return;
+      el.disabled = true; const r = await fetch('/api/crm/audit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ auditId: d.auditrestore }) }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) { el.disabled = false; return toast(j.message || 'השחזור לא עבר'); }
+      toast('שוחזר ✓ ' + (d.auditname || '')); return auditLoad(); }
     if (d.ckind) { const cur = S.f.clientKinds || []; S.f.clientKinds = d.ckind === '*' ? [] : cur.includes(d.ckind) ? cur.filter((k) => k !== d.ckind) : [...cur, d.ckind];
       try { localStorage.setItem('harel-ckinds', JSON.stringify(S.f.clientKinds)); } catch (e) {} return render(); }
     if (d.clmgr != null || d.clmgrrow) { S.f.clientMgr = d.clmgrrow || d.clmgr || ''; S.f.clientView = 'mgr'; return render(); }
@@ -17118,6 +17158,11 @@ document.addEventListener('click', async (e) => {
         case 'cannon': return cannonOpen();
         case 'vcStatusReload': return vcStatusLoad();
         case 'wiseReload': return wiseLoad();
+        case 'auditLoad': S.f.auditLim = 60; return auditLoad();
+        case 'auditMore': S.f.auditLim = (S.f.auditLim || 60) + 100; return render();
+        case 'auditLive': { if (!confirm('לעבור לעבודה מהשרת בלבד? גיבויים של הדף הישן ב-Claude לא ייטענו יותר ולא ידרסו כאן.')) return;
+          const r = await fetch('/api/crm/mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'live' }) }); if (!r.ok) return toast('לא עבר — נסו שוב');
+          toast('עובדים מכאן — הדריסה נעצרה'); return auditLoad(); }
         case 'docReviewNow': { const cid = S.view.clientId; if (!cid || S._drNow) return; S._drNow = true; render();
           const j = await fetch('/api/crm/doc-review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clientId: cid }) }).then((r) => r.json()).catch(() => ({ ok: false, skipped: 'השרת לא ענה' }));
           S._drNow = false; render();
@@ -17528,6 +17573,7 @@ document.addEventListener('change', async (e) => {
     await logClient(id, el.dataset.paydate ? (el.value ? 'צפי כניסת כסף: ' + dLabel(el.value) : 'צפי כניסת כסף בוטל') : 'כמה לבנות על הכסף: ' + (PAY_CONF[el.value] || 'לא נקבע')).catch(() => {});
     return toast(el.dataset.paydate ? (el.value ? 'צפי נשמר — ' + dLabel(el.value) : 'הצפי בוטל') : (el.value === 'low' ? 'לא נספר בתזרים ובצפי — מופיע ב"לא בונים על זה"' : 'נשמר')); }
   if (el.dataset && el.dataset.ltmode) { if (!S.isOwner) return; await write('settings/main', { leadTaskModes: { ...(S.settings.leadTaskModes || {}), [el.dataset.ltmode]: el.value } }, 'update'); toast((L.resp[el.dataset.ltmode] || el.dataset.ltmode) + ': ' + (el.value === 'reminders' ? 'משימה רק מתזכורת' : 'משימה לכל ליד חדש')); return leadTaskSweep().catch(() => {}); }
+  if (el.matches('[data-auditdays]')) { S.f.auditDays = Number(el.value) || 14; return auditLoad(); }
   if (el.matches('[data-wiseauto]')) { if (!S.isOwner) return; await write('settings/main', { wiseAuto: el.checked }, 'update'); return toast(el.checked ? 'ליד שחתם — נשלח ל-WISE אוטומטית' : 'שליחה אוטומטית ל-WISE כבויה'); }
   if (el.id === 'leadNewTask') { if (!S.isOwner) return; await write('settings/main', { leadNewTask: el.checked }, 'update'); toast(el.checked ? 'משימה אוטומטית לליד חדש — פעיל' : 'משימה אוטומטית לליד חדש — כבוי'); if (el.checked) leadTaskSweep().catch(() => {}); return; }
   if (el.dataset && el.dataset.lsel) { if (el.checked) SEL.add(el.dataset.lsel); else SEL.delete(el.dataset.lsel); return render(); }
