@@ -2306,6 +2306,47 @@ function dayFeed() {
     (ev.length ? '<ol>' + ev.slice(0, 7).map(([at, k, t, a, nm]) => '<li><span class="fi fi-' + k + '">' + IC(k === 'lead' ? 'f-in' : k === 'done' ? 'check' : k === 'pay' ? 'wallet' : k === 'client' ? 'spark' : 'note') + '</span><button class="fl2" ' + a + '><span>' + esc(t) + (nm && k === 'lead' ? ' · ' + esc(nm) : '') + '</span><small class="num">' + (String(at).length > 10 ? hm(at) : '') + '</small></button></li>').join('') + '</ol>' + (ev.length > 7 ? '<p class="hint">ועוד ' + (ev.length - 7) + ' היום</p>' : '')
       : '<p class="empty">עוד לא קרה כלום היום.</p>') + '</section>';
 }
+/* ══ 💰 העמלות שלי (דן 16/12 — רמי): שעות × 45, מהירה / רכב 10% (20 בחודש → 15% רטרו) ממה שנגבה, ליד לנכס 300 + 1,500.
+   מחושב בשרת (/api/crm/center-pay, lib/rules/center-pay.ts) — הנציג לא רואה תנועות. + החתימות שלו + איפה כל תיק עומד ══ */
+const ymOf = (d) => String(d || today()).slice(0, 7);
+function payLoad(user, month) { const k = user + '|' + month; S.payData = S.payData || {}; if (S.payData[k] !== undefined) return; S.payData[k] = null;
+  fetch('/api/crm/center-pay?month=' + month + (S.isDan && user ? '&user=' + encodeURIComponent(user) : ''), { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.payData[k] = j; render(); }).catch(() => { S.payData[k] = { ok: false, error: 'השרת לא ענה' }; render(); }); }
+function payCard(user) {
+  if (!window.__harelServer || !user) return '';
+  const months = [ymOf(today()), ymOf(addDays(today().slice(0, 8) + '01', -1))], month = (S.f.payMonth && months.includes(S.f.payMonth)) ? S.f.payMonth : months[0];
+  payLoad(user, month); const J = (S.payData || {})[user + '|' + month];
+  const seg = '<div class="seg" role="group" aria-label="חודש">' + months.map((m) => '<button data-paymonth="' + m + '" aria-pressed="' + (m === month) + '">' + mLabel(m) + '</button>').join('') + '</div>';
+  const head = '<section class="card" id="payCard"><header><h2>💰 העמלות שלי</h2><span class="grow"></span>' + seg + '</header>';
+  if (!J) return head + '<p class="hint">מחשב…</p></section>';
+  if (!J.ok) return head + '<p class="hint" style="color:var(--open)">' + esc(J.error || 'לא נטען') + '</p></section>';
+  const P = J.pay, T = J.terms, kpi = (t, v, sub, tone) => '<div class="card kpi" style="border-inline-start:4px solid var(--' + tone + ')"><h3>' + t + '</h3><span class="v num m ' + tone + '">' + v + '</span><span class="hint">' + sub + '</span></div>';
+  const bar = Math.min(100, Math.round(P.quickDeals / T.quickTop * 100));
+  const STG = (d) => cStageLbl({ stage: d.stage, product: d.product, proc: d.proc, division: 'finance' }) || '—';
+  const kindT = { quick: '💳 מהירה / רכב', property: '🏠 ליד לנכס' };
+  const signed = J.deals.filter((d) => d.signedThisMonth), act = J.deals.filter((d) => d.status !== 'won' && !['lost', 'cancelled'].includes(d.status));
+  const row = (d) => '<tr><td class="wide"><b>' + esc(d.name) + '</b><div class="hint">' + kindT[d.kind] + (d.signedAt ? ' · נחתם ' + dLabel(dayOf(d.signedAt)) : '') + '</div></td><td><span class="pill committed">' + esc(STG(d)) + '</span></td><td>' +
+    (d.approval === 'approved' ? '<span class="pill actual">אושר</span>' : d.approval === 'rejected' ? '<span class="pill open">לא אושר</span>' : '<span class="pill expected">ממתין</span>') + '</td><td class="num">' + plain(d.collected) + (d.fee ? ' <span class="hint">מתוך ' + plain(d.fee) + '</span>' : '') + '</td></tr>';
+  const tbl = (rows, empty) => rows.length ? '<div class="scroll"><table><thead><tr><th>לקוח</th><th>איפה זה עומד</th><th>אישור</th><th>נגבה</th></tr></thead><tbody>' + rows.map(row).join('') + '</tbody></table></div>' : '<p class="empty">' + empty + '</p>';
+  return head + '<div class="grid4">' +
+      kpi('סה״כ ל' + mLabel(month), plain(P.total), 'שעות + עמלות', 'committed') +
+      kpi('שעות', plain(P.hoursPay), P.hours + ' שעות × ' + T.hourly + ' ₪ (שעון נוכחות)', 'actual') +
+      kpi('מהירה / רכב — ' + P.quickRate + '%', plain(P.quickPay), P.quickDeals + ' עסקאות נגבו · ' + plain(P.quickCollected) + ' לפני מע״מ', P.quickDeals ? 'actual' : 'expected') +
+      kpi('לידים לנכס', plain(P.propPay), P.propSigned + ' נחתמו × ' + T.propSign + ' · ' + P.propExecuted + ' בוצעו × ' + plain(T.propExec), P.propPay ? 'actual' : 'expected') + '</div>' +
+    '<div style="margin:10px 0 4px"><div class="hint">' + (P.toTop ? 'עוד <b>' + P.toTop + '</b> עסקאות החודש ל-' + T.quickPctTop + '% רטרו על כל עסקאות החודש' : '🎉 ' + T.quickPctTop + '% על כל עסקאות החודש') + '</div>' +
+      '<div style="height:8px;background:var(--sunk);border-radius:4px;overflow:hidden;margin-top:4px"><i style="display:block;height:100%;width:' + bar + '%;background:var(--committed)"></i></div></div>' +
+    (P.lines.length ? '<details><summary>איך זה חושב (' + P.lines.length + ')</summary><div class="scroll"><table><tbody>' + P.lines.map((l) => '<tr><td class="wide">' + esc(l.name) + ' <span class="hint">' + esc(l.what) + '</span></td><td class="num">' + (l.rate != null ? plain(l.base) + ' × ' + l.rate + '%' : '') + '</td><td class="num"><b>' + plain(l.amount) + '</b></td></tr>').join('') + '</tbody></table></div></details>' : '') +
+    '<h3 class="sec">✍️ החתימות שלי ב' + mLabel(month) + ' <span class="pill muted">' + signed.length + '</span></h3>' + tbl(signed, 'עוד לא נחתם החודש') +
+    '<h3 class="sec">📍 התיקים שלי — איפה הם עומדים <span class="pill muted">' + act.length + '</span></h3>' + tbl(act, 'אין תיקים פתוחים') +
+    '<p class="hint" style="margin:6px 0 0">עמלה על מהירה / רכב — רק על מה שנגבה בפועל, לפני מע״מ. הספירה מתאפסת בכל חודש. ' + J.leads.open + ' לידים פתוחים אצלך · ' + J.leads.hot + ' לידים רותחים שהעברת.</p></section>';
+}
+/* דן: העמלות של נציגי המוקד — אותו חישוב שהנציג רואה */
+function centerPayAdmin() {
+  if (!S.isDan || !window.__harelServer || isInvest()) return '';
+  const reps = (S.settings.users || []).filter((u) => !u.deletedAt && (userRole(u) === 'center' || u.leadSup)); if (!reps.length) return '';
+  const cur = reps.some((u) => userKey(u) === S.f.payUser) ? S.f.payUser : userKey(reps[0]);
+  return '<section class="card"><header><h2>עמלות נציגי מוקד</h2><span class="grow"></span><div class="seg" role="group" aria-label="נציג">' + reps.map((u) => '<button data-payuser="' + esc(userKey(u)) + '" aria-pressed="' + (userKey(u) === cur) + '">' + esc(u.label || u.username) + '</button>').join('') + '</div></header>' +
+    '<p class="hint" style="margin:0">45 ₪ לשעה לפי השעון · מהירה / רכב 10% ממה שנגבה לפני מע״מ, 20 עסקאות בחודש → 15% רטרו · ליד לנכס: 300 בחתימה + 1,500 בגבייה. אותו מסך שהנציג רואה ב"היום שלי".</p></section>' + payCard(cur);
+}
 function vDay() {
   const me = S.me.id, t0 = today();
   const d = S.days.get(dayId()) || null;
@@ -2364,7 +2405,7 @@ function vDay() {
   const sq = '<div class="lkpis dsq">' + lkpi('alert', 'משימות דחופות', '<span class="num">' + urgent.length + '</span>', urgent.length ? urgent.slice(0, 2).map((t) => esc(t.title)).join(' · ') + (urgent.length > 2 ? ' ועוד ' + (urgent.length - 2) : '') : 'אין דחוף כרגע', 'data-go="tasks:late"', false, urgent.length ? 'open' : '') +
     (S.isOwner ? lkpi('user', 'עובדים במשמרת', '<span class="num">' + onShift.length + '</span>', onShift.length ? onShift.map((a) => esc(a.label || a.key)).join(' · ') : 'אף אחד לא נכנס למשמרת', 'data-sqto="sqTeam"', false, onShift.length ? 'actual' : '') : '') +
     (S.isOwner || S.myKey === 'nissim' || apprP.length ? lkpi('check', S.isDan ? 'אישורים לדן' : 'ממתין לאישורך', '<span class="num">' + apprP.length + '</span>', apprP.length ? apprP.slice(0, 2).map((a) => esc(a.label || '')).join(' · ') : 'אין מה לאשר', 'data-sqto="sqAppr"', false, apprP.length ? 'expected' : '') : '') + '</div>';
-  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + callTodayCard() + sq + dayInboxCard() + qacts +
+  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
     '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' +
@@ -4926,8 +4967,11 @@ const leadTime = (l) => { const t = hm(leadAt(l)); return t && t !== '00:00' ? t
 /** מי רואה את הליד ברשימות: מוקד — שלו (וגם של הספק שלו שעוד לא שויכו); מי שהוגבל לספק — רק לידים של הספק (או שלו) */
 /* דן 14/12: "רמי עובד רק על אפטר יו" — users[].leadSup, נקרא בכל פעם (משתנה בלי כניסה מחדש) */
 const myLeadSup = () => { if (!S.myKey || S.isDan) return ''; const u = (S.settings.users || []).find((x) => userKey(x) === S.myKey && !x.deletedAt); return (u && u.leadSup) || ''; };
-const leadVisible = (l) => { const sup = myLeadSup();
-  if (S.isCenter) return l.resp === S.myKey || (!!sup && !l.resp && leadSupOf(l) === sup);
+/* דן 16/12: "לפתוח לרמי רק אפטר יו — כל מי שביקש 100K ומטה" — users[].leadMax (₪). סכום לא ידוע — לא נפתח לו */
+const myLeadMax = () => { if (!S.myKey || S.isDan) return 0; const u = (S.settings.users || []).find((x) => userKey(x) === S.myKey && !x.deletedAt); return Number((u && u.leadMax) || 0); };
+const underMax = (l, max) => { if (!max) return true; const a = leadFacts(l).amount; return a != null && a > 0 && a <= max; };
+const leadVisible = (l) => { const sup = myLeadSup(), max = myLeadMax();
+  if (S.isCenter) return l.resp === S.myKey || (!!sup && !l.resp && leadSupOf(l) === sup && underMax(l, max));
   return !sup || l.resp === S.myKey || leadSupOf(l) === sup; };
 async function leadPatch(id, patch, text, auto = false) {
   const l = S.leads.get(id); if (!l) return;
@@ -12373,7 +12417,7 @@ function vSettings() {
     '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span>' + (w ? '<button class="btn small" data-act="newLink">+ קישור</button>' : '') + '</header>' + linksBlock(false) + '</section>' +
     investSepCard() + '<div class="grid2">' + list('partnersRE', 'שותפי הר-אל השקעות', 'לחלוקת 33/33/33 ולרישום משיכות.') + list('partnersFin', 'שותפי הר-אל פתרונות', 'משיכות של דן; ניסים מקבל דרך מקדמות.') + '</div>' +
     '<div class="grid3">' + list('tags', 'תגיות לקוח', 'מופיעות כהצעה בכרטיס הלקוח.') + list('sources', 'מקורות הגעה', 'פייסבוק, המלצה, גוגל, שותף.') + list('platforms', 'פלטפורמות שיווק', 'נכנסות לבד מקובץ לידים שמועלה.') + '</div>' +
-    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + waOfficeCard() + leadApiCard() + vcStatusCard() + wiseCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + verifyScriptCard() + commRulesCard() + reCfgCard() +
+    myPwCard() + usersCard() + attSettingsCard() + procOwnersCard() + waBotCard() + waOfficeCard() + leadApiCard() + centerPayAdmin() + vcStatusCard() + wiseCard() + appraisersCard() + driveRootsCard() + pdfTplCard() + signTplCard() + statusSetsCard() + leadTaskCard() + callScriptCard() + verifyScriptCard() + commRulesCard() + reCfgCard() +
     (!S.isDan ? '' : '<section class="card"><header><h2>סיסמה</h2>' + (s.lock && s.lock.hash ? '<span class="pill actual">מוגדרת</span>' : '<span class="pill open">לא מוגדרת</span>') + '</header><p class="hint" style="margin:-4px 0 10px">נועלת את המערכת במכשיר אחרי 30 דקות בלי פעילות, ופותחת את "פרייבט". נשמר רק גיבוב — אי אפשר לשחזר את הסיסמה, רק להחליף.</p>' +
       (w ? '<form class="row" id="pwForm" autocomplete="off">' + (s.lock && s.lock.hash ? '<input class="f" type="password" id="pwOld" placeholder="סיסמה נוכחית" aria-label="סיסמה נוכחית" autocomplete="current-password">' : '') + '<input class="f" type="password" id="pwNew" placeholder="סיסמה חדשה (8 תווים לפחות)" aria-label="סיסמה חדשה" autocomplete="new-password"><button class="btn" type="submit">שמור סיסמה</button></form>' : '') + '</section>') +
     vAutomations() +
@@ -13094,6 +13138,13 @@ function usersCard() {
 }
 /* עמודה לכל אזור, שורה לכל משתמש. וי = רואה את האזור בתפריט ובדשבורד. כספים / לוח בקרה / הנה״ח — רק דן מסמן. */
 /* דן 14/12: "רמי עובד רק על אפטר יו" — users[].leadSup */
+const LEAD_MAX = [['', 'כל סכום'], ['50000', 'עד 50K'], ['100000', 'עד 100K'], ['150000', 'עד 150K'], ['200000', 'עד 200K']];
+const leadMaxSel = (u) => '<select class="f small" data-leadmax="' + esc(normUser(u.username)) + '" aria-label="' + esc((u.label || u.username) + ' — עד סכום') + '"' + (canManageUser(u) ? '' : ' disabled') + ' style="margin-top:4px">' +
+  LEAD_MAX.map(([v, t]) => '<option value="' + v + '"' + (String(u.leadMax || '') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>';
+document.addEventListener('change', async (e) => { const el = e.target && e.target.closest && e.target.closest('[data-leadmax]'); if (!el) return;
+  const us = S.settings.users || [], u = us.find((x) => normUser(x.username) === el.dataset.leadmax); if (!u || !S.canManageUsers || !canManageUser(u)) return toast('אין לך הרשאה לשנות את זה');
+  const rec = { ...u, setAt: stamp(), setBy: S.myKey || null }; if (el.value) rec.leadMax = Number(el.value); else delete rec.leadMax;
+  await write('settings/main', { users: us.map((x) => (x === u ? rec : x)) }, 'update'); toast((u.label || u.username) + ' — ' + (el.value ? 'רק לידים שביקשו עד ' + plain(Number(el.value)) : 'כל סכום')); });
 const leadSupSel = (u) => { const opts = [...new Set(['אפטר יו', 'אבינועם', ...monthlySups(), ...(u.leadSup ? [u.leadSup] : [])])], lock = !canManageUser(u);
   return '<select class="f small" data-leadsup="' + esc(normUser(u.username)) + '" aria-label="' + esc((u.label || u.username) + ' — לידים של ספק') + '"' + (lock ? ' disabled' : '') + '><option value="">הכל</option>' + opts.map((x) => '<option' + (u.leadSup === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>'; };
 document.addEventListener('change', async (e) => { const el = e.target && e.target.closest && e.target.closest('[data-leadsup]'); if (!el) return;
@@ -13107,7 +13158,7 @@ function permMatrix(us) {
     return '<td><input type="checkbox" data-perm="' + esc(normUser(u.username)) + '|' + k + '"' + (on ? ' checked' : '') + (lock ? ' disabled' : '') + ' aria-label="' + esc((u.label || u.username) + ' — ' + (AREAS.find((a) => a[0] === k) || [])[1]) + '"></td>'; };
   return '<h3 class="sec">הרשאות לפי אזור</h3><div class="scroll"><table class="permx"><thead><tr><th scope="col">משתמש</th>' + cols.map(([k, l]) => '<th scope="col"' + (DAN_GRANT.includes(k) ? ' class="dan"' : '') + '><button type="button" class="xlink" data-areainfo="' + k + '" title="' + esc(AREA_INFO[k].sees) + '" aria-label="' + esc(l) + ' — מה כוללת ההרשאה">' + esc(l) + (DAN_GRANT.includes(k) ? ' 🔒' : '') + ' ⓘ</button></th>').join('') + '<th scope="col" title="דן 14/12: עובד שעובד רק על ספק אחד (רמי — אפטר יו) רואה רק את הלידים שלו">לידים של ספק</th></tr></thead><tbody>' +
     '<tr><th scope="row">דן</th>' + cols.map(() => '<td><input type="checkbox" checked disabled aria-label="דן — הכל"></td>').join('') + '<td>הכל</td></tr>' +
-    us.map((u) => '<tr><th scope="row">' + esc(u.label || L.resp[u.resp] || u.username) + '<div class="hint">' + esc(ROLES[userRole(u)].label) + '</div></th>' + cols.map(([k]) => cell(u, k)).join('') + '<td>' + leadSupSel(u) + '</td></tr>').join('') +
+    us.map((u) => '<tr><th scope="row">' + esc(u.label || L.resp[u.resp] || u.username) + '<div class="hint">' + esc(ROLES[userRole(u)].label) + '</div></th>' + cols.map(([k]) => cell(u, k)).join('') + '<td>' + leadSupSel(u) + '<br>' + leadMaxSel(u) + '</td></tr>').join('') +
     '</tbody></table></div>' + areaGuide() + '<p class="hint" style="margin:4px 0 12px">שינוי נשמר מיד. התפריט והדשבורד של המשתמש נבנים לפי הווי שלו; השרת חוסם גם את הנתונים עצמם. 🔒 = רק דן נותן (כסף). פרייבט וסנכרון הבנק — דן בלבד, תמיד. "היום שלי" פתוח לכולם.</p>';
 }
 const areaLabel = (k) => k === 'private' ? 'פרייבט' : ({ day: 'היום שלי', service: 'פניות שירות', lenders: 'גופים ומימון', books: 'הנהלת חשבונות' })[k] || (AREAS.find((a) => a[0] === k) || [])[1] || k;
@@ -16869,6 +16920,8 @@ document.addEventListener('click', async (e) => {
     if (d.tv) { S.f.taskView = d.tv; return render(); }
     if (d.cview) { S.f.clientView = d.cview; return render(); }
     if (d.wisepush) { const v = String(d.wisepush), k = v.split(':')[0]; return wisePush(k, v.slice(k.length + 1)); }
+    if (d.paymonth) { S.f.payMonth = d.paymonth; return render(); }
+    if (d.payuser) { S.f.payUser = d.payuser; return render(); }
     if (d.ckind) { const cur = S.f.clientKinds || []; S.f.clientKinds = d.ckind === '*' ? [] : cur.includes(d.ckind) ? cur.filter((k) => k !== d.ckind) : [...cur, d.ckind];
       try { localStorage.setItem('harel-ckinds', JSON.stringify(S.f.clientKinds)); } catch (e) {} return render(); }
     if (d.clmgr != null || d.clmgrrow) { S.f.clientMgr = d.clmgrrow || d.clmgr || ''; S.f.clientView = 'mgr'; return render(); }
