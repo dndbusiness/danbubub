@@ -5824,6 +5824,8 @@ async function signSendRun(c, key, o) {
   }
   S.signLast = { client: c.id, title, links: r.links.map((l, i) => ({ ...l, name: signers[i].name })), warnings: r.warnings || [], mailReady: r.mailReady };
   S.signDocs = null; signLoad(c); setTimeout(() => signResult(c), 0); /* אחרי שהמגירה של השליחה המהירה נסגרת */
+  /* דן 17/12: נשלח הסכם הלוואה פרטית / רכב → גם הסיווג ב"הכר את הלקוח" והתהליך בכרטיס */
+  { const type = Object.keys(FIXED_DEFAULT).find((k) => FIXED_DEFAULT[k] === key); if (type === 'פרטית' || type === 'רכב') syncKindFromType(c.id, type).catch(() => {}); }
   return r;
 }
 /* "איך זה מגיע ללקוח" — אחרי שליחה / קישור חדש: לכל חותם הקישור, העתקה, וואטסאפ ומה קרה עם המייל */
@@ -14903,14 +14905,28 @@ const FUND_KB = [
 const pmt = (A, ratePct, years) => { const r = n(ratePct) / 1200, k = n(years) * 12; if (!A || !k) return 0; return r ? A * r / (1 - Math.pow(1 + r, -k)) : A / k; };
 const pv = (P, ratePct, years) => { const r = n(ratePct) / 1200, k = n(years) * 12; if (P <= 0 || !k) return 0; return r ? P * (1 - Math.pow(1 + r, -k)) / r : P * k; };
 /* ── "הכר את הלקוח" לפי סוג התיק: נכס / רכב / עסקי ── */
-const INTAKE_KIND = { property: 'נכס / משכנתא', car: 'רכב', business: 'עסקי' };
+const INTAKE_KIND = { property: 'נכס / משכנתא', car: 'רכב', business: 'עסקי', private: 'הלוואה פרטית' };
+/* דן 17/12: "אם לחצו בהסכמים על הלוואה פרטית — גם בסיווג של הלקוח יופיע שהתהליך הוא הלוואה פרטית; אותו דבר לרכב".
+   סוג ההסכם (🏠 / 💼 / 🚗 / 💳) ↔ סוג התיק ב"הכר את הלקוח" ↔ המוצר והציר בכרטיס הלקוח */
+const TYPE_KIND = { 'נכסים': 'property', 'עסקים': 'business', 'רכב': 'car', 'פרטית': 'private' };
+const TYPE_PRODUCT = { 'רכב': 'car_loan', 'פרטית': 'private_loan' }, TYPE_PROC = { 'רכב': 'car', 'פרטית': 'private' };
+async function syncKindFromType(id, type) {
+  const kind = TYPE_KIND[type]; if (!kind || !id) return;
+  const c = S.clients.get(id) || live(S.clients).find((k) => k.leadId === id) || null, ids = [...new Set([id, c && c.id, c && c.leadId].filter(Boolean))];
+  for (const iid of ids) { const x = S.intakes.get(iid); if (x ? x.kind !== kind : iid === id) await write('intakes/' + iid, { ...(x || { id: iid, clientId: iid, borrowers: [{}, {}], request: {}, property: {}, credit: {} }), id: iid, kind, ...(kind === 'business' ? { biz: { ...((x || {}).biz || {}), on: true } } : {}), updatedAt: stamp(), by: S.me.id }); }
+  if (c && TYPE_PRODUCT[type] && (c.product !== TYPE_PRODUCT[type] || procType(c) !== TYPE_PROC[type])) {
+    await write('clients/' + c.id, { ctype: type, product: TYPE_PRODUCT[type], ...(c.proc ? { proc: { ...c.proc, type: TYPE_PROC[type] } } : {}), updatedAt: stamp() }, 'update', { journal: true });
+    await logClient(c.id, TYPE_EMOJI[type] + ' התהליך: ' + (L.product[TYPE_PRODUCT[type]] || type) + ' — לפי ההסכם שנבחר').catch(() => {});
+  }
+}
 function intakeKind(x, id) {
   if (x && x.kind && INTAKE_KIND[x.kind]) return x.kind;
   const c = S.clients.get(id), l = S.leads.get(id) || (c && c.leadId && S.leads.get(c.leadId)), pt = c && c.proc && c.proc.type;
-  if (pt === 'car' || pt === 'business') return pt;
+  if (pt === 'car' || pt === 'business' || pt === 'private') return pt;
   if (c && ['car_loan', 'vehicle_lien'].includes(c.product)) return 'car';
+  if (c && c.product === 'private_loan') return 'private';
   if (c && ['business_nonbank', 'business_credit', 'state_guarantee'].includes(c.product)) return 'business';
-  const t = l ? leadType(l) : ''; if (t === 'רכב') return 'car'; if (t === 'עסקים') return 'business';
+  const t = (c && FIXED_TYPES.includes(c.ctype) && c.ctype) || (l ? leadType(l) : ''); if (t === 'רכב') return 'car'; if (t === 'עסקים') return 'business'; if (t === 'פרטית') return 'private';
   if (x && (((x.request || {}).purpose === 'business') || (x.biz || {}).on)) return 'business';
   return 'property';
 }
@@ -15591,7 +15607,7 @@ async function ikLeadSync(cid) {
   await write('intakes/' + cid, { ...x, id: cid, clientId: cid, freeText: r.text, leadNotesIn: r.done, updatedAt: stamp(), by: S.me.id, createdAt: x.createdAt || stamp(), createdBy: x.createdBy || S.me.id });
 }
 function intakeDoc(cid) { const x = S.intakes.get(cid) || { id: cid, clientId: cid, borrowers: [{}, {}], request: {}, property: {}, credit: {} }; return x.kind ? x : { ...x, kind: intakeKind(x, cid) }; }
-const hasProp = (x) => x.kind !== 'car' && (x.kind !== 'business' || !!(x.biz || {}).property);
+const hasProp = (x) => x.kind !== 'car' && (x.kind !== 'business' || !!(x.biz || {}).property) && (x.kind !== 'private' || !!x.privProp || n((x.property || {}).value) > 0);
 /* מי מולנו: לקוח בתפעול (clients) או מתעניין (leads) — עד החתימה על ההסכם הוא נשאר במתעניינים */
 function intakeWho(id) { const c = S.clients.get(id); if (c) return { c, lead: false }; const l = S.leads.get(id); return l ? { c: l, lead: true } : { c: null, lead: false }; }
 const contactOf = (x, c) => { const k = x.contact || {}; return { phone: k.phone ?? (c && c.phone) ?? '', email: k.email ?? (c && c.email) ?? '', source: k.source ?? (c && (c.campaign || (c.source === 'call' ? '' : c.source))) ?? '' }; };
@@ -15642,7 +15658,7 @@ async function intakeDocsMail(id) {
   const r = await sendMail({ to: [k.email], subject: 'רשימת מסמכים — הר-אל פתרונות מימון', html: docsHtml(x, c && c.name, false), text: docsText(x, c && c.name), kind: 'intake_docs', ref: id });
   if (r.ok) { await write('intakes/' + id, { ...x, id, clientId: id, docsSentAt: stamp(), updatedAt: stamp() }); toast('נשלח ל-' + k.email); } else toast(r.why);
 }
-const productOf = (x) => { const R = x.request || {}, bank = x.track === 'bank'; if (x.kind === 'car') return 'car_loan'; if (x.kind === 'business') return ((x.biz || {}).pick || {}).fund === 'state' ? 'state_guarantee' : bank ? 'business_credit' : 'business_nonbank'; if (R.purpose === 'refinance') return 'refinance'; if (R.purpose === 'business') return bank ? 'business_credit' : 'business_nonbank'; if (bank) return R.purpose === 'renovation' ? 'renovation_loan' : 'new_mortgage'; return 'nonbank_mortgage'; };
+const productOf = (x) => { const R = x.request || {}, bank = x.track === 'bank'; if (x.kind === 'car') return 'car_loan'; if (x.kind === 'private') return 'private_loan'; if (x.kind === 'business') return ((x.biz || {}).pick || {}).fund === 'state' ? 'state_guarantee' : bank ? 'business_credit' : 'business_nonbank'; if (R.purpose === 'refinance') return 'refinance'; if (R.purpose === 'business') return bank ? 'business_credit' : 'business_nonbank'; if (bank) return R.purpose === 'renovation' ? 'renovation_loan' : 'new_mortgage'; return 'nonbank_mortgage'; };
 /* חתם על הסכם → נכנס לתפעול: לקוח עם שכ״ט, מטרות, התניות וצ׳קליסט מסמכים. לקוח קיים → מעדכן את הכרטיס. */
 async function intakeSign(id, ok = false) {
   const { c, lead } = intakeWho(id); if (!c) return;
@@ -15817,6 +15833,10 @@ function vIntake(cid) {
       inp('request.rate', 'ריבית משוערת %', R.rate, 'number', 'step="0.1" style="width:80px" placeholder="8"') + chk('request.balloon', 'בלון', R.balloon) +
       (R.balloon ? pick('request.balloonMonths', 'תקופת בלון', { 12: 'שנה', 18: 'שנה וחצי', 24: 'שנתיים' }, String(R.balloonMonths || '')) : '') + '</div></section>';
   const reqSec = '<section class="card"><header><h2>מבנה ההלוואה</h2></header><div class="row">' + inp('request.years', 'תקופה (שנים)', R.years, 'number', 'style="width:80px" placeholder="5"') + inp('request.rate', 'ריבית משוערת %', R.rate, 'number', 'step="0.1" style="width:80px" placeholder="8"') + pick('track', 'מסלול', IK.track, x.track || 'nonbank') + '</div><p class="hint" style="margin:0">הסכום — מ"פרטי העסק". יש נכס לשעבוד? סמן שם, ויופיעו שווי הנכס והגופים החוץ-בנקאיים.</p></section>';
+  /* הלוואה פרטית לכל מטרה (דן 17/12): הסכום, המטרה והמבנה — בלי חובת נכס */
+  const privSec = '<section class="card"><header><h2>💳 הלוואה פרטית — הבקשה</h2></header><div class="row">' + inp('request.amount', 'סכום מבוקש', R.amount, 'number', 'step="1000"') + pick('request.purpose', 'מטרת ההלוואה', IK.purpose, R.purpose) +
+    inp('request.years', 'תקופה (שנים)', R.years, 'number', 'style="width:80px" placeholder="5"') + inp('request.rate', 'ריבית משוערת %', R.rate, 'number', 'step="0.1" style="width:80px" placeholder="11"') + '</div>' +
+    '<div class="row">' + chk('privProp', 'יש נכס שאפשר לשעבד', x.privProp) + '</div></section>';
   const form = (w ? '<p class="hint" style="margin:0 0 6px">נשמר אוטומטית בכל שינוי — גם תוך כדי הקלדה · <span id="ikSaved">' + (x.updatedAt ? 'עודכן ' + dLabel(dayOf(x.updatedAt)) + ' ' + hm(x.updatedAt) : '') + '</span></p>' : '') +
     '<div class="seg" role="group" aria-label="סוג התיק" style="margin-bottom:10px">' + Object.entries(INTAKE_KIND).map(([k, t]) => '<button data-ikind="' + k + '" aria-pressed="' + (KD === k) + '"' + (w ? '' : ' disabled') + '>' + t + '</button>').join('') + '</div>' + ikSupplierNote(x) + ikFreeCard(x, w, cid) +
     '<section class="card"><header><h2>פרטי קשר</h2></header><div class="row">' + inp('contact.phone', 'טלפון', K.phone, 'tel', 'inputmode="tel"') + inp('contact.email', 'מייל', K.email, 'email') + inp('contact.source', 'מאיפה הגיע', K.source, 'text') + '</div></section>' +
@@ -15829,7 +15849,7 @@ function vIntake(cid) {
         '<tr><td>מתוכן ייסגרו בעסקה</td><td>' + cell('oblPaidOff', x.oblPaidOff) + '</td><td>' + cell('balPaidOff', x.balPaidOff, '1000') + '</td></tr>' +
         '<tr class="tot"><td>נשאר אחרי העסקה</td><td class="num">' + plain(C.obl) + '</td><td class="num">' + plain(C.debt - C.paidBal) + '</td></tr></tbody></table></div></section>' +
     repCard(x, w) + /* עו״ש לאקסל — בכרטיס הלקוח ← "ניתוחים וכלים" (דן, 21/10) */
-    (KD === 'car' ? carCard(x, w) : KD === 'business' ? bizCard(x, w, true) + (hasProp(x) ? propSec() : reqSec) : propSec()) +
+    (KD === 'car' ? carCard(x, w) : KD === 'business' ? bizCard(x, w, true) + (hasProp(x) ? propSec() : reqSec) : KD === 'private' ? privSec + (hasProp(x) ? propSec() : '') : propSec()) +
     '<section class="card"><header><h2>דירוג והתנהלות בנקאית</h2></header><div class="row">' + pick('credit.bdi', 'דירוג BDI', IK.bdi, cr.bdi) + inp('credit.mortReturns', 'חזרות משכנתא ב-12 חודשים', cr.mortReturns, 'number', 'min="0" step="1" style="width:80px"') + chk('credit.checks', 'חזרות צ׳קים בודדות', cr.checks) + '</div><div class="row">' +
       '<span class="hint">חמור:</span>' + chk('credit.restricted', 'חשבון מוגבל', cr.restricted) + chk('credit.execution', 'תיקים בהוצל״פ', cr.execution) + chk('credit.bankruptcy', 'פשיטת רגל / כינוס', cr.bankruptcy) + '</div>' +
       area('credit.notes', 'הערות על ההתנהלות', cr.notes, 'למשל: פיגור בהלוואה ב-2024, הוסדר') + '</section>' +
@@ -16696,7 +16716,8 @@ document.addEventListener('click', async (e) => {
     if (d.signprep) { const F = (S.signForm = S.signForm || {}); F[d.signprep] = { ...(F[d.signprep] || {}), open: true }; render(); const det = $('signdet'); if (det) { det.open = true; det.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if ((d.leadctype || d.leadfee) && S.view.clientId && S.leads.has(S.view.clientId)) { const l = S.leads.get(S.view.clientId), F = (S.signForm = S.signForm || {});
       F[l.id] = { ...(F[l.id] || {}), open: true, ...(d.leadctype ? { tpl: undefined, signers: undefined } : {}) };
-      await write('leads/' + l.id, d.leadctype ? { ctype: d.leadctype, updatedAt: stamp() } : { sign: { ...(l.sign || {}), feeMode: d.leadfee }, updatedAt: stamp() }, 'update'); return render(); }
+      await write('leads/' + l.id, d.leadctype ? { ctype: d.leadctype, updatedAt: stamp() } : { sign: { ...(l.sign || {}), feeMode: d.leadfee }, updatedAt: stamp() }, 'update');
+      if (d.leadctype) await syncKindFromType(l.id, d.leadctype).catch(() => {}); return render(); }
     if (d.signcopy !== undefined && S.signLast) { const l = S.signLast.links[Number(d.signcopy)]; if (l && l.id) signShared(l.id, 'copy'); return l ? copyText(l.url, 'הקישור הועתק') : null; }
     if (d.signstate) { S.f.signState = d.signstate; return render(); }
     if (d.signkind) { S.f.signKind = d.signkind; return render(); }
