@@ -52,7 +52,7 @@ try {
   /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
   await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
   saved = await page.evaluate(() => ({ notifyPhones: S.settings.notifyPhones || {}, ownerPhone: S.settings.ownerPhone || '', ownerEmail: S.settings.ownerEmail || '', waOwnerOff: !!S.settings.waOwnerOff, waQuick: S.settings.waQuick || [] }))
-  await page.evaluate(async ([C1, C2, C3, PC1, STAFF, OWNER]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'submitted', fee: 1000, tags: [], log: [] }
+  await page.evaluate(async ([C1, C2, C3, PC1, STAFF, OWNER]) => { const base = { createdAt: stamp(), updatedAt: stamp(), division: 'finance', status: 'open', stage: 'submitted', fee: 1000, tags: [], log: [], scans: [], docs: [], waDocs: [] } /* מזהים קבועים: כתיבה מלאה לא מורידה שדות (דן 17/12) — מאפסים במפורש */
     await write('clients/' + C1, { id: C1, name: 'אורית בדיקתוואטס', phone: PC1, email: 'orit-e2e@example.com', ...base })
     await write('clients/' + C2, { id: C2, name: 'יוסי מסמכיםבדיקה', phone: '0543330001', ...base })
     await write('clients/' + C3, { id: C3, name: 'יוסי מסמכיםבדיקה שני', phone: '0543330002', ...base })

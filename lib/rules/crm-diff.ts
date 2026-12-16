@@ -81,10 +81,17 @@ export function mergeAppendOnly(prev: unknown, next: unknown, byId = false): unk
   }).map(([e]) => e)
 }
 
-/** המסמך שיישמר: next, עם מה שאסור שייעלם מ-prev */
-export function protectDoc(prev: Doc | null | undefined, next: Doc): Doc {
+/** לידים ולקוחות (שם נמצא האובדן — היסטוריה, שיחות, שיוך): כתיבה מלאה (set) לא מורידה שדה. להוריד = null / ריק במפורש (נרשם כשינוי).
+    לא בשאר האוספים: שם מסמכים במזהה קבוע (אישור, שכר, התחייבות) נכתבים מחדש בכוונה כדי לאפס מצב */
+const DEL_KEYS = new Set(['deletedAt', 'deletedBy', 'deleteApprovedBy'])
+export const KEEP_ABSENT = new Set(['leads', 'clients'])
+
+/** המסמך שיישמר: next, עם מה שאסור שייעלם מ-prev. keepAbsent — כל שדה שהיה ולא נשלח נשאר (set בנתונים עסקיים) */
+export function protectDoc(prev: Doc | null | undefined, next: Doc, keepAbsent = false): Doc {
   if (!prev) return next
   const out: Doc = { ...next }
+  /* "נמחק" לא נשמר מעצמו: כתיבה מלאה = יצירה מחדש (מסמך שנמחק ונוצר שוב באותו מזהה — נוכחות, "הכר את הלקוח", שכר) */
+  if (keepAbsent) for (const [k, v] of Object.entries(prev)) if (!(k in out) && v !== undefined && !DEL_KEYS.has(k)) out[k] = v
   for (const k of SERVER_KEYS) if (!(k in out) && prev[k] !== undefined && !isEmpty(prev[k])) out[k] = prev[k]
   for (const k of APPEND_ONLY) if (k in out) out[k] = mergeAppendOnly(prev[k], out[k], k === 'calls')
   return out

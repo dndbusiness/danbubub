@@ -23,7 +23,7 @@ const DENY = new Set(['deletedAt', 'deletedBy', 'restoredAt', 'restoredFrom', 'r
   'match', 'sim', 'off', 'likeText', 'desc', 'date', 'wh', 'src', 'manager', 'leadSup', 'leadMax', 'ref', 'legacy', '_label',
   'lock', 'locked', 'draft', 'pending', 'busy', 'alarm', 'snooze', 'followUp', 'dupOf', 'warm', 'waSent', 'unread', 'readAt', 'lastSeen', 'lastActive', 'syncedAt', 'sheetNote'])
 /** שדות מצב — משתנים בכוונה (סטטוס, ניסיונות, שיוך, אישור תשלום…). לא מוחזרים אוטומטית; מוצגים לדן להחלטה ידנית (↺ במסך) */
-export const STATE = new Set(['stage', 'stageAt', 'status', 'sub', 'tries', 'resp', 'assignedAt', 'assignedBy', 'approval', 'proc', 'hot', 'payConf',
+export const STATE = new Set(['stage', 'status', 'sub', 'tries', 'resp', 'approval', 'proc', 'hot', 'payConf',
   'creditState', 'creditRequestedAt', 'creditApprovedAt', 'sign', 'returns', 'wonAt', 'lostAt', 'closedAt', 'paid', 'paidAt', 'done', 'doneAt', 'doneTx', 'archivedAt', 'hold', 'holdAt'])
 const ARR = ['log', 'stHist', 'calls'] as const
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length)

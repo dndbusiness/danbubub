@@ -95,8 +95,8 @@ export async function POST(req: Request) {
   const [a] = await sql<{ row_id: string; data: Record<string, unknown> | null }[]>`
     select row_id, old_value->'data' as data from audit_log where id = ${auditId}::bigint and table_name = 'crm_docs'`
   if (!a?.data || typeof a.data !== 'object') return Response.json({ code: 'not_found', message: 'אין גרסה קודמת לשינוי הזה' }, { status: 404 })
-  const data = { ...a.data, restoredAt: new Date().toISOString(), restoredFrom: auditId }
-  delete (data as Record<string, unknown>).deletedAt
+  /* כתיבה מלאה לא מורידה שדות (נתונים עסקיים) — לכן "לא נמחק" נכתב במפורש */
+  const data = { ...a.data, deletedAt: null, deletedBy: null, restoredAt: new Date().toISOString(), restoredFrom: auditId }
   const r = await writeDoc(a.row_id, 'set', data, { by: s.k, via: 'restore' })
   return Response.json({ ok: true, path: a.row_id, seq: r.seq })
 }
