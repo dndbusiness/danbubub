@@ -1,5 +1,5 @@
 import { effectiveSession } from '@/lib/crm/auth'
-import { finSnapshotDiff } from '@/lib/crm/fin-snapshot'
+import { finSnapshotAt, finSnapshotDiff } from '@/lib/crm/fin-snapshot'
 import { writeDoc } from '@/lib/crm/store'
 import { sql } from '@/lib/db'
 
@@ -20,6 +20,8 @@ export async function GET(req: Request) {
   if (s?.r !== 'owner') return Response.json({ code: 'permission_denied', message: 'רק דן' }, { status: 403 })
   const day = new URL(req.url).searchParams.get('at') || '2026-11-24'
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return Response.json({ code: 'invalid_argument', message: 'תאריך YYYY-MM-DD' }, { status: 400 })
+  /* full=1: כל מסמכי הכספים וההגדרות כמו שהיו — הדף מחשב מהם את אותו מצב חשבון ומשווה שורה מול שורה להיום */
+  if (new URL(req.url).searchParams.get('full') === '1') return Response.json({ at: day, ...(await finSnapshotAt(day + 'T23:59:00+02:00')) })
   const d = await finSnapshotDiff(day + 'T23:59:00+02:00')
   const names = new Map((await sql<{ id: string; name: string }[]>`select doc_id as id, data->>'name' as name from crm_docs where coll = 'clients'`).map((r) => [r.id, r.name]))
   const nm = (x: Doc | null) => x && x.clientId ? names.get(String(x.clientId)) ?? '' : ''

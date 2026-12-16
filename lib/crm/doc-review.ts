@@ -19,7 +19,7 @@ import { isCreditReport, itemFrom, mergeItems, needsAnalysis, revOf, summaryHtml
 
 type Doc = Record<string, unknown>
 const FOLDER = 'application/vnd.google-apps.folder', GDOC = 'application/vnd.google-apps.document'
-const SCAN_EVERY_MS = 2 * 3600e3, CLOSED = new Set(['lost', 'cancelled', 'done', 'completed', 'closed', 'won'])
+const SCAN_EVERY_MS = 2 * 3600e3, CLOSED = new Set(['lost', 'cancelled', 'rejected', 'done', 'completed', 'closed', 'won'])
 const isFolderId = (v: unknown) => typeof v === 'string' && /^[\w-]{20,}$/.test(v)
 
 async function gapi(token: string, url: string, init: RequestInit = {}, fetchImpl: typeof fetch = fetch): Promise<Response> {

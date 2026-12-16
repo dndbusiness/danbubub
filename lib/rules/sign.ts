@@ -28,6 +28,8 @@ export function escapeHtml(s: string): string {
 
 export type FieldValue = string | number | null | undefined
 
+/** דן 17/12: "שלא יהיה חייב מייל בהחתמה" — שדות שתמיד רשות, גם כשבנוסח כתוב {{client_email}} בלי "?" */
+export const ALWAYS_OPTIONAL = new Set(['client_email'])
 const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_]+)(\?)?\s*\}\}/g
 const BLANK = '__________'
 
@@ -48,7 +50,7 @@ export function renderAgreement(template: string, fields: Record<string, FieldVa
   const empty = (k: string) => { const v = fields[k]; return v === null || v === undefined || String(v).trim() === '' }
   const fill = (line: string) => escapeHtml(line).replace(PLACEHOLDER, (_m, key: string, opt?: string) => {
     const v = fields[key]
-    if (v === null || v === undefined || String(v).trim() === '') { if (opt) return '—'; missing.add(key); return BLANK }
+    if (v === null || v === undefined || String(v).trim() === '') { if (opt || ALWAYS_OPTIONAL.has(key)) return '—'; missing.add(key); return BLANK }
     return '<b>' + escapeHtml(String(v)) + '</b>'
   })
   const out: string[] = []
@@ -63,7 +65,7 @@ export function renderAgreement(template: string, fields: Record<string, FieldVa
     if (line === PAGE_BREAK) { flushPara(); flushList(); out.push(PAGE_BREAK_HTML); continue }
     /* שורה שכל השדות בה רשות וכולם ריקים (בן/בת זוג, ערב) — לא מוצגת בכלל, במקום "—, ת״ז —" */
     const ph = [...line.matchAll(PLACEHOLDER)]
-    if (ph.length && ph.every((m) => m[2] && empty(m[1] ?? ''))) continue
+    if (ph.length && ph.every((m) => (m[2] || ALWAYS_OPTIONAL.has(m[1] ?? '')) && empty(m[1] ?? ''))) continue
     if (line.startsWith('# ')) { flushPara(); flushList(); out.push('<h2>' + fill(line.slice(2)) + '</h2>'); continue }
     if (line.startsWith('- ')) { flushPara(); list.push(fill(line.slice(2))); continue }
     flushList(); para.push(fill(line))
@@ -82,7 +84,7 @@ export function templateFields(template: string): string[] {
 /** השדות שחובה למלא — שדה שמופיע בנוסח רק כ-{{שדה?}} לא נכלל. */
 export function requiredFields(template: string): string[] {
   const req: string[] = []
-  for (const m of String(template ?? '').matchAll(PLACEHOLDER)) { const k = m[1] ?? ''; if (k && !m[2] && !req.includes(k)) req.push(k) }
+  for (const m of String(template ?? '').matchAll(PLACEHOLDER)) { const k = m[1] ?? ''; if (k && !m[2] && !ALWAYS_OPTIONAL.has(k) && !req.includes(k)) req.push(k) }
   return req
 }
 
