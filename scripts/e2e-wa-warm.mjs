@@ -40,7 +40,7 @@ try {
   await sql`insert into settings (key, value, description) values ('crm_mode', ${sql.json('live')}, 'e2e') on conflict (key) do update set value = excluded.value`
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
   /* שעות השקט ללקוחות (דן 14/12) כבויות בבדיקה הזו — היא בודקת הודעות אוטומטיות בכל שעה; שעות השקט עצמן: e2e-wa-quiet.mjs */
-  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' } }, 'update'))
+  await page.evaluate(() => write('settings/main', { waQuiet: { from: '00:00', to: '00:00' }, waApproval: false /* דן 17/12: באישור — נבדק ב-e2e-wa-approve */ }, 'update'))
   saved = await page.evaluate(() => ({ waRamp: S.settings.waRamp || null, warm: S.settings.warm || null, waBot: S.settings.waBot || null }))
   await page.evaluate(async ([L1, L2, P1, P2]) => {
     const old = new Date(Date.now() - 20 * 864e5).toISOString()

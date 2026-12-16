@@ -1709,7 +1709,7 @@ const L = {
 };
 const STAGE_ORDER = Object.keys(L.stage);
 const LEAD_STAGES = Object.keys(L.leadStage);
-const COLL = ['stmts', 'kaveretPool', 'attendance', 'contacts', 'clients', 'transactions', 'tasks', 'leads', 'expenses', 'links', 'lenders', 'campaigns', 'tickets', 'team', 'days', 'planned', 'outbox', 'runs', 'files', 'private', 'payroll', 'intakes', 'approvals', 'reTx', 'reExpenses', 'rePlanned', 'leadBills', 'valuations', 'devRequests', 'calls', 'waMsgs', 'waChats', 'waJourneyQ'];
+const COLL = ['stmts', 'kaveretPool', 'attendance', 'contacts', 'clients', 'transactions', 'tasks', 'leads', 'expenses', 'links', 'lenders', 'campaigns', 'tickets', 'team', 'days', 'planned', 'outbox', 'runs', 'files', 'private', 'payroll', 'intakes', 'approvals', 'reTx', 'reExpenses', 'rePlanned', 'leadBills', 'valuations', 'devRequests', 'calls', 'waMsgs', 'waChats', 'waJourneyQ', 'waApprove'];
 
 /* ── מצב ─────────────────────────────────────────────────────────────────── */
 const S = {
@@ -2405,7 +2405,7 @@ function vDay() {
   const sq = '<div class="lkpis dsq">' + lkpi('alert', 'משימות דחופות', '<span class="num">' + urgent.length + '</span>', urgent.length ? urgent.slice(0, 2).map((t) => esc(t.title)).join(' · ') + (urgent.length > 2 ? ' ועוד ' + (urgent.length - 2) : '') : 'אין דחוף כרגע', 'data-go="tasks:late"', false, urgent.length ? 'open' : '') +
     (S.isOwner ? lkpi('user', 'עובדים במשמרת', '<span class="num">' + onShift.length + '</span>', onShift.length ? onShift.map((a) => esc(a.label || a.key)).join(' · ') : 'אף אחד לא נכנס למשמרת', 'data-sqto="sqTeam"', false, onShift.length ? 'actual' : '') : '') +
     (S.isOwner || S.myKey === 'nissim' || apprP.length ? lkpi('check', S.isDan ? 'אישורים לדן' : 'ממתין לאישורך', '<span class="num">' + apprP.length + '</span>', apprP.length ? apprP.slice(0, 2).map((a) => esc(a.label || '')).join(' · ') : 'אין מה לאשר', 'data-sqto="sqAppr"', false, apprP.length ? 'expected' : '') : '') + '</div>';
-  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
+  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
     '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' +
@@ -2429,6 +2429,26 @@ function vDay() {
     '<section class="card"><header><h2>התיקים שלך — איפה כל אחד עומד</h2><span class="hint">הצעד הבא נקבע בסגירת היום</span></header>' + clientTable(cases.sort((a, b) => clientMoney(b).open - clientMoney(a).open), true) + '</section>' +
     (S.isCenter ? '' : '<section class="card"><header><h2>מערכות החברה</h2><span class="grow"></span><button class="btn small ghost" data-go="settings">ניהול ←</button></header>' + linksBlock(true) + '</section>') + '</div>';
 }
+
+/* ── דן 17/12: "שלא ישלח וואטסאפ ללקוח באוטומציה — רק כאשר מאשרים את ההודעה: אני, רמי, ניסים או הדס".
+   כל הודעה אוטומטית ללקוח / ליד (בוט, "קיבלנו", חימום, פולו אפ, פתיחה) מחכה כאן (waApprove, נכתב בשרת). ✓ שלח (אפשר לערוך) / ✕ דלג ── */
+const waCanApprove = () => !!(S.isOwner || ['dan', 'rami', 'nissim', 'hadas'].includes(S.myKey) || ((S.settings.waApprovers || []).includes(S.myKey)) || /^(רמי|ניסים|הדס)(\s|$)/.test(whoAmI() || ''));
+const waApprovePending = () => live(S.waApprove || new Map()).filter((q) => q.status === 'pending').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+function waApproveCard() {
+  if (!window.__harelServer || !waCanApprove()) return ''; const Q = waApprovePending(); if (!Q.length) return '';
+  const lim = S.f.waApLim || 8, who = (q) => { const c = q.clientId && S.clients.get(q.clientId), l = q.leadId && S.leads.get(q.leadId); return (c && c.name) || (l && l.name) || q.name || q.phone; };
+  return '<section class="card" id="waApprove" style="border-inline-start:4px solid var(--expected)"><header><h2>💬 הודעות ללקוחות — ממתינות לאישור</h2><span class="pill expected">' + Q.length + '</span><span class="grow"></span><span class="hint">שום הודעה אוטומטית לא יוצאת ללקוח בלי אישור (דן / רמי / ניסים / הדס)</span></header>' +
+    Q.slice(0, lim).map((q) => '<div style="border-top:1px solid var(--border);padding:8px 0"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><b><bdi>' + esc(who(q)) + '</bdi></b><span class="hint num" dir="ltr">' + esc(q.phone || '') + '</span><span class="pill muted">' + esc(q.why || 'אוטומטית') + '</span><span class="hint">' + (q.createdAt ? dLabel(dayOf(q.createdAt)) + ' ' + hm(q.createdAt) : '') + '</span></div>' +
+      '<textarea class="f" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px" data-waaptext="' + esc(q.id) + '" aria-label="נוסח ההודעה">' + esc(q.text || '') + '</textarea>' +
+      '<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn small primary" data-waap="' + esc(q.id) + '">✓ שלח</button><button class="btn small ghost" data-waskip="' + esc(q.id) + '">✕ דלג</button>' + (q.clientId ? '<button class="btn small ghost" data-client="' + esc(q.clientId) + '">לכרטיס</button>' : q.leadId ? '<button class="btn small ghost" data-leadopen="' + esc(q.leadId) + '">לליד</button>' : '') + '</div></div>').join('') +
+    (Q.length > lim ? '<button class="btn small ghost" data-act="waApMore">עוד ' + (Q.length - lim) + '</button>' : '') + '</section>';
+}
+async function waApDecide(id, send, el) {
+  const ta = document.querySelector('[data-waaptext="' + CSS.escape(id) + '"]'); if (el) el.disabled = true;
+  const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: send ? 'approve' : 'skipApprove', id, ...(send && ta ? { text: ta.value } : {}) }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור לשרת' }));
+  if (el) el.disabled = false; toast(r.ok ? (send ? 'נשלח ✓' : 'דולג') : 'לא בוצע: ' + (r.error || ''), 5000);
+}
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-waap],[data-waskip]'); if (!b) return; e.stopPropagation(); waApDecide(b.dataset.waap || b.dataset.waskip, !!b.dataset.waap, b); }, true);
 
 /* ── מצב יום: פניות מלקוחות ב-48 השעות האחרונות (דן 30/11) — מיילים בתיבה המחוברת + וואטסאפ המשותף, כניסה ישירה לשיחה ── */
 const INBOX_HOURS = 48;
@@ -3358,7 +3378,7 @@ function vClient(id) {
         (w ? '<button class="btn small ghost" data-act="addTag">+ תגית</button>' : '') +
         '</div>' + (st0 ? '<div class="chm hint">' + esc(st0[ci0][1]) + ' · שלב ' + (ci0 + 1) + ' מתוך ' + st0.length + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>' : '') + '</div>' +
       '<div class="chacts">' + (wa0 ? '<button class="btn wa" data-wacli="' + esc(c.id) + '" title="הודעה ללקוח — נוסח מוכן או חופשי, עריכה, שליחה ורישום בכרטיס">' + IC('wa') + 'וואטסאפ</button>' : '') + (c.phone ? '<a class="btn call chcall" href="tel:' + esc(normPhone(c.phone)) + '">' + IC('call') + 'חיוג</a>' + vcBtn(c.phone, true, 'client:' + c.id) : '') +
-        (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
+        (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w && procType(c) !== 'private' /* דן 17/12: בהלוואה מהירה אין "הכר את הלקוח" — רק הפרטים */ ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
       (st0 ? '<div class="chprog" aria-hidden="true">' + st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('') + '</div>' : '') +
       '</section>' + caseSummaryCard(c) + '<section class="card chmgmt" aria-label="ניהול התיק">' + '<div class="row">' + (S.canTask ? '<button class="btn ' + ((fileOf(c.id) || {}).needsDan ? 'danger' : 'ghost') + '" data-needsdan="' + esc(c.id) + '">' + ((fileOf(c.id) || {}).needsDan ? (S.isDan ? '✓ אישרתי' : 'ממתין לאישור דן ✕') : 'לאישור דן') + '</button>' : '') +
         (w ? sel('cResp', 'אחראי', [['', 'בלי אחראי'], ...(() => { const es = respEntries(c.division || 'finance'); return c.resp && !es.some(([k]) => k === c.resp) ? [...es, [c.resp, L.resp[c.resp] || c.resp]] : es; })()], c.resp || '') + sel('cApproval', 'אישור', Object.entries(L.approval), c.approval || 'pending') + sel('cStage', 'שלב', STAGE_ORDER.filter((k) => !isShortCase(c) || SHORT_STAGE_LBL[k]).map((k) => [k, cStageLbl(c, k)]), c.stage) +
@@ -5827,6 +5847,7 @@ async function signSendRun(c, key, o) {
     r = await signApi('/api/sign', { ...common, title: nt ? title + ' + שטר חוב' : title, template: body, category: tpl.category, templateKey: tpl.key, lender: tpl.lender || null, perSigner: !!tpl.perSigner, fields, signers });
   }
   S.signLast = { client: c.id, title, links: r.links.map((l, i) => ({ ...l, name: signers[i].name })), warnings: r.warnings || [], mailReady: r.mailReady };
+  if (c._lead) leadSignSnap(c.id, r.envelopeId, null).catch(() => {});
   S.signDocs = null; signLoad(c); setTimeout(() => signResult(c), 0); /* אחרי שהמגירה של השליחה המהירה נסגרת */
   /* דן 17/12: נשלח הסכם הלוואה פרטית / רכב → גם הסיווג ב"הכר את הלקוח" והתהליך בכרטיס */
   { const type = Object.keys(FIXED_DEFAULT).find((k) => FIXED_DEFAULT[k] === key); if (type === 'פרטית' || type === 'רכב') syncKindFromType(c.id, type).catch(() => {}); }
@@ -5921,6 +5942,28 @@ const leadSignObj = (l) => { const S0 = l.sign || {};
     ...(S0.feeMode === 'fixed' ? (n(S0.feeFixed) > 0 ? { fee: n(S0.feeFixed), feePct: 0 } : {}) : n(S0.feePct) > 0 ? { feePct: n(S0.feePct) / 100, ...(n(S0.amount) > 0 ? { fee: Math.round(n(S0.amount) * n(S0.feePct) / 100) } : {}) } : {}), _lead: true }; };
 const signPhones = (c, st) => !!(c.phone || ((st && st.signers) || []).some((x) => x.on !== false && x.phone));
 const TYPE_EMOJI = { 'נכסים': '🏠', 'עסקים': '💼', 'רכב': '🚗', 'פרטית': '💳' };
+/* דן 17/12: "השכ״ט לפי הטופס — כמה שהחתימו אותו". ברגע השליחה נשמר בליד מה נשלח (סכום, אחוז / סכום קבוע, סוג);
+   כשהחותם האחרון חותם על ההסכם השרת פותח ממנו את כרטיס הלקוח עם השכ״ט הצפוי (lib/crm/lead-signed.ts) */
+async function leadSignSnap(id, envId, fe) {
+  const l = S.leads.get(id); if (!l || !envId) return; const S0 = l.sign || {};
+  const snap = fe ? { amount: fe.amount || null, feeMode: fe.type === 'fixed' ? 'fixed' : 'pct', feePct: fe.pct || null, feeFixed: fe.type === 'fixed' ? fe.fixed || null : null, ctype: leadType(l) || null }
+    : { amount: n(S0.amount) || null, feeMode: S0.feeMode === 'fixed' ? 'fixed' : 'pct', feePct: n(S0.feePct) || null, feeFixed: n(S0.feeFixed) || null, ctype: leadType(l) || null };
+  await write('leads/' + id, { signSnap: { ...(l.signSnap || {}), [envId]: { ...snap, at: stamp() } }, updatedAt: stamp() }, 'update');
+}
+/* כשהשרת העביר ליד שחתם ללקוחות (convertPending) — מה ש"העבר לתפעול" עושה בדף: משימות השלב, WISE. פעם אחת */
+let convertBusy = false;
+async function signedConvertSweep() {
+  if (!S.canTask || !S.canWrite || convertBusy || !live(S.clients).some((x) => x.convertPending)) return; convertBusy = true;
+  try { await signedConvertRun(); } finally { convertBusy = false; }
+}
+async function signedConvertRun() {
+  for (const c of live(S.clients).filter((x) => x.convertPending)) {
+    await write('clients/' + c.id, { convertPending: false, updatedAt: stamp() }, 'update').catch(() => null);
+    const cc = S.clients.get(c.id) || c;
+    try { if (SHORT_PROC.includes(procType(cc))) await procEnter(cc, 'submit'); else await procFromSale(cc.id); } catch (e) {}
+    wiseAutoClient(cc.id);
+  }
+}
 /* שורת ההסכם על שכ״ט המתעניין — נכנסת להערות שבמסמך החתום */
 function leadFeeLine(l) { const S0 = (l && l.sign) || {}, amt = n(S0.amount);
   if (S0.feeMode === 'fixed') return n(S0.feeFixed) > 0 ? 'שכר הטרחה: סכום קבוע של ' + plain(n(S0.feeFixed)) + ' בתוספת מע״מ' + (amt ? ' · הסכום המבוקש: ' + plain(amt) : '') + '.' : '';
@@ -8576,7 +8619,7 @@ const waOpenChat = (c) => { if (c.staff || c.party) return false; if (!c.clientI
 function waHub() {
   const t = S.f.waTab || 'chats', C = live(S.waChats), nOpen = C.filter(waOpenChat).length, nJ = live(S.waJourneyQ).filter((q) => q.status === 'pending').length;
   const nD = waDocsLoose().length;
-  const seg = '<div class="seg" role="group" aria-label="וואטסאפ" style="margin:0 0 10px;flex-wrap:wrap">' + WA_TABS.map(([k, l]) => '<button data-watab="' + k + '" aria-pressed="' + (t === k) + '">' + l + (k === 'open' && nOpen ? ' (' + nOpen + ')' : k === 'docs' && nD ? ' (' + nD + ' לשיוך)' : k === 'journey' && nJ ? ' (' + nJ + ' לאישור)' : '') + '</button>').join('') + '</div>';
+  const seg = waApproveCard() + '<div class="seg" role="group" aria-label="וואטסאפ" style="margin:0 0 10px;flex-wrap:wrap">' + WA_TABS.map(([k, l]) => '<button data-watab="' + k + '" aria-pressed="' + (t === k) + '">' + l + (k === 'open' && nOpen ? ' (' + nOpen + ')' : k === 'docs' && nD ? ' (' + nD + ' לשיוך)' : k === 'journey' && nJ ? ' (' + nJ + ' לאישור)' : '') + '</button>').join('') + '</div>';
   if (t === 'docs') return seg + waDocsView();
   if (t === 'tests') return seg + waTestsView();
   if (t === 'warm') return seg + vWarm();
@@ -9948,6 +9991,7 @@ function waBotCard() {
     WA_BOT_OPTS.map(([k, t, h]) => '<label class="check" style="display:flex;align-items:flex-start;gap:8px;margin:0 0 6px"><input type="checkbox" id="wb_' + k + '" data-wbopt="' + k + '"' + (B[k] === false ? '' : ' checked') + '><span><b>' + esc(t) + '</b><br><span class="hint">' + esc(h) + '</span></span></label>').join('') +
     '<h3 class="sec">שעות הפעילות <span class="hint">(ריק = סגור)</span></h3><div class="scroll"><table><tbody>' + D.map((d, i) => { const r = H[i] || H[String(i)];
       return '<tr><td>' + d + '</td><td><input class="f" type="time" id="wbf' + i + '" data-wbh="' + i + ':0" value="' + esc(r ? r[0] : '') + '" style="width:110px" aria-label="' + d + ' מ-"></td><td><input class="f" type="time" id="wbt' + i + '" data-wbh="' + i + ':1" value="' + esc(r ? r[1] : '') + '" style="width:110px" aria-label="' + d + ' עד"></td></tr>'; }).join('') + '</tbody></table></div>' +
+    '<label class="check" style="display:flex;align-items:flex-start;gap:8px;margin:10px 0 0"><input type="checkbox" data-waapproval' + (S.settings.waApproval === false ? '' : ' checked') + '><span><b>כל הודעה אוטומטית ללקוח — רק באישור</b><br><span class="hint">דן 17/12: הבוט, "קיבלנו", חימום, פולו אפ והודעת פתיחה לא יוצאים לבד — מחכים ב"הודעות ללקוחות — ממתינות לאישור" (דן / רמי / ניסים / הדס). לצוות — כרגיל.</span></span></label>' +
     '<p class="hint" style="margin:6px 0 0">כל שינוי נשמר מיד.</p></section>';
 }
 /* כל שינוי נשמר מיד — רענון ברקע (הודעה נכנסת) לא מוחק מה שסומן */
@@ -15458,7 +15502,7 @@ async function carSign(cid) {
   const title = tpl.title + ' — ' + fields.company;
   try {
     const r = await signApi('/api/sign', { clientDoc: subj.id, clientName: subj.name, division: subj.division || 'finance', title, template: tpl.body, category: tpl.category, templateKey: tpl.key, lender: null, perSigner: !!tpl.perSigner, fields, signers: [signer], recipientKind: lead ? 'lead' : 'client' });
-    S.signLast = { client: subj.id, title, links: r.links.map((l) => ({ ...l, name: signer.name })) }; S.signDocs = null; toCard({}); toast('הקישור לחתימה מוכן — וואטסאפ או העתקה בכרטיס'); return signLoad(subj);
+    S.signLast = { client: subj.id, title, links: r.links.map((l) => ({ ...l, name: signer.name })) }; if (lead) leadSignSnap(subj.id, r.envelopeId, { amount: n(v.amount) || null, type: FE.type, pct: FE.pct, fixed: FE.fixed }).catch(() => {}); S.signDocs = null; toCard({}); toast('הקישור לחתימה מוכן — וואטסאפ או העתקה בכרטיס'); return signLoad(subj);
   } catch (e) { toCard(filled); return toast('לא נשלח: ' + e.message); }
 }
 function carCheck(x, C) {
@@ -17177,6 +17221,7 @@ document.addEventListener('click', async (e) => {
           const r = await fetch('/api/crm/audit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: d.act === 'dataRepair' ? 'repair' : 'scan' }) }); const j = await r.json().catch(() => ({})); el.disabled = false;
           if (!r.ok) return toast(j.message || j.error || 'לא עבר');
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
+        case 'waApMore': S.f.waApLim = (S.f.waApLim || 8) + 20; return render();
         case 'auditMore': S.f.auditLim = (S.f.auditLim || 60) + 100; return render();
         case 'auditLive': { if (!confirm('לעבור לעבודה מהשרת בלבד? גיבויים של הדף הישן ב-Claude לא ייטענו יותר ולא ידרסו כאן.')) return;
           const r = await fetch('/api/crm/mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'live' }) }); if (!r.ok) return toast('לא עבר — נסו שוב');
@@ -17591,6 +17636,7 @@ document.addEventListener('change', async (e) => {
     await logClient(id, el.dataset.paydate ? (el.value ? 'צפי כניסת כסף: ' + dLabel(el.value) : 'צפי כניסת כסף בוטל') : 'כמה לבנות על הכסף: ' + (PAY_CONF[el.value] || 'לא נקבע')).catch(() => {});
     return toast(el.dataset.paydate ? (el.value ? 'צפי נשמר — ' + dLabel(el.value) : 'הצפי בוטל') : (el.value === 'low' ? 'לא נספר בתזרים ובצפי — מופיע ב"לא בונים על זה"' : 'נשמר')); }
   if (el.dataset && el.dataset.ltmode) { if (!S.isOwner) return; await write('settings/main', { leadTaskModes: { ...(S.settings.leadTaskModes || {}), [el.dataset.ltmode]: el.value } }, 'update'); toast((L.resp[el.dataset.ltmode] || el.dataset.ltmode) + ': ' + (el.value === 'reminders' ? 'משימה רק מתזכורת' : 'משימה לכל ליד חדש')); return leadTaskSweep().catch(() => {}); }
+  if (el.matches('[data-waapproval]')) { if (!S.isOwner) return; await write('settings/main', { waApproval: el.checked }, 'update'); return toast(el.checked ? 'הודעות אוטומטיות ללקוחות — רק באישור' : 'הודעות אוטומטיות יוצאות לבד'); }
   if (el.matches('[data-auditdays]')) { S.f.auditDays = Number(el.value) || 14; return auditLoad(); }
   if (el.matches('[data-wiseauto]')) { if (!S.isOwner) return; await write('settings/main', { wiseAuto: el.checked }, 'update'); return toast(el.checked ? 'ליד שחתם — נשלח ל-WISE אוטומטית' : 'שליחה אוטומטית ל-WISE כבויה'); }
   if (el.id === 'leadNewTask') { if (!S.isOwner) return; await write('settings/main', { leadNewTask: el.checked }, 'update'); toast(el.checked ? 'משימה אוטומטית לליד חדש — פעיל' : 'משימה אוטומטית לליד חדש — כבוי'); if (el.checked) leadTaskSweep().catch(() => {}); return; }
@@ -17904,7 +17950,7 @@ async function boot() {
   const arrived = () => { if (--pending === 0) { S.ready = true; if (S._deep) { const [k, v] = [S._deep.slice(0, S._deep.indexOf(':')), decodeURIComponent(S._deep.slice(S._deep.indexOf(':') + 1))]; S._deep = null; try { history.replaceState(null, '', '#leads'); } catch (e) {} setTimeout(() => { if (k === 'lead' && S.leads.has(v)) go('lead', v); else if (k === 'call') { const c = S.calls.get(v); if (c && c.leadId && S.leads.has(c.leadId)) go('lead', c.leadId); else if (c && c.clientId && S.clients.has(c.clientId)) go('client', c.clientId); else go('leads'); setTimeout(() => vcCallDrawer(v), 200); } else if (k === 'newlead') { go('leads'); formLead({ phone: v, name: '' }); }
           /* #newuser:<שם משתמש>|<שם תצוגה>|<מייל>|<נייד> — טופס המשתמש ממולא (דן 2/12: "לסדר משתמש להדס"). קיים — עריכה עם מה שחסר */
           else if (k === 'newuser' && S.canManageUsers) { const [u, l, e, ph] = v.split('|'), key = normUser(u || ''), ex = (S.settings.users || []).find((x) => normUser(x.username) === key);
-            S.f.userPre = { u: key, l: l || '', e: e || '', ph: ph || '' }; S.f.userEdit = ex ? key : null; go('settings'); setTimeout(() => { const f = document.getElementById('userForm'); if (f) f.scrollIntoView({ block: 'center' }); }, 300); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); } soon(); };
+            S.f.userPre = { u: key, l: l || '', e: e || '', ph: ph || '' }; S.f.userEdit = ex ? key : null; go('settings'); setTimeout(() => { const f = document.getElementById('userForm'); if (f) f.scrollIntoView({ block: 'center' }); }, 300); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); setTimeout(signedConvertSweep, 5000); setInterval(signedConvertSweep, 90e3); } soon(); };
   S._bootAt = Date.now(); setTimeout(() => { if (!S.ready) { clientLog('slow-load', S._loadErr || 'no first sync after 20s'); render(); } }, 20500);
   const fail = (e) => { S._loadErr = String((e && e.message) || e || '').slice(0, 160); if (!S.ready) render(); conn('err', e && e.code === 'revoked' ? 'הגישה בוטלה' : 'תקלה בחיבור'); if (e && e.code === 'revoked') S.canWrite = false; soon(); };
   for (const name of colls) {

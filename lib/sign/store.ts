@@ -25,6 +25,7 @@ import { normalizeIsraeliId, idVerifyCheck, ID_MAX_TRIES,
   SIGN_CATEGORIES, validateSigners, validateSubmission, type FieldValue, type Prefill, type SignCategory, type SignerInput, type SignEvent, type SignState, type Submission,
 } from '@/lib/rules/sign'
 import { writeDoc } from '@/lib/crm/store'
+import { leadSignedToClient } from '@/lib/crm/lead-signed'
 import { googleAccessToken, googleIntegration, hasScope } from '@/lib/google/store'
 import { ensureChildFolder, uploadFile } from '@/lib/google/drive'
 import { internalBaseUrl, renderPdf } from '@/lib/pdf'
@@ -535,6 +536,11 @@ export async function finalizeEnvelope(id: string, now: Date, justSigned?: strin
   const fileHash = fh?.sha256 ?? null
   await crmLog(env.client_doc, `"${env.title}" נחתם ע"י ${signed.map((r) => r.signer_name).join(', ')}` + (fileHash ? ` · טביעת הקובץ ${fileHash.slice(0, 12)}…` : '') + (driveUrl ? ` · נשמר בדרייב (${folderFor(env.category)})` : driveErr ? ' — ' + driveErr.slice(0, 140) : env.recipient_kind === 'lead' ? ' · נשמר במערכת (מתעניין — אין תיקייה בדרייב)' : ''), now,
     agreementPatch(env, lastSigned, driveUrl ?? null), coll).catch(() => {})
+  /* דן 17/12: מתעניין חתם על הסכם → עובר ללקוחות לבד, עם השכ״ט שנחתם (lib/crm/lead-signed.ts) */
+  if (env.recipient_kind === 'lead' && env.category === 'agreement') {
+    await leadSignedToClient(env.client_doc, { id: env.id, title: env.title, division: env.division }, lastSigned, driveUrl ?? null)
+      .catch((e) => console.error('lead → client:', (e as Error).message))
+  }
   const payload = { fileId, fileName }
   await notifyOwner(env, `נחתם ע"י כל החותמים (${signed.length})` + (fileHash ? ` · טביעת הקובץ (SHA-256): ${fileHash}` : ''), `sign-done-owner:${env.id}`, payload, driveUrl ?? null)
   for (const r of signed) if (r.send_email) await sql`insert into outbox (channel, target, subject, body, payload, dedup_key)

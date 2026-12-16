@@ -16,7 +16,7 @@ import type { CrmSession } from '@/lib/crm/auth'
 /** אוספים שלא יוצאים לדפדפן ולא נכתבים ממנו — רק דרך ה-API של התור (וקודי הכניסה, lib/crm/login-code.ts) */
 export const SERVER_ONLY = ['aiJobFiles', 'aiQueue', 'aiSpend', 'loginCodes', 'vcEvents', 'waEvents', 'waPending', 'waBot', 'leadApis']
 /** אוספים שהדפדפן קורא אבל לא כותב ישירות */
-export const SERVER_WRITE = ['aiJobs', 'waMsgs', ...SERVER_ONLY] /* waMsgs — רק השרת כותב (webhook / שליחה דרך תיבת היוצא) */
+export const SERVER_WRITE = ['aiJobs', 'waMsgs', 'waApprove', ...SERVER_ONLY] /* waApprove — הודעות ללקוחות לאישור: רק השרת (דן 17/12) */ /* waMsgs — רק השרת כותב (webhook / שליחה דרך תיבת היוצא) */
 
 /** המעבד חי = קרא לתור לאחרונה. החלון לפי קצב השגרה שהוא מדווח (כל 10 דק׳ / כל שעה): פי 2 + מרווח, לפחות 30 דק׳ */
 export const aliveMs = (everyMin: number) => Math.max(30, 2 * (Number(everyMin) || 10) + 10) * 60e3

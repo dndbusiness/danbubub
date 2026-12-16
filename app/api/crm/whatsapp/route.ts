@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { noMoney, staffAll, type StaffSettings } from '@/lib/rules/wa-docs'
 import { staffHasMoney } from '@/lib/crm/auth'
 import { canWrite, crmSettings, effectiveSession, sessionPerms } from '@/lib/crm/auth'
-import { deleteChat, sendWa } from '@/lib/crm/whatsapp'
+import { decideApproval, deleteChat, sendWa } from '@/lib/crm/whatsapp'
+import { canApprove } from '@/lib/rules/wa-approve'
 import { saveWaDoc } from '@/lib/crm/wa-docs'
 import { eodSettings, eodTick } from '@/lib/crm/wa-eod'
 import { crmMode } from '@/lib/crm/store'
@@ -67,6 +68,14 @@ export async function POST(req: Request) {
   const s = await effectiveSession(req); if (!s) return NextResponse.json({ ok: false, error: 'צריך להיכנס' }, { status: 401 })
   if (!canWrite(s, 'leads', sessionPerms(s, s.r === 'owner' ? null : await crmSettings()))) return NextResponse.json({ ok: false, error: 'אין הרשאה' }, { status: 403 })
   const b = (await req.json().catch(() => null)) as { action?: string; msgId?: string; items?: unknown; phone?: string; leadId?: string; clientId?: string; text?: string; dedup?: string; template?: { name: string; lang?: string; params?: string[]; body?: string } } | null
+  /* דן 17/12: הודעה אוטומטית ללקוח שממתינה לאישור — דן / רמי / ניסים / הדס מאשרים (אפשר לערוך) או מדלגים */
+  if (b && (b.action === 'approve' || b.action === 'skipApprove')) {
+    const st = await crmSettings()
+    if (!canApprove(s, st as never)) return NextResponse.json({ ok: false, error: 'רק דן, רמי, ניסים או הדס מאשרים הודעות ללקוחות' }, { status: 403 })
+    const id = String((b as { id?: string }).id ?? ''); if (!/^ap-[0-9a-f]{24}$/.test(id)) return NextResponse.json({ ok: false, error: 'מזהה לא תקין' }, { status: 400 })
+    const r = await decideApproval(id, b.action === 'approve' ? 'send' : 'skip', s.k, typeof b.text === 'string' ? b.text.slice(0, 3500) : null, new Date())
+    return NextResponse.json(r, { status: r.ok ? 200 : 409 })
+  }
   /* בעלים: רישום האפליקציה ל-webhooks של חשבון הוואטסאפ (POST /{waba}/subscribed_apps) — פעם אחת אחרי ההגדרה */
   if (b && b.action === 'subscribe') {
     if (s.r !== 'owner') return NextResponse.json({ ok: false, error: 'רק בעלים' }, { status: 403 })
