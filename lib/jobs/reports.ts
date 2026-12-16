@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { sql, withActor } from '@/lib/db'
-import { internalBaseUrl, renderPdf } from '@/lib/pdf'
+import { internalBaseUrl, renderPdf, withPdfBrowser } from '@/lib/pdf'
 import { durablePdfRef, storeLocalFile } from '@/lib/files'
 import { buildWeeklyReport, renderWeeklyHtml, type Audience } from '@/lib/reports/weekly'
 import { refreshMonthClose } from '@/lib/queries/month-close'
@@ -49,12 +49,17 @@ export async function weeklyReportJob(asOf: string): Promise<Out & { recipients:
     let queued = 0
     const detail: Record<string, unknown> = {}
 
-    for (const t of targets) {
+    /* דן 17/12: "הדוחות השבועיים לא הגיעו" — שלוש הפעלות Chromium חרגו מ-60 שנ׳ והפונקציה נפלה לפני המייל.
+       עכשיו: דפדפן אחד, PDF רק למי שמקבל (או לדרייב של דן), ואחרי 35 שנ׳ — המייל יוצא בלי PDF. */
+    const t0 = Date.now(), PDF_BUDGET_MS = Number(process.env.WEEKLY_PDF_BUDGET_MS ?? 35_000)
+    await withPdfBrowser(async (browser) => { for (const t of targets) {
       const data = await buildWeeklyReport(asOf, t.audience)
       const html = renderWeeklyHtml(data, base)
       const fileName = `weekly-${week}-${t.audience}.pdf`
       let pdf: string | null = null
-      try { pdf = await renderPdf(`${internalBaseUrl()}/reports/weekly/${week}?audience=${t.audience}`, fileName) } catch (e) { detail[`pdf_${t.audience}`] = (e as Error).message }
+      if ((t.email || t.audience === 'dan') && Date.now() - t0 < PDF_BUDGET_MS) {
+        try { pdf = await renderPdf(`${internalBaseUrl()}/reports/weekly/${week}?audience=${t.audience}`, fileName, await browser()) } catch (e) { detail[`pdf_${t.audience}`] = (e as Error).message }
+      } else if (t.email) detail[`pdf_${t.audience}`] = 'skipped (time)'
       const driveUrl = t.audience === 'dan' ? await toDrive('weekly', week, `שבוע-${week}.pdf`, pdf) : null
       let outboxId: string | null = null
       if (t.email) {
@@ -69,7 +74,7 @@ export async function weeklyReportJob(asOf: string): Promise<Out & { recipients:
       }
       await record('weekly', week, driveUrl ?? await durablePdfRef(pdf), t.email ? [t.email] : [], outboxId)
       detail[t.audience] = t.email ? (outboxId ? 'queued' : 'already sent') : 'no target'
-    }
+    } })
     const flush = queued ? await flushOutbox() : null
     return { rowsTouched: queued, detail: { ...detail, flush }, recipients: targets.filter((t) => t.email).length }
   })
