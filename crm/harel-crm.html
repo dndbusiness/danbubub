@@ -2407,7 +2407,7 @@ function vDay() {
   const sq = '<div class="lkpis dsq">' + lkpi('alert', 'משימות דחופות', '<span class="num">' + urgent.length + '</span>', urgent.length ? urgent.slice(0, 2).map((t) => esc(t.title)).join(' · ') + (urgent.length > 2 ? ' ועוד ' + (urgent.length - 2) : '') : 'אין דחוף כרגע', 'data-go="tasks:late"', false, urgent.length ? 'open' : '') +
     (S.isOwner ? lkpi('user', 'עובדים במשמרת', '<span class="num">' + onShift.length + '</span>', onShift.length ? onShift.map((a) => esc(a.label || a.key)).join(' · ') : 'אף אחד לא נכנס למשמרת', 'data-sqto="sqTeam"', false, onShift.length ? 'actual' : '') : '') +
     (S.isOwner || S.myKey === 'nissim' || apprP.length ? lkpi('check', S.isDan ? 'אישורים לדן' : 'ממתין לאישורך', '<span class="num">' + apprP.length + '</span>', apprP.length ? apprP.slice(0, 2).map((a) => esc(a.label || '')).join(' · ') : 'אין מה לאשר', 'data-sqto="sqAppr"', false, apprP.length ? 'expected' : '') : '') + '</div>';
-  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
+  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + decisionsCard() + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
     '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' +
@@ -2436,6 +2436,46 @@ function vDay() {
    כל הודעה אוטומטית ללקוח / ליד (בוט, "קיבלנו", חימום, פולו אפ, פתיחה) מחכה כאן (waApprove, נכתב בשרת). ✓ שלח (אפשר לערוך) / ✕ דלג ── */
 const waCanApprove = () => !!(S.isOwner || ['dan', 'rami', 'nissim', 'hadas'].includes(S.myKey) || ((S.settings.waApprovers || []).includes(S.myKey)) || /^(רמי|ניסים|הדס)(\s|$)/.test(whoAmI() || ''));
 const waApprovePending = () => live(S.waApprove || new Map()).filter((q) => q.status === 'pending').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+/* 🧭 ההחלטות שלי (דן 17/12: "תכניס להחלטות שלי") — מה שמחכה להכרעה של דן בכספים, מחושב מהנתונים עצמם (בלי שמות בקוד):
+   הכנסה בלי כרטיס לקוח (לא נכנסת לחלוקה) · תקבול שעוד לא אושר · צפי מקדמה שכבר חויב · ההתחשבנות מ-24/11 מול היום (כולל התשלום לניסים) ·
+   כרטיסי לקוח ששמם השתנה · מייל לדוחות · התאמה מול הבנק. כל פריט: קישור לתיקון + "✓ הוחלט" (settings.decisions, עם תאריך ומי). */
+function decisionItems() {
+  const D = S.settings.decisions || {}, fin = (t) => (t.division || 'finance') === 'finance', out = [];
+  const tx = live(S.transactions).filter(fin);
+  const noCl = tx.filter((t) => t.nature === 'income' && !t.clientId && !t.splitDecided).sort((a, b) => String(a.date).localeCompare(b.date));
+  if (noCl.length) out.push({ key: 'income-noclient', title: 'הכנסות בלי כרטיס לקוח — לא נכנסות לחלוקה עם ניסים', why: 'לשייך ללקוח (ואז הן נכנסות לחלוקה) או לסמן "לא בחלוקה".', rows: noCl.map((t) => ({ t, btns: '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">שייך ללקוח</button><button class="btn small ghost" data-decnosplit="' + esc(t.id) + '">לא בחלוקה</button>' })) });
+  const unconf = tx.filter((t) => t.nature === 'income' && t.clientId && !isConfirmed(t)).sort((a, b) => String(a.date).localeCompare(b.date));
+  if (unconf.length) out.push({ key: 'income-unconfirmed', title: 'תקבולים שעוד לא אושרו', why: 'נספרים במצב החשבון כ"ממתין". לבדוק מול הבנק ולאשר, או לתקן סכום / תאריך.', rows: unconf.map((t) => ({ t, btns: '<button class="btn small ghost" data-edittx="' + esc(t.id) + '">פתח</button>' })) });
+  const adv = tx.filter((t) => t.nature === 'advance'), pd = live(S.planned).filter((p) => p.kind === 'advance' && adv.some((t) => String(t.date).slice(0, 7) === String(p.date).slice(0, 7) && Math.abs(Math.abs(n(t.gross || t.net)) - n(p.amount)) < 1));
+  if (pd.length) out.push({ key: 'adv-dup', title: 'מקדמה לניסים שרשומה גם כ"שולם" וגם כ"עוד לא חויב"', why: 'במצב החשבון היא כבר נספרת פעם אחת. למחוק את הצפי שכבר חויב.', rows: pd.map((p) => ({ p, btns: '<button class="btn small ghost" data-decdelplan="' + esc(p.id) + '">מחק את הצפי</button>' })) });
+  const R = S.frSt && !S.frSt.message ? S.frSt : null;
+  out.push({ key: 'recon-2411', title: 'ההתחשבנות עם ניסים — הדוח מ-24/11 מול היום', why: R ? 'ב-24/11: ' + (R.owe0 >= 0 ? 'מגיע לניסים ' + plain(R.owe0) : 'ניסים קיבל ' + plain(-R.owe0) + ' יותר') + ' · היום: ' + (R.owe1 >= 0 ? 'מגיע לניסים ' + plain(R.owe1) : 'ניסים קיבל ' + plain(-R.owe1) + ' יותר') + '. התשלום ששולם לפי הדוח מ-24/11 — לקזז את ההפרש.' : 'לעבור על השורות שנעלמו / שונו / עברו, להחליט מה מחזירים (↺), ולקזז את מה ששולם לניסים לפי הדוח הישן.', link: ['frOpen', R ? 'פתח את ההתחשבנות' : 'בנה את ההתחשבנות'] });
+  if (S.fgSt && (S.fgSt.renamed || []).length) out.push({ key: 'renamed-' + S.fgSt.renamed.map((r) => r.id).join(','), title: 'כרטיסי לקוח ששמם השתנה מאז ' + dLabel(S.f.fgAt || '2026-11-24'), why: S.fgSt.renamed.map((r) => '"' + r.then + '" ← "' + r.now + '"').join(' · '), link: ['fgOpen', 'פתח'] });
+  out.push({ key: 'report-mail', title: 'מייל לדוחות האוטומטיים (שבועי, חודשי, רו״ח)', why: 'הדוח החודשי של נובמבר נשמר בדרייב אבל לא נשלח — חסר מייל במערכת הכספים. למלא בהתראות ← "מייל של דן", ומייל לרו״ח לחבילת הסגירה.', href: ['/alerts', 'למלא מייל'] });
+  out.push({ key: 'bank-match', title: 'התאמה מול הבנק — תקבולים ומקדמות שלא נמצאו', why: 'לטעון את דפי הבנק והאשראי של יולי–דצמבר; השידוך יסמן כל שורה שנמצאה, ומה שלא — יישאר פתוח להחלטה.', href: ['/import', 'טען דפי בנק'] });
+  return out.map((x) => ({ ...x, done: D[x.key] || null }));
+}
+function decisionsCard(full) {
+  if (!S.isDan || isInvest()) return '';
+  const I = decisionItems(), open = I.filter((x) => !x.done), done = I.filter((x) => x.done), w = S.canWrite;
+  if (!open.length && !full) return '';
+  const row = (r) => { const t = r.t, p = r.p; return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><span class="num">' + dLabel((t || p).date || '') + '</span><bdi class="grow" style="min-width:0;flex:1 1 160px">' + esc(t ? (cname(t.clientId) || t.description || t.counterparty || '') : (p.label || '')) + '</bdi>' + money(t ? Math.abs(n(t.net)) : n(p.amount)) + (w ? r.btns : '') + '</div>'; };
+  const item = (x) => '<div style="border-top:1px solid var(--border);padding:8px 0"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b>' + esc(x.title) + '</b>' + (x.rows ? '<span class="pill open">' + x.rows.length + '</span>' : '') + '<span class="grow"></span>' +
+    (x.link ? '<button class="btn small" data-act="' + x.link[0] + '">' + x.link[1] + '</button>' : '') + (x.href ? '<a class="btn small" href="' + x.href[0] + '" target="_blank" rel="noopener">' + x.href[1] + '</a>' : '') +
+    (w ? (x.done ? '<button class="btn small ghost" data-decundo="' + esc(x.key) + '">החזר לפתוח</button>' : '<button class="btn small ghost" data-decdone="' + esc(x.key) + '">✓ הוחלט</button>') : '') + '</div>' +
+    '<p class="hint" style="margin:2px 0 4px">' + esc(x.why) + (x.done ? ' · ✓ הוחלט ' + dLabel(dayOf(x.done.at)) : '') + '</p>' + (x.rows && !x.done ? x.rows.slice(0, S.f['decLim' + x.key] || 6).map(row).join('') + (x.rows.length > (S.f['decLim' + x.key] || 6) ? '<button class="btn small ghost" data-decmore="' + esc(x.key) + '">עוד ' + (x.rows.length - (S.f['decLim' + x.key] || 6)) + '</button>' : '') : '') + '</div>';
+  return '<section class="card" id="decisions" style="border-inline-start:4px solid var(--open)"><header><h2>🧭 ההחלטות שלי</h2><span class="pill ' + (open.length ? 'open' : 'actual') + '">' + (open.length ? open.length + ' פתוחות' : 'הכל הוחלט') + '</span></header>' +
+    open.map(item).join('') + (done.length ? '<details style="margin-top:6px"><summary class="hint">הוחלטו (' + done.length + ')</summary>' + done.map(item).join('') + '</details>' : '') + '</section>';
+}
+async function decMark(key, on) { const D = { ...(S.settings.decisions || {}) }; if (on) D[key] = { at: stamp(), by: S.me.id }; else delete D[key]; await write('settings/main', { decisions: D }, 'update'); render(); }
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-decdone],[data-decundo],[data-decnosplit],[data-decdelplan],[data-decmore]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
+  if (d.decdone) return decMark(d.decdone, true);
+  if (d.decundo) return decMark(d.decundo, false);
+  if (d.decmore) { S.f['decLim' + d.decmore] = (S.f['decLim' + d.decmore] || 6) + 20; return render(); }
+  if (d.decnosplit) { if (!confirm('לסמן שההכנסה הזו לא נכנסת לחלוקה עם ניסים?')) return; await write('transactions/' + d.decnosplit, { splitDecided: 'out', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast('סומן — לא בחלוקה'); return render(); }
+  if (d.decdelplan) { if (!confirm('למחוק את הצפי? (נשמר ביומן ואפשר לשחזר)')) return; await write('planned/' + d.decdelplan, { deletedAt: stamp(), deletedBy: S.me.id }, 'update'); toast('הצפי נמחק'); return render(); }
+}, true);
 function waApproveCard() {
   if (!window.__harelServer || !waCanApprove()) return ''; const Q = waApprovePending(); if (!Q.length) return '';
   const lim = S.f.waApLim || 8, who = (q) => { const c = q.clientId && S.clients.get(q.clientId), l = q.leadId && S.leads.get(q.leadId); return (c && c.name) || (l && l.name) || q.name || q.phone; };
@@ -12540,7 +12580,7 @@ function vSettings() {
     '<div class="row">' + (s[key] || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button data-rm="' + key + '" data-v="' + esc(t) + '" aria-label="הסר">×</button>' : '') + '</span>').join('') + (!(s[key] || []).length ? '<span class="hint">ריק</span>' : '') + '</div>' +
     (w ? '<div class="row" style="margin-top:10px"><input class="f grow" id="add_' + key + '" placeholder="הוסף…" aria-label="' + label + '"><button class="btn small" data-addto="' + key + '">הוסף</button></div>' : '') + '</section>';
   const team = live(S.team);
-  return '<h1>הגדרות</h1>' + healthCard() + auditCard() + finGapsCard() + finReconCard() + aiBudgetCard() +
+  return '<h1>הגדרות</h1>' + healthCard() + decisionsCard(true) + auditCard() + finGapsCard() + finReconCard() + aiBudgetCard() +
     '<section class="card"><header><h2>הצוות</h2><span class="grow"></span></header><p class="hint" style="margin:-4px 0 10px">מי שבצוות מופיע ברשימות האחראים, מקבל התראות למייל שרשום כאן כשמשייכים לו משימה, ומנהל יום עבודה משלו. מחפשים לפי שם מתוך הארגון; שם ומייל ממלאים פעם אחת לכל אחד — המיילים האוטומטיים (בוקר, ערב, התראות) נשלחים לפיהם, ובלי שם יופיע "חבר צוות".</p>' +
       '<div class="tlist">' + teamIds().map((id) => { const t = team.find((x) => x.userId === id) || {};
         return '<div class="trow"><div class="tname"><span class="who">' + avatar(id) + esc(nameOf(id)) + (id === S.me.id ? ' (את/ה)' : '') + '</span>' + (t.role ? '<span class="hint"> · ' + esc(t.role) + '</span>' : '') + '</div><div class="tfields">' +
@@ -17417,6 +17457,8 @@ document.addEventListener('click', async (e) => {
         case 'auditLoad': S.f.auditLim = 60; return auditLoad();
         case 'fgLoad': return finGapsLoad();
         case 'frLoad': return frLoad();
+        case 'frOpen': go('settings'); setTimeout(() => { const t = $('finReconCard'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return frLoad();
+        case 'fgOpen': go('settings'); setTimeout(() => { const t = $('finGapsCard'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60); return;
         case 'frPdf': return frPdf();
         case 'frMail': return frMail();
         case 'dataScan': case 'dataRepair': { if (d.act === 'dataRepair' && !confirm('להחזיר את כל מה שהמערכת הורידה לבד? רק מוסיף — לא מוחק ולא דורס.')) return;
