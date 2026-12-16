@@ -15,7 +15,18 @@ export async function GET(req: Request) {
       const rows = await sql<{ coll: string; n: number; kb: number; max_kb: number }[]>`
         select coll, count(*)::int as n, (sum(octet_length(data::text)) / 1024)::int as kb, (max(octet_length(data::text)) / 1024)::int as max_kb
         from crm_docs where deleted_at is null group by coll order by 3 desc limit 25`
-      return NextResponse.json({ totalMb: Math.round(rows.reduce((a, r) => a + r.kb, 0) / 102.4) / 10, colls: rows, latencyMs: Date.now() - started })
+      /* דן 17/12 ("נמחק מידע"): מצב השכפול ומספר הכתיבות / המחיקות לפי יום — רק ספירות, בלי תוכן */
+      const [[mode], days] = await Promise.all([
+        sql<{ mode: unknown; mirror_at: string | null }[]>`select (select value from settings where key = 'crm_mode') as mode, (select value->>'at' from settings where key = 'crm_mirror_last') as mirror_at`,
+        sql<{ day: string; app: number; mirror: number; removed: number; soft: number }[]>`
+          select to_char(changed_at at time zone 'Asia/Jerusalem', 'YYYY-MM-DD') as day,
+                 count(*) filter (where new_value->>'source' is distinct from 'mirror')::int as app,
+                 count(*) filter (where new_value->>'source' = 'mirror')::int as mirror,
+                 count(*) filter (where old_value->>'deleted_at' is null and new_value->>'deleted_at' is not null)::int as removed,
+                 count(*) filter (where coalesce(old_value->'data'->>'deletedAt', '') = '' and coalesce(new_value->'data'->>'deletedAt', '') <> '')::int as soft
+          from audit_log where table_name = 'crm_docs' and changed_at > now() - interval '14 days' group by 1 order by 1 desc`,
+      ])
+      return NextResponse.json({ totalMb: Math.round(rows.reduce((a, r) => a + r.kb, 0) / 102.4) / 10, colls: rows, mode: mode?.mode === 'live' ? 'live' : 'mirror', mirrorAt: mode?.mirror_at ?? null, writes14: days, latencyMs: Date.now() - started })
     } catch (e) { console.error('health sizes:', (e as Error).message); return NextResponse.json({ error: 'שגיאה במסד' }, { status: 503 }) }
   }
   try {
