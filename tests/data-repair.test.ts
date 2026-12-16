@@ -17,6 +17,10 @@ describe('שחזור מה שהמערכת הורידה לבד', () => {
   it('שדות מצב (followUp, dupOf, deletedAt) — לא חוזרים', () => {
     expect(repairPatch('leads', { name: 'א' }, [{ name: 'א', followUp: '2026-12-01', dupOf: 'x', deletedAt: 'y' }]).keys).toEqual([])
   })
+  it('שדות מצב (ניסיונות, תת-סטטוס, שיוך, אישור תשלום) — לא חוזרים לבד, רק מדווחים', () => {
+    const r = repairPatch('leads', { name: 'א' }, [{ name: 'א', tries: 2, sub: 'x', assignedAt: '1', payConf: 'sure', phone: '050' }])
+    expect(r.patch).toEqual({ phone: '050' }); expect(r.state.sort()).toEqual(['assignedAt', 'payConf', 'sub', 'tries'])
+  })
   it('ליד: הערה ותשובות מהטבלה שהתרוקנו בסנכרון — חוזרות', () => {
     const r = repairPatch('leads', { name: 'א', note: '', answers: {} }, [{ name: 'א', note: 'רוצה 200K', answers: { 'סכום': '200K' } }])
     expect(r.patch).toEqual({ note: 'רוצה 200K', answers: { 'סכום': '200K' } })
