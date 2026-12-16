@@ -5,7 +5,7 @@
 import { sql, withActor } from '@/lib/db'
 import { ensureCrmIndexes } from '@/lib/crm/perf'
 import { applySet, applyUpdate, docsFromDump, parsePath, type BackupDump, type CrmDoc } from '@/lib/crm/docs.js'
-import { protectDoc } from '@/lib/rules/crm-diff'
+import { KEEP_ABSENT, protectDoc } from '@/lib/rules/crm-diff'
 import { isOwnerSession, memberId, pickMember, type CrmSession } from '@/lib/crm/auth'
 
 export interface Change { coll: string; id: string; seq: number; data: CrmDoc | null }
@@ -87,7 +87,7 @@ export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: W
     /* הגרסה הנוכחית — גם אם נמחקה: עדכון למסמך שנמחק לא יוצר "בדל" רק עם השדות של העדכון (דן 17/12) */
     const [cur] = await tx<{ data: CrmDoc; deleted: boolean }[]>`
       select data, deleted_at is not null as deleted from crm_docs where coll = ${coll} and doc_id = ${id} for update`
-    const next = protectDoc(cur?.data ?? null, op === 'update' ? applyUpdate(cur?.data ?? null, data) : applySet(data)) as CrmDoc
+    const next = protectDoc(cur?.data ?? null, op === 'update' ? applyUpdate(cur?.data ?? null, data) : applySet(data), op === 'set' && KEEP_ABSENT.has(coll)) as CrmDoc
     /* update לא מחיה מסמך שנמחק (עותק ישן בלשונית אחרת, webhook על ליד שנמחק) — נשמר, אבל נשאר מחוק. set (שחזור) — מחיה */
     const keepDeleted = op === 'update' && !!cur?.deleted
     const [r] = wcols ? await tx<{ seq: string }[]>`

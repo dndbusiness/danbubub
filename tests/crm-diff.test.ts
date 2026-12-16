@@ -47,3 +47,15 @@ describe('לא למחוק כלום — הגנה בכל כתיבה', () => {
     expect(out).toEqual({ name: 'ב', fee: 0, docReview: { at: 'x' }, log: [e('1', 'א')] })
   })
 })
+
+describe('כתיבה מלאה בנתונים עסקיים לא מורידה שדות (דן 17/12)', () => {
+  it('set בלי שדות שהיו — הם נשארים; null במפורש — מתעדכן', () => {
+    expect(protectDoc({ name: 'א', stageAt: '1', assignedAt: '2', fee: 5 }, { name: 'ב', fee: null }, true)).toEqual({ name: 'ב', fee: null, stageAt: '1', assignedAt: '2' })
+  })
+  it('נוצר מחדש באותו מזהה — לא נשאר מחוק', () => {
+    expect(protectDoc({ name: 'א', deletedAt: 'x', deletedBy: 'u', fee: 1 }, { name: 'א' }, true)).toEqual({ name: 'א', fee: 1 })
+  })
+  it('בלי keepAbsent (הגדרות) — set מחליף', () => {
+    expect(protectDoc({ a: 1, b: 2 }, { a: 3 }, false)).toEqual({ a: 3 })
+  })
+})
