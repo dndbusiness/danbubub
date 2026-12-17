@@ -4,13 +4,16 @@
  * פונקציה טהורה: הגרסה הקיימת + הגרסה החדשה → אילו שינויים דורשים קוד אישור.
  *   הוספה (מסמך חדש, שדה חדש, שדה שהיה ריק, עוד פריט ברשימה) — תמיד מותרת.
  *   מחיקה — דורשת קוד.
- *   כספים: שינוי של ערך קיים (סכום, תאריך, סוג, לקוח, חברה, קטגוריה…) — דורש קוד, חוץ משדות תהליך (אישור תקבול, חשבונית, שידוך).
+ *   כספים: שינוי של ערך קיים בתנועה / הוצאה (סכום, תאריך, סוג, לקוח, חברה, קטגוריה…) — דורש קוד, חוץ משדות תהליך (אישור תקבול, חשבונית, שידוך).
+ *   צפי, שכר, חשבון לידים — טיוטות עבודה: רק מחיקה דורשת קוד.
  *   לקוח / ליד: מחיקה או החלפה של פרטי זיהוי וכסף (שם, טלפון, ת״ז, מייל, שכ״ט, סכום…), או רשימה שהתקצרה
  *   (הגשות, תשלומים, קבצים, יומן) — דורש קוד. שלב, סטטוס, אחראי ותגיות — עבודה רגילה, בלי קוד.
  */
 export type Doc = Record<string, unknown>
 
 export const FIN_COLLS = new Set(['transactions', 'reTx', 'planned', 'expenses', 'reExpenses', 'rePlanned', 'private', 'payroll', 'leadBills'])
+/** רשומות כסף שקרה (תנועות, הוצאות קבועות, פרייבט) — גם שינוי ערך קיים דורש קוד. צפי, שכר וחשבון לידים הם טיוטות עבודה — רק מחיקה דורשת קוד */
+export const FIN_FIELD_COLLS = new Set(['transactions', 'reTx', 'expenses', 'reExpenses', 'private'])
 export const PEOPLE_COLLS = new Set(['clients', 'leads'])
 export const isGuarded = (coll: string) => FIN_COLLS.has(coll) || PEOPLE_COLLS.has(coll)
 
@@ -20,7 +23,7 @@ const FIN_FREE = new Set(['updatedAt', 'updatedBy', 'by', 'id', 'confirmed', 'co
   'restoredAt', 'restoredFrom', 'paidTxId', 'paidAt', 'via', 'movedFromClient', 'txTask'])
 /** בלקוח / ליד: תוכן שאסור שייעלם או יוחלף בלי אישור */
 const PEOPLE_CONTENT: Record<string, string> = { name: 'שם', phone: 'טלפון', phone2: 'טלפון נוסף', email: 'מייל', idNumber: 'ת״ז', address: 'כתובת', spouseName: 'בן/בת זוג', spouseId: 'ת״ז בן/בת זוג',
-  fee: 'שכ״ט', feePct: 'אחוז שכ״ט', baseAmount: 'סכום', amount: 'סכום', expectedFee: 'שכ״ט צפוי', product: 'מוצר', division: 'חברה', clientId: 'כרטיס לקוח' }
+  fee: 'שכ״ט', feePct: 'אחוז שכ״ט', baseAmount: 'סכום', amount: 'סכום', expectedFee: 'שכ״ט צפוי', division: 'חברה', clientId: 'כרטיס לקוח' }
 const PEOPLE_LISTS: Record<string, string> = { submissions: 'הגשות', installments: 'פעימות', payments: 'תשלומים', files: 'קבצים', docs: 'מסמכים', scans: 'מסמכים סרוקים', log: 'יומן', calls: 'שיחות', emails: 'מיילים', conds: 'התניות' }
 const FIN_LABEL: Record<string, string> = { net: 'סכום', gross: 'סכום כולל מע״מ', amount: 'סכום', vat: 'מע״מ', date: 'תאריך', nature: 'סוג', clientId: 'לקוח', division: 'חברה', deductible: 'מוכר / לא מוכר',
   category: 'קטגוריה', counterparty: 'ספק / משלם', description: 'תיאור', month: 'חודש', kind: 'סוג', label: 'שם' }
@@ -41,6 +44,7 @@ export function guardChange(coll: string, prev: Doc | null, next: Doc | null, op
   const what = coll === 'clients' ? 'לקוח' : coll === 'leads' ? 'ליד' : 'רשומה כספית'
   if (opts.op === 'delete' || !next || (!!next.deletedAt && !prev!.deletedAt)) return { needs: true, reasons: ['מחיקת ' + what] }
   if (FIN_COLLS.has(coll)) {
+    if (!FIN_FIELD_COLLS.has(coll)) return { needs: false, reasons }
     for (const k of Object.keys(prev!)) {
       if (FIN_FREE.has(k) || empty(prev![k])) continue
       if (!(k in next) || !sameVal(prev![k], next[k])) reasons.push((empty(next[k]) ? 'מחיקת ' : 'שינוי ') + (FIN_LABEL[k] ?? k))

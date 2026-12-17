@@ -29,5 +29,10 @@ describe('guardChange', () => {
     expect(g('clients', { submissions: [{ bank: 'א' }], log: [1] }, { submissions: [{ bank: 'א' }, { bank: 'ב' }], log: [1, 2] }).needs).toBe(false)
     expect(g('clients', { submissions: [{ bank: 'א' }, { bank: 'ב' }] }, { submissions: [{ bank: 'א' }] }).reasons).toEqual(['הגשות: 2 ← 1'])
   })
+  it('צפי / שכר — עריכה בלי קוד, מחיקה עם קוד', () => {
+    expect(g('planned', { amount: 100, date: '2026-12-01' }, { amount: 200, date: '2026-12-05' }).needs).toBe(false)
+    expect(g('payroll', { hours: 10 }, { hours: 12 }).needs).toBe(false)
+    expect(g('planned', { amount: 100 }, { amount: 100, deletedAt: 'x' }).reasons).toEqual(['מחיקת רשומה כספית'])
+  })
   it('אוספים אחרים (משימות, הגדרות) — בלי שומר', () => expect(g('tasks', { title: 'א' }, null, 'delete').needs).toBe(false))
 })
