@@ -2,6 +2,7 @@
  * מסמכי ה-CRM על השרת (טבלה crm_docs, סכימה 015). כל כתיבה עוברת דרך withActor
  * כדי שיומן השינויים (audit_log) יידע מי כתב.
  */
+import { guardChange, isGuarded } from '@/lib/rules/change-guard'
 import { sql, withActor } from '@/lib/db'
 import { ensureCrmIndexes } from '@/lib/crm/perf'
 import { applySet, applyUpdate, docsFromDump, parsePath, type BackupDump, type CrmDoc } from '@/lib/crm/docs.js'
@@ -57,7 +58,9 @@ export async function changesSince(after: number, colls: string[] | null, limit 
 
 export type WriteOp = 'set' | 'update' | 'delete'
 /** מי כותב — נשמר בשורה ולכן ביומן השינויים (023). בלי — 'system' (ג'וב / webhook) */
-export interface WriteMeta { by?: string; via?: string }
+export interface WriteMeta { by?: string; via?: string; guard?: boolean; approved?: boolean }
+/** שינוי שמוחק / מחליף תוכן בלי אישור (lib/rules/change-guard.ts) — הכתיבה לא נעשית */
+export class ApprovalRequired extends Error { code = 'approval_required'; constructor(public reasons: string[]) { super('נדרש קוד אישור: ' + reasons.join(' · ')) } }
 let writerCols: Promise<boolean> | null = null
 /** 023 גם במסד שעוד לא הריץ את הסכימה (העמודות נוספות פעם אחת, לא הרסני). נכשל → כותבים בלי "מי" — הכתיבה עצמה לא נפגעת */
 export function ensureWriterCols(): Promise<boolean> {
@@ -78,7 +81,19 @@ export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: W
   if (!p) throw Object.assign(new Error('נתיב לא חוקי'), { code: 'invalid_argument' })
   const [coll, id] = p
   return withActor(async (tx) => {
+    /* דן 17/12: "המערכת לעולם לא תשכח לקוח / ליד / כסף" — מחיקה ושינוי תוכן: מהדף רק עם קוד אישור; מהמערכת עצמה (ג׳ובים) מחיקה — אף פעם.
+       נבדק על הגרסה הסופית (אחרי protectDoc), כדי ששדה שהשרת שומר ממילא לא ייחשב "נמחק" */
+    const guard = (prev: CrmDoc | null, prevRowDeleted: boolean, nextDoc: CrmDoc | null) => {
+      if (!isGuarded(coll)) return
+      const r = guardChange(coll, prev, nextDoc, { op, prevRowDeleted })
+      if (!r.needs) return
+      /* CRM_GUARD_DRYRUN (בדיקות בלבד): לא חוסם — רק רושם ביומן השרת מה היה דורש קוד, כדי לראות מה בעבודה הרגילה נוגע בתוכן */
+      if (meta.guard && !meta.approved && process.env.CRM_GUARD_DRYRUN === '1') { console.warn('[guard-dryrun]', coll + '/' + id, op, r.reasons.join(' | ')); return }
+      if (meta.guard && !meta.approved) throw new ApprovalRequired(r.reasons)
+      if (!meta.guard && via !== 'restore' && r.reasons.some((x) => /^מחיקת (לקוח|ליד|רשומה כספית)$/.test(x))) throw new ApprovalRequired(r.reasons)
+    }
     if (op === 'delete') {
+      if (isGuarded(coll)) { const [g] = await tx<{ data: CrmDoc; deleted: boolean }[]>`select data, deleted_at is not null as deleted from crm_docs where coll = ${coll} and doc_id = ${id}`; guard(g?.data ?? null, !!g?.deleted, null) }
       const [r] = await tx<{ seq: string }[]>`
         update crm_docs set deleted_at = now(), seq = nextval('crm_docs_seq')${wcols ? tx`, written_by = ${by}, written_via = ${via}` : tx``}
         where coll = ${coll} and doc_id = ${id} and deleted_at is null returning seq::text`
@@ -89,6 +104,7 @@ export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: W
       select data, deleted_at is not null as deleted from crm_docs where coll = ${coll} and doc_id = ${id} for update`
     const next = protectDoc(cur?.data ?? null, op === 'update' ? applyUpdate(cur?.data ?? null, data) : applySet(data), op === 'set' && KEEP_ABSENT.has(coll)) as CrmDoc
     /* update לא מחיה מסמך שנמחק (עותק ישן בלשונית אחרת, webhook על ליד שנמחק) — נשמר, אבל נשאר מחוק. set (שחזור) — מחיה */
+    guard(cur?.data ?? null, !!cur?.deleted, next)
     const keepDeleted = op === 'update' && !!cur?.deleted
     const [r] = wcols ? await tx<{ seq: string }[]>`
       insert into crm_docs (coll, doc_id, data, source, created_by, written_by, written_via)

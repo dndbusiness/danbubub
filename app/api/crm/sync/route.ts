@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { changesSince } from '@/lib/crm/store'
+import { sql } from '@/lib/db'
 import { waInternalFor, type StaffSettings } from '@/lib/rules/wa-docs'
 import { staffHasMoney } from '@/lib/crm/auth'
 import { canRead, crmSettings, effectiveSession, gateCookie, gatePassed, sanitizeSettings, sessionPerms } from '@/lib/crm/auth'
@@ -21,6 +22,14 @@ export async function GET(req: Request) {
     if (!s && !gate) {
       const lk = sanitizeSettings({ lock: (await crmSettings()).lock } as never) as { lock?: unknown }
       return NextResponse.json({ changes: lk.lock ? [{ coll: 'settings', id: 'main', seq: 0, data: { lock: lk.lock } }] : [], seq: after, more: false, session: null })
+    }
+    /* דן 17/12: "סנכרון מלא שכלום לא מתפספס" — כמה מסמכים יש בכל אוסף (מה שהתפקיד רואה), כדי שהדף ישווה ויטען מחדש אם חסר */
+    if (url.searchParams.get('counts') === '1' && s) {
+      const st0 = s.r !== 'owner' ? await crmSettings() : null, perms0 = sessionPerms(s, st0)
+      const hide = st0 && !staffHasMoney(st0, s.k)
+      const rows = await sql<{ coll: string; n: number }[]>`select coll, count(*)::int as n from crm_docs where deleted_at is null group by coll`
+      const counts = Object.fromEntries(rows.filter((r) => canRead(s, r.coll, perms0) && !(hide && (r.coll === 'waMsgs' || r.coll === 'waChats'))).map((r) => [r.coll, r.n]))
+      return NextResponse.json({ counts })
     }
     const { changes: all, more } = await changesSince(after, colls)
     const st = s && s.r !== 'owner' ? await crmSettings() : null, perms = s ? sessionPerms(s, st) : null

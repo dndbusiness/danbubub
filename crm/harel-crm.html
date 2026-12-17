@@ -18304,6 +18304,29 @@ function doLinkDrawer(raw) {
       toast('נשמרו ' + n0); render();
     }, '', 'שמור');
 }
+/* 🔐 קוד אישור (דן 17/12: "מחיקה של לקוח / ליד / כספים או שינוי מעבר להוספה — יידרש אישור וסיסמה").
+   השרת מסרב לכתיבה שמוחקת / מחליפה תוכן; כאן שואלים את הקוד ומראים בדיוק מה עומד להשתנות. ביטול = לא משתנה כלום. */
+const APPROVE_COLL = { clients: 'לקוח', leads: 'ליד', transactions: 'תנועה כספית', reTx: 'תנועה כספית', planned: 'צפי', expenses: 'הוצאה', reExpenses: 'הוצאה', rePlanned: 'צפי', private: 'פרייבט', payroll: 'שכר', leadBills: 'חשבון לידים' };
+window.__crmApprove = (reasons, path, wrong) => new Promise((done) => {
+  const [coll, id] = String(path || '').split('/'), doc = S[coll] && S[coll].get ? S[coll].get(id) : null;
+  const who = doc ? (doc.name || cname(doc.clientId) || doc.counterparty || doc.description || doc.label || '') : '';
+  const old = document.getElementById('approveGate'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'approveGate'; el.className = 'scrim'; el.style.zIndex = '9999';
+  el.innerHTML = '<div class="drawer" role="dialog" aria-modal="true" aria-label="קוד אישור" style="max-width:420px;margin:auto">' +
+    '<header><h2 class="grow">🔐 נדרש קוד אישור</h2></header><div class="form">' +
+    '<p style="margin:0 0 6px"><b>' + esc(APPROVE_COLL[coll] || coll) + (who ? ' — <bdi>' + esc(who) + '</bdi>' : '') + '</b></p>' +
+    '<ul style="margin:0 0 8px;padding-inline-start:18px">' + (reasons || []).map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul>' +
+    '<p class="hint" style="margin:0 0 8px">מחיקה או שינוי של תוכן קיים (לקוח, ליד, כסף) נעשים רק עם קוד. הוספה — תמיד בלי קוד. הגרסה הקודמת נשמרת ביומן.</p>' +
+    (wrong ? '<p role="alert" style="color:var(--open);margin:0 0 6px">קוד שגוי — לנסות שוב</p>' : '') +
+    '<label class="fl">קוד אישור<input class="f" id="approveCode" type="password" inputmode="numeric" autocomplete="off" dir="ltr"></label></div>' +
+    '<footer><button class="btn primary" id="approveOk" type="button">אשר את השינוי</button><button class="btn" id="approveNo" type="button">ביטול — לא לשנות</button></footer></div>';
+  document.body.appendChild(el);
+  const inp = el.querySelector('#approveCode'), fin = (v) => { el.remove(); if (!v) toast('השינוי לא נעשה — לא אושר'); done(v); };
+  el.querySelector('#approveOk').addEventListener('click', () => fin(String(inp.value || '').trim() || null));
+  el.querySelector('#approveNo').addEventListener('click', () => fin(null));
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fin(String(inp.value || '').trim() || null); if (e.key === 'Escape') fin(null); });
+  setTimeout(() => inp.focus(), 30);
+});
 async function boot() {
   const h = String(location.hash || '').replace('#', '');
   if (['day', 'home', 'clients', 'leads', 'tasks', 'forms', 'money', 'books', 'private', 'marketing', 'lenders', 'service', 'reports', 'settings'].includes(h)) S.view.tab = h;

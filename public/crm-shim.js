@@ -13,13 +13,13 @@
   window.__harelServer = true; /* הדף רץ בשרת — פיצ'רים שצריכים כתובת ציבורית (חתימה דיגיטלית) נדלקים */
   var POLL_MS = 3000, POLL_HIDDEN_MS = 30000;
 
-  function api(path, body) {
-    var init = body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+  function api(path, body, extra) {
+    var init = body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, extra || {}), body: JSON.stringify(body) };
     return fetch(path, init).then(function (r) {
       // שער הכניסה פג — חזרה למסך הכניסה של השרת
       if (r.redirected && /\/gate/.test(r.url)) { location.href = '/gate?next=' + encodeURIComponent(location.pathname); throw Object.assign(new Error('נדרשת כניסה'), { code: 'not_granted' }); }
       return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) throw Object.assign(new Error(j.message || r.statusText), { code: j.code || 'upstream_error' });
+        if (!r.ok) throw Object.assign(new Error(j.message || r.statusText), { code: j.code || 'upstream_error', reasons: j.reasons || null });
         return j;
       });
     });
@@ -81,11 +81,63 @@
     return inflight;
   }
   function schedule() { clearTimeout(timer); timer = setTimeout(pull, document.hidden ? POLL_HIDDEN_MS : POLL_MS); }
+  /* דן 17/12: "סנכרון מלא שכלום לא מתפספס" — כל 5 דקות (ובחזרה ללשונית): כמה מסמכים יש בשרת בכל אוסף מול מה שבדף.
+     הבדל → טעינה מלאה מחדש מ-0 (מה שחסר נוסף, מה שנמחק בשרת יורד), בלי לרענן את הדף */
+  var lastCheck = 0, checking = null;
+  function countsLocal() { var m = {}; docs.forEach(function (v, k) { var c = k.slice(0, k.indexOf('/')); m[c] = (m[c] || 0) + 1; }); return m; }
+  function fullResync() {
+    var fresh = new Map(), after = 0;
+    function page() { return api('/api/crm/sync?after=' + after).then(function (j) { (j.changes || []).forEach(function (c) { if (c.seq > after) after = c.seq; if (c.data) fresh.set(c.coll + '/' + c.id, c.data); }); return j.more ? page() : j; }); }
+    return page().then(function () {
+      var byColl = new Map(), touched = new Set();
+      function note(key, ch) { var coll = key.slice(0, key.indexOf('/')); if (!byColl.has(coll)) byColl.set(coll, []); byColl.get(coll).push(ch); touched.add(key); }
+      fresh.forEach(function (v, key) { var had = docs.has(key); if (had && JSON.stringify(docs.get(key)) === JSON.stringify(v)) return; docs.set(key, v); note(key, { type: had ? 'modified' : 'added', doc: mkDoc(key.slice(key.indexOf('/') + 1), v) }); });
+      Array.from(docs.keys()).forEach(function (key) { if (!fresh.has(key) && key !== 'settings/main') { docs.delete(key); note(key, { type: 'removed', doc: mkDoc(key.slice(key.indexOf('/') + 1), null) }); } });
+      if (after > seq) seq = after;
+      byColl.forEach(function (ch, coll) { (collSubs.get(coll) || []).forEach(function (s) { if (s.primed) s.cb(collSnap(coll, ch)); }); });
+      touched.forEach(function (key) { (docSubs.get(key) || []).forEach(function (s) { if (s.primed) s.cb(docSnap(key)); }); });
+      window.__crmResyncs = (window.__crmResyncs || 0) + 1; window.__crmResyncFixed = touched.size;
+    });
+  }
+  function checkCounts(force) {
+    if (!loaded || checking || (!force && Date.now() - lastCheck < 5 * 60000)) return checking || Promise.resolve();
+    lastCheck = Date.now();
+    checking = api('/api/crm/sync?counts=1').then(function (j) {
+      var srv = j.counts || {}, loc = countsLocal(), diff = Object.keys(srv).filter(function (c) { return (loc[c] || 0) !== srv[c]; });
+      if (diff.length) return (inflight || Promise.resolve()).then(fullResync);
+    }).catch(function () {}).then(function () { checking = null; });
+    return checking;
+  }
+  window.__crmCheckSync = function () { return checkCounts(true); };
+  setInterval(function () { checkCounts(false); }, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkCounts(false); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) pull(); });
 
   // אחרי כתיבה — משיכה חדשה. משיכה שכבר רצה התחילה לפני הכתיבה ולא תכיל אותה: מחכים לה ומושכים שוב.
   function pullFresh() { return (inflight || Promise.resolve()).then(function () { return pull(); }); }
-  function write(path, op, data) { return api('/api/crm/write', { path: path, op: op, data: data }).then(function () { return pullFresh(); }).then(function () {}); }
+  /* דן 17/12: מחיקה / שינוי תוכן של לקוח, ליד או כסף — השרת מחזיר approval_required; הדף שואל קוד אישור (window.__crmApprove),
+     שולח שוב עם הקוד, ומקבל אישור חתום ל-3 דקות (לכתיבות הבאות של אותה פעולה). ביטול = השינוי לא נעשה (ולא שואלים שוב על אותו דבר חצי שעה) */
+  var approveTok = null, approveUntil = 0, declined = new Map();
+  function writeOnce(path, op, data, code) {
+    var h = {}; if (code) h['x-crm-approve-code'] = code; else if (approveTok && Date.now() < approveUntil) h['x-crm-approve-token'] = approveTok;
+    return api('/api/crm/write', { path: path, op: op, data: data }, h).then(function (j) { if (j && j.approveToken) { approveTok = j.approveToken; approveUntil = Date.now() + 170000; } return j; });
+  }
+  function write(path, op, data) {
+    function attempt(code, tries) {
+      return writeOnce(path, op, data, code).catch(function (e) {
+        if (!e || (e.code !== 'approval_required' && e.code !== 'approval_denied')) throw e;
+        var key = path + '|' + (e.reasons || []).join(',');
+        if (e.code === 'approval_required' && (declined.get(key) || 0) > Date.now()) throw Object.assign(new Error('השינוי לא נעשה — לא אושר'), { code: 'approval_declined' });
+        if (tries >= 3) throw Object.assign(new Error('קוד שגוי — השינוי לא נעשה'), { code: 'approval_denied' });
+        var ask = window.__crmApprove || function (r, p, wrong) { return Promise.resolve(window.prompt((wrong ? 'קוד שגוי. ' : '') + 'נדרש קוד אישור:\n' + (r || []).join('\n'))); };
+        return Promise.resolve(ask(e.reasons || [], path, e.code === 'approval_denied')).then(function (c) {
+          if (!c) { declined.set(key, Date.now() + 30 * 60000); throw Object.assign(new Error('השינוי לא נעשה — לא אושר'), { code: 'approval_declined' }); }
+          return attempt(String(c).trim(), tries + 1);
+        });
+      });
+    }
+    return attempt(null, 0).then(function () { return pullFresh(); }).then(function () {});
+  }
 
   var db = {
     doc: function (path) {
