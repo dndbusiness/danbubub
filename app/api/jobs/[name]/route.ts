@@ -28,6 +28,7 @@ import { waOfficeJob } from '@/lib/jobs/wa-office'
 import { waEodJob } from '@/lib/jobs/wa-eod'
 import { docReviewJob } from '@/lib/jobs/doc-review'
 import { mailClientsJob } from '@/lib/jobs/mail-clients'
+import { syncSelftestJob } from '@/lib/jobs/sync-selftest'
 import { waSyncJob } from '@/lib/jobs/wa-sync'
 
 export const dynamic = 'force-dynamic'
@@ -85,6 +86,7 @@ const JOBS = {
   fin_gap_scan: (d: string) => finGapsJob(d),
   /** דן 17/12 (הנחיות שחזור, שלב 1): כל התנועות בשרת + ההיסטוריה — במייל לדן בלבד; בלוג רק ספירות. ידני */
   fin_dump_mail: (d: string) => finDumpJob(d),
+  sync_selftest: () => syncSelftestJob(),
 } as const
 
 /**
