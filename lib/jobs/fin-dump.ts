@@ -37,6 +37,19 @@ export async function finDumpJob(asOf: string) {
         and not exists (select 1 from crm_docs d where d.id = a.row_id) order by row_id, changed_at desc`
     const out2 = ['row_id,lastSeen,date,nature,net,client,description', ...gone.map((g) => { const d = g.data ?? {}, c = d.clientId ? clients.get(String(d.clientId)) : null
       return [g.row_id, g.at.slice(0, 16), d.date, d.nature, d.net, c ? c.name : d.clientId ?? '', String(d.description ?? '').slice(0, 60)].map(cell).join(',') })]
+    /* דן 17/12: "איפה הלקוח … ושכ״ט שלו" — כל כרטיסי הלקוח: מצב, שלב, שכ״ט, כמה נגבה, מחוק / מוזג, ומה השתנה בהם מאז שנכנסו */
+    const cl = await sql<{ doc_id: string; data: Doc; deleted_at: string | null; written_via: string | null; updated_at: string }[]>`
+      select doc_id, data, deleted_at::text, written_via, updated_at::text from crm_docs where coll = 'clients' order by data->>'name'`
+    const got = new Map<string, number>(); for (const r of rows) if (r.coll === 'transactions' && !r.deleted_at && !r.data.deletedAt && r.data.nature === 'income' && r.data.clientId) got.set(String(r.data.clientId), (got.get(String(r.data.clientId)) ?? 0) + Number(r.data.net ?? 0))
+    const chist = new Map((await sql<{ row_id: string; n: number; first: string; names: string; statuses: string; fees: string }[]>`
+      select row_id, count(*)::int as n, min(changed_at)::text as first,
+        string_agg(distinct coalesce(new_value->'data'->>'name', ''), ' / ') as names,
+        string_agg(distinct coalesce(new_value->'data'->>'status', '') || ':' || coalesce(new_value->'data'->>'stage', '') || ':' || coalesce(new_value->'data'->>'approval', ''), ' / ') as statuses,
+        string_agg(distinct coalesce(new_value->'data'->>'fee', ''), ' / ') as fees
+      from audit_log where table_name = 'crm_docs' and split_part(row_id, '/', 1) = 'clients' group by row_id`).map((r) => [r.row_id.slice(8), r]))
+    const out3 = ['id,name,division,status,stage,approval,product,fee,feePct,baseAmount,collectedNet,settledAt,hidden,deletedRow,deletedAt,mergedInto,via,updated,versions,firstSeen,namesEver,statusesEver,feesEver',
+      ...cl.map((c) => { const d = c.data, h = chist.get(c.doc_id)
+        return [c.doc_id, d.name, d.division, d.status, d.stage, d.approval, d.product, d.fee, d.feePct, d.baseAmount, Math.round((got.get(c.doc_id) ?? 0) * 100) / 100, d.settledAt, d.hidden ?? d.hide ?? '', c.deleted_at ? 'Y' : '', d.deletedAt ?? '', d.mergedInto ?? '', c.written_via, c.updated_at.slice(0, 16), h?.n, h?.first?.slice(0, 16), h?.names, h?.statuses, h?.fees].map(cell).join(',') })]
     const [mode] = await sql<{ value: unknown; updated_at: string | null }[]>`select value, updated_at::text from settings where key = 'crm_mode'`.catch(() => [])
     const mirrors = await sql<{ day: string; n: number }[]>`
       select to_char(changed_at at time zone 'Asia/Jerusalem', 'YYYY-MM-DD') as day, count(*)::int as n from audit_log
@@ -47,9 +60,10 @@ export async function finDumpJob(asOf: string) {
     const body = `<div dir="rtl" style="font-family:Arial"><p>בדיקה לשחזור ההתחשבנות עם ניסים — כל התנועות בשרת (${rows.length}), גם מחוקות, עם ההיסטוריה מיומן השינויים. ${asOf}</p>` +
       `<p>מצב: ${JSON.stringify(mode ?? null)} · כתיבות משכפול (mirror) לפי יום: ${mirrors.map((m) => m.day + ':' + m.n).join(' ') || 'אין'}</p>` +
       `<h3>שורות ביומן שאינן במסד (${gone.length})</h3><pre dir="ltr" style="font-size:11px">${out2.join('\n').replace(/</g, '&lt;')}</pre>` +
+      `<h3>כרטיסי לקוח (${cl.length})</h3><pre dir="ltr" style="font-size:11px">${out3.join('\n').replace(/</g, '&lt;')}</pre>` +
       `<h3>כל התנועות</h3><pre dir="ltr" style="font-size:11px">${out.join('\n').replace(/</g, '&lt;')}</pre></div>`
     const n = await enqueueOutbox([{ channel: 'email', target: to, subject: `[הר-אל] בדיקת שחזור — תנועות בשרת ${asOf} ${new Date().toISOString().slice(11, 16)}`, body, dedupKey: `fin_dump:${new Date().toISOString().slice(0, 16)}` }])
     const flush = n ? await flushOutbox() : null
-    return { rowsTouched: 0, detail: { rows: rows.length, deleted: rows.filter((r) => r.deleted_at).length, goneFromDb: gone.length, mirrorDays: mirrors.length, queued: n, sent: flush ? flush.sent : 0 } }
+    return { rowsTouched: 0, detail: { clients: cl.length, rows: rows.length, deleted: rows.filter((r) => r.deleted_at).length, goneFromDb: gone.length, mirrorDays: mirrors.length, queued: n, sent: flush ? flush.sent : 0 } }
   })
 }
