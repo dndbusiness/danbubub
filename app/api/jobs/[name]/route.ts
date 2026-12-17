@@ -20,6 +20,7 @@ import { coldBackupJob, reportsToDriveJob } from '@/lib/jobs/backup'
 import { dataRepairJob } from '@/lib/jobs/data-repair'
 import { ramiLeadsJob } from '@/lib/jobs/rami-leads'
 import { finGapsJob } from '@/lib/jobs/fin-gaps'
+import { finDumpJob } from '@/lib/jobs/fin-dump'
 import { crmMirrorJob } from '@/lib/jobs/crm-mirror'
 import { attendanceWatchJob } from '@/lib/jobs/attendance-watch'
 import { waWarmJob } from '@/lib/jobs/wa-warm'
@@ -82,6 +83,8 @@ const JOBS = {
   rami_leads: (d: string) => ramiLeadsJob(d, true),
   /** דן 17/12: הכספים ב-13/11, 24/11, 1/12 מול היום — ספירות בלבד. ידני */
   fin_gap_scan: (d: string) => finGapsJob(d),
+  /** דן 17/12 (הנחיות שחזור, שלב 1): כל התנועות בשרת + ההיסטוריה — במייל לדן בלבד; בלוג רק ספירות. ידני */
+  fin_dump_mail: (d: string) => finDumpJob(d),
 } as const
 
 /**
