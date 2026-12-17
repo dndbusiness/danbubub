@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     else approved = tokenValid(req.headers.get('x-crm-approve-token'), s!.k)
   }
   try {
-    const r = await writeDoc(body.path, body.op as WriteOp, data, { by: s!.k, via: keeper ? 'keeper' : approved ? 'page+approved' : 'page', guard: guardEnabled(), approved })
+    const r = await writeDoc(body.path, body.op as WriteOp, data, { by: s!.k, via: keeper ? 'keeper' : approved ? 'page+approved' : 'page', guard: guardEnabled(), approved, page: true })
     return NextResponse.json(token ? { ...r, approveToken: token } : r)
   } catch (e) {
     if (e instanceof ApprovalRequired) return NextResponse.json({ code: 'approval_required', message: e.message, reasons: e.reasons }, { status: 409 })
