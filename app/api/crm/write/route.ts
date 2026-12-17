@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { writeDoc, type WriteOp } from '@/lib/crm/store'
+import { ApprovalRequired, writeDoc, type WriteOp } from '@/lib/crm/store'
+import { checkApprovalCode, guardEnabled, tokenValid } from '@/lib/crm/guard-code'
 import { parsePath } from '@/lib/crm/docs.js'
 import { canWrite, crmSettings, effectiveSession, guardPerms, restoreSecrets, sessionPerms } from '@/lib/crm/auth'
 
@@ -22,10 +23,20 @@ export async function POST(req: Request) {
     const cur = stored ?? await crmSettings()
     data = guardPerms(restoreSecrets(data as Record<string, unknown>, cur), cur, s!)
   }
+  /* דן 17/12: מחיקה / שינוי תוכן של לקוח, ליד או כסף — רק עם קוד אישור (x-crm-approve-code), או אישור חתום מהדקות האחרונות (x-crm-approve-token).
+     הכותרת x-crm-keeper היא רק תווית ביומן — אפשר לזייף אותה, ולכן היא לא פוטרת מהשומר */
+  const keeper = Boolean(req.headers.get('x-crm-keeper') || req.headers.get('x-gh-oidc'))
+  let approved = false, token: string | undefined
+  if (guardEnabled()) {
+    const code = req.headers.get('x-crm-approve-code')
+    if (code) { const r = await checkApprovalCode(s!.k, code); if (!r.ok) return NextResponse.json({ code: r.code, message: r.message }, { status: r.code === 'approval_locked' ? 429 : 403 }); approved = true; token = r.token }
+    else approved = tokenValid(req.headers.get('x-crm-approve-token'), s!.k)
+  }
   try {
-    const r = await writeDoc(body.path, body.op as WriteOp, data, { by: s!.k, via: req.headers.get('x-crm-keeper') || req.headers.get('x-gh-oidc') ? 'keeper' : 'page' })
-    return NextResponse.json(r)
+    const r = await writeDoc(body.path, body.op as WriteOp, data, { by: s!.k, via: keeper ? 'keeper' : approved ? 'page+approved' : 'page', guard: guardEnabled(), approved })
+    return NextResponse.json(token ? { ...r, approveToken: token } : r)
   } catch (e) {
+    if (e instanceof ApprovalRequired) return NextResponse.json({ code: 'approval_required', message: e.message, reasons: e.reasons }, { status: 409 })
     const code = (e as { code?: string }).code
     return NextResponse.json({ code: code === 'invalid_argument' ? code : 'upstream_error', message: (e as Error).message }, { status: code === 'invalid_argument' ? 400 : 500 })
   }
