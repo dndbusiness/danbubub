@@ -33,6 +33,9 @@ try {
   const got = await page.evaluate((r) => { const t = live(S.transactions).find((x) => String(x.description || '').includes(r)); return { t: { nature: t.nature, net: t.net, cp: t.counterparty, via: t.paidVia, date: t.date }, tasks: live(S.tasks).filter((x) => String(x.title || '').includes(r)).map((x) => x.title), hash: location.hash } }, RUN)
   assert(got.t.nature === 'advance' && got.t.net === 1529 && got.t.cp === 'ניסים' && got.t.via === 'אשראי נובמבר' && got.t.date === '2026-11-15', 'נשמר: חיוב פרטי לניסים 1,529 (מקדמה) · אשראי נובמבר · 15/11')
   assert(got.tasks.length === 1 && /גו טו/.test(got.tasks[0]) && !/#do=/.test(got.hash), 'משימה אחת (גו טו) — זו שסומנה "לא לשמור" לא נשמרה · הקישור יורד מהכתובת')
+  /* אותו קישור שוב — לא נפתח ולא נשמר פעמיים (דן 17/12: 1,529 נשמר פעמיים) */
+  await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '') + hash); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 }); await page.waitForTimeout(1200)
+  assert(!(await page.$('#dform [name="amount_0"]')) && (await page.evaluate((r) => live(S.transactions).filter((t) => String(t.description || '').includes(r)).length, RUN)) === 1, 'אותו קישור פעם שנייה — "כבר נשמר", לא נוצר חיוב כפול')
   const { page: p2, ctx: c2 } = await mk('hadas', 'admin', 'הדס')
   await p2.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '') + hash); await p2.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 }); await p2.waitForTimeout(1200)
   assert(!(await p2.$('#dform [name="amount_0"]')), 'עובדת אחרת — לא נפתח ולא נשמר'); await c2.close()
