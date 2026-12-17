@@ -7,11 +7,11 @@ import { sql } from '@/lib/db'
 import { changesSince } from '@/lib/crm/store'
 import { runJob } from './run'
 
-export async function syncSelftestJob() {
+export async function syncSelftestJob(pageBytes?: number) {
   return runJob('sync_selftest', async () => {
     const got = new Map<string, number>(); let after = 0, pages = 0, firstPageMax = 0
     for (;;) {
-      const { changes, more } = await changesSince(after, null)
+      const { changes, more } = await changesSince(after, null, 5000, pageBytes || undefined)
       pages++
       for (const c of changes) { if (c.seq > after) after = c.seq; if (c.data) got.set(c.coll + '/' + c.id, c.seq); else got.delete(c.coll + '/' + c.id) }
       if (pages === 1) firstPageMax = after
