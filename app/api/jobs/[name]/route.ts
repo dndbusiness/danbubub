@@ -86,7 +86,7 @@ const JOBS = {
   fin_gap_scan: (d: string) => finGapsJob(d),
   /** דן 17/12 (הנחיות שחזור, שלב 1): כל התנועות בשרת + ההיסטוריה — במייל לדן בלבד; בלוג רק ספירות. ידני */
   fin_dump_mail: (d: string) => finDumpJob(d),
-  sync_selftest: () => syncSelftestJob(),
+  sync_selftest: () => syncSelftestJob(Number(process.env.SYNC_SELFTEST_BYTES) || undefined),
 } as const
 
 /**

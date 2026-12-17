@@ -29,27 +29,27 @@ export async function changesSince(after: number, colls: string[] | null, limit 
   const toChange = (r: Row): Change => ({ coll: r.coll, id: r.doc_id, seq: Number(r.seq), data: r.deleted ? null : r.data })
   /* מה שחדש אחרי seq — לפי הסדר, נחתך לפי כמות ולפי גודל. בטעינה ראשונה בלי מסמכים שנמחקו */
   const fresh = await sql<Row[]>`
-    select coll, doc_id, seq::text, data, deleted, (sum(len) over (order by seq))::text as cum from (
+    select coll, doc_id, seq::text, data, deleted, (sum(len) over (order by t.seq))::text as cum from (
       select coll, doc_id, seq, case when deleted_at is null then data end as data, deleted_at is not null as deleted,
         case when deleted_at is null then octet_length(data::text) else 64 end as len
       from crm_docs
       where seq > ${after} and (${after} > 0 or deleted_at is null)
         and (${colls}::text[] is null or coll = any(${colls}::text[]))
       order by seq limit ${limit + 1}) t
-    order by seq`
+    order by t.seq` /* t.seq — המספר. "order by seq" לבד ממיין לפי seq::text שבשורת הבחירה ("10000" לפני "3"), והדף דילג על מסמכים ישנים (דן 17/12) */
   const out: Change[] = []; let more = false
   for (const r of fresh) { if (out.length >= limit || (out.length && Number(r.cum) > maxBytes)) { more = true; break } out.push(toChange(r)) }
   /* שוב מה שנכתב בשתי הדקות האחרונות (כתיבה שהתחייבה אחרי שמישהו כבר משך seq גבוה יותר) — לא חוסם את ההתקדמות, ובתקרת גודל משלו */
   if (after > 0) {
     const again = await sql<Row[]>`
-      select coll, doc_id, seq::text, data, deleted, (sum(len) over (order by seq desc))::text as cum from (
+      select coll, doc_id, seq::text, data, deleted, (sum(len) over (order by t.seq desc))::text as cum from (
         select coll, doc_id, seq, case when deleted_at is null then data end as data, deleted_at is not null as deleted,
           case when deleted_at is null then octet_length(data::text) else 64 end as len
         from crm_docs
         where seq <= ${after} and updated_at > now() - interval '2 minutes'
           and (${colls}::text[] is null or coll = any(${colls}::text[]))
         order by seq desc limit 500) t
-      order by seq`
+      order by t.seq`
     const re = again.filter((r) => Number(r.cum) <= maxBytes / 2).map(toChange)
     if (re.length) out.unshift(...re)
   }
