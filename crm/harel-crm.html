@@ -18282,6 +18282,10 @@ function doLinkParse(s) { try { const j = JSON.parse(decodeURIComponent(escape(a
 function doLinkDrawer(raw) {
   const A = doLinkParse(raw); try { history.replaceState(null, '', '#day'); } catch (e) {}
   if (!A || !A.length) return toast('הקישור לא תקין');
+  /* דן 17/12: אותו קישור נפתח פעמיים ונשמר פעמיים (1,529 ×2) — קישור שכבר נשמר לא נפתח שוב */
+  const lk = 'L' + Array.from(String(raw)).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36) + String(raw).length;
+  const used = live(S.transactions).find((t) => t.linkKey === lk) || live(S.tasks).find((t) => t.linkKey === lk);
+  if (used) return toast('הקישור הזה כבר נשמר' + (used.createdAt ? ' ב-' + dLabel(dayOf(used.createdAt)) : '') + ' — לא נשמר שוב');
   if (!S.isDan || !S.canWrite) return toast('רק דן יכול לאשר רשומות מקישור');
   const L = { adv: 'מקדמה / חיוב פרטי לניסים', exp: 'הוצאה', task: 'משימה' };
   drawer('🔗 לאשר ולשמור (' + A.length + ')', '<p class="hint">הוכן מראש — לבדוק, לתקן אם צריך, ו"שמור". שום דבר לא נשמר בלי הלחיצה.</p>' + A.map((x, i) => '<fieldset style="border:1px solid var(--border);border-radius:8px;padding:8px;margin:0 0 8px"><legend><b>' + (L[x.t] || x.t) + '</b></legend>' +
@@ -18291,11 +18295,11 @@ function doLinkDrawer(raw) {
     async (d) => {
       let n0 = 0;
       for (let i = 0; i < A.length; i++) { const x = A[i]; if (d['skip_' + i]) continue;
-        if (x.t === 'task') { const tid = uid(); await write('tasks/' + tid, { id: tid, title: d['title_' + i] || x.title, notes: d['notes_' + i] || '', resp: d['resp_' + i] || 'dan', due: d['due_' + i] || today(), priority: 'normal', status: 'open', division: 'finance', createdAt: stamp(), createdBy: S.me.id, by: S.myKey || S.me.id, via: 'link' }); n0++; continue; }
+        if (x.t === 'task') { const tid = uid(); await write('tasks/' + tid, { id: tid, title: d['title_' + i] || x.title, notes: d['notes_' + i] || '', resp: d['resp_' + i] || 'dan', due: d['due_' + i] || today(), priority: 'normal', status: 'open', division: 'finance', createdAt: stamp(), createdBy: S.me.id, by: S.myKey || S.me.id, via: 'link', linkKey: lk }); n0++; continue; }
         const amt = r2(Math.abs(n(d['amount_' + i]))); if (!amt) return 'חסר סכום ב"' + (d['desc_' + i] || L[x.t]) + '"';
         const id = uid();
-        if (x.t === 'adv') await write('transactions/' + id, { id, nature: 'advance', division: 'finance', counterparty: 'ניסים', date: d['date_' + i], net: amt, gross: amt, description: d['desc_' + i] || '', paidVia: d['via_' + i] || x.via || null, createdAt: stamp(), by: S.me.id, via: 'link' });
-        else await write('transactions/' + id, withVat({ id, nature: 'expense', division: 'finance', date: d['date_' + i], net: -amt, vatMode: 'excl', vatRate: S.settings.vatRate, counterparty: d['desc_' + i] || '', deductible: true, createdAt: stamp(), by: S.me.id, via: 'link' }));
+        if (x.t === 'adv') await write('transactions/' + id, { id, nature: 'advance', division: 'finance', counterparty: 'ניסים', date: d['date_' + i], net: amt, gross: amt, description: d['desc_' + i] || '', paidVia: d['via_' + i] || x.via || null, createdAt: stamp(), by: S.me.id, via: 'link', linkKey: lk });
+        else await write('transactions/' + id, withVat({ id, nature: 'expense', division: 'finance', date: d['date_' + i], net: -amt, vatMode: 'excl', vatRate: S.settings.vatRate, counterparty: d['desc_' + i] || '', deductible: true, createdAt: stamp(), by: S.me.id, via: 'link', linkKey: lk }));
         n0++; }
       toast('נשמרו ' + n0); render();
     }, '', 'שמור');
