@@ -14845,9 +14845,15 @@ function accPaidDrawer(id) {
    והיתרה שנשארה (בדרך כלל 0) עוברת לתקופה הבאה. תשלום של נקודה לא נספר שוב כמקדמה בתקופה שאחריה. */
 const NP_METHOD = { cash: 'מזומן', credit: 'אשראי', transfer: 'העברה', payslip: 'תלוש', check: 'שיק' };
 const nisPoints = () => (Array.isArray(S.settings.nisPoints) ? S.settings.nisPoints : []).filter((p) => !p.deletedAt).sort((a, b) => String(a.upTo).localeCompare(b.upTo) || String(a.at).localeCompare(b.at));
-function nisSince(from, to, opening) { /* from — לא כולל (היום של הנקודה הקודמת), to — כולל */
+/* מתי נרשמה שורה: createdAt, או חותמת הזמן שבמזהה (uid = Date.now() בבסיס 36) */
+const txBornMs = (t) => Date.parse(t.createdAt || '') || (/^[0-9a-z]{12,16}$/.test(String(t.id || '')) ? parseInt(String(t.id).slice(0, 8), 36) : 0);
+function nisSince(from, to, opening, o) { /* from — לא כולל (היום של הנקודה הקודמת), to — כולל.
+    דן 17/12 ("ישרנו קו… ואז החודש פתחתי איתו שוב מקדמות — רכב, מזומן, מחסן"): o.carry — שורות שהועברו מהנקודה הקודמת לתקופה הזו;
+    o.lastAt — שורה שתאריכה בתקופה שכבר נסגרה אבל נרשמה אחרי הסגירה נכנסת לתקופה הזו (לא נשכחת); o.skip — לא בתקופה הזו (עוברות לבאה) */
+  o = o || {}; const carry = new Set(o.carry || []), skip = new Set(o.skip || []), lastMs = Date.parse(o.lastAt || '') || 0;
   const inR = (d) => { const x = String(d || '').slice(0, 10); return x && (!from || x > from) && x <= to; };
-  const tx = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && inR(t.date)).sort((a, b) => String(a.date).localeCompare(b.date));
+  const late = (t) => !!from && lastMs > 0 && String(t.date || '').slice(0, 10) <= from && txBornMs(t) > lastMs;
+  const tx = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && !skip.has(t.id) && (inR(t.date) || carry.has(t.id) || late(t))).sort((a, b) => String(a.date).localeCompare(b.date));
   const income = tx.filter((t) => t.nature === 'income' && t.clientId && !t.splitDecided);
   const fixedAll = tx.filter((t) => t.nature === 'expense' && !t.clientId && t.deductible && !isOwnersOnlyTx(t));
   const mkt = fixedAll.filter(isMktTx), fixed = fixedAll.filter((t) => !isMktTx(t));
@@ -14866,12 +14872,13 @@ function nisSince(from, to, opening) { /* from — לא כולל (היום של 
   if (lossNote) share = 0;
   const advs = r2(adv.reduce((a, t) => a + Math.abs(n(t.gross || t.net)), 0));
   const due = r2(n(opening) + share - advs);
-  return { from, to, income, fixed, mkt, direct, own, adv, acc, inc, fx, mk, dr, ac, own$: S_(own), profit, share, advs, opening: n(opening), due, lossNote, months: ms.sort() };
+  const lateIds = new Set(tx.filter((t) => !inR(t.date)).map((t) => t.id));
+  return { from, to, income, fixed, mkt, direct, own, adv, acc, inc, fx, mk, dr, ac, own$: S_(own), profit, share, advs, opening: n(opening), due, lossNote, months: ms.sort(), lateIds };
 }
-function nisPointNow(to) { const P = nisPoints(), last = P[P.length - 1]; return nisSince(last ? last.upTo : null, to || today(), last ? n(last.closing) : 0); }
+function nisPointNow(to, skip) { const P = nisPoints(), last = P[P.length - 1]; return nisSince(last ? last.upTo : null, to || today(), last ? n(last.closing) : 0, { carry: last && last.carry, lastAt: last && last.at, skip }); }
 function nisPointHtml(R) {
   const m = (v) => money(v), sec = (title, L, val, who) => '<details><summary class="row" style="gap:6px;cursor:pointer"><span class="grow">' + title + ' <span class="hint">(' + L.length + ')</span></span>' + m(val) + '</summary>' +
-    (L.length ? '<div class="scroll"><table><tbody>' + L.map((t) => '<tr><td class="num">' + dLabel(String(t.date || (t.month ? t.month + '-01' : '')).slice(0, 10)) + '</td><td class="wide"><bdi>' + esc(who(t)) + '</bdi></td><td>' + m(t.label ? (t.vatIncl ? n(t.amount) / (1 + VATR()) : n(t.amount)) : t.nature === 'advance' ? Math.abs(n(t.gross || t.net)) : Math.abs(n(t.net))) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="hint">אין</p>') + '</details>';
+    (L.length ? '<div class="scroll"><table><tbody>' + L.map((t) => '<tr><td class="num">' + dLabel(String(t.date || (t.month ? t.month + '-01' : '')).slice(0, 10)) + '</td><td class="wide"><bdi>' + esc(who(t)) + '</bdi>' + (R.lateIds && R.lateIds.has(t.id) ? ' <span class="pill committed" title="התאריך בתקופה שכבר נסגרה — הועבר / נרשם אחרי הסגירה">לתקופה הזו</span>' : '') + '</td><td>' + m(t.label ? (t.vatIncl ? n(t.amount) / (1 + VATR()) : n(t.amount)) : t.nature === 'advance' ? Math.abs(n(t.gross || t.net)) : Math.abs(n(t.net))) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="hint">אין</p>') + '</details>';
   const who = (t) => cname(t.clientId) || t.counterparty || t.description || t.label || '';
   return '<div class="hint" style="margin-bottom:6px">' + (R.from ? 'מ-' + dLabel(addDays(R.from, 1)) : 'מתחילת הפעילות') + ' עד ' + dLabel(R.to) + '</div>' +
     sec('נכנס מלקוחות (נטו)', R.income, R.inc, who) + sec('הוצאות קבועות', R.fixed, -R.fx, who) + sec('שיווק', R.mkt, -R.mk, who) + sec('ישירות על לקוחות', R.direct, -R.dr, who) +
@@ -14903,16 +14910,19 @@ function npCloseDrawer() {
     '<p class="hint">מה ששולם לניסים כדי לסגור את הנקודה (יירשם כמקדמה מסומנת ולא ייספר שוב). אם התשלום כבר רשום כמקדמה — לסמן אותו למטה במקום להזין סכום.</p>' +
     '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('amount', 'שולם עכשיו (₪)', R.due > 0 ? String(R.due) : '0', 'number', 'step="0.01" min="0"') + '<label class="fl">אמצעי<select class="f" name="method">' + Object.entries(NP_METHOD).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></label>' + fi('payDate', 'תאריך התשלום', today(), 'date') + '</div>' +
     (cand.length ? '<div class="fl">מקדמה שכבר רשומה — היא התשלום של הנקודה הזו<div>' + cand.map((t) => '<label class="check"><input type="checkbox" class="cb" name="link_' + esc(t.id) + '"><span>' + dLabel(t.date) + ' · ' + esc(t.description || t.counterparty || '') + ' · ' + plain(Math.abs(n(t.gross || t.net))) + '</span></label>').join('') + '</div></div>' : '') +
+    (R.adv.length ? '<div class="fl">מקדמה שלא שייכת לנקודה הזו — לתקופה הבאה<div>' + R.adv.map((t) => '<label class="check"><input type="checkbox" class="cb" name="carry_' + esc(t.id) + '"><span>' + dLabel(t.date) + ' · ' + esc(t.description || t.counterparty || '') + ' · ' + plain(Math.abs(n(t.gross || t.net))) + '</span></label>').join('') + '</div></div>' : '') +
+    '<label class="check"><input type="checkbox" class="cb" name="square"><span><b>ישרנו קו</b> — הנקודה נסגרת על 0 גם אם החישוב יוצא אחרת (ההפרש נשמר בהערה של הנקודה)</span></label>' +
     fi('note', 'הערה', '', 'text'),
     async (d) => {
-      const amount = r2(n(d.amount)), linked = cand.filter((t) => d['link_' + t.id]);
+      const amount = r2(n(d.amount)), linked = cand.filter((t) => d['link_' + t.id]), carry = R.adv.filter((t) => d['carry_' + t.id] && !d['link_' + t.id]).map((t) => t.id);
       const id = 'np-' + to + '-' + uid().slice(0, 6), paid = [];
       if (amount > 0) { const tid = uid(); await write('transactions/' + tid, { id: tid, nature: 'advance', division: 'finance', date: d.payDate || today(), net: amount, gross: amount, counterparty: 'ניסים', description: 'התחשבנות עד ' + dLabel(to) + ' — ' + (NP_METHOD[d.method] || ''), paidVia: d.method, settleId: id, createdAt: stamp(), by: S.me.id }); paid.push({ amount, method: d.method, date: d.payDate || today(), txId: tid }); }
       for (const t of linked) { await write('transactions/' + t.id, { settleId: id }, 'update'); paid.push({ amount: Math.abs(n(t.gross || t.net)), method: t.paidVia || null, date: t.date, txId: t.id, linked: true }); }
       /* מקדמה שקושרה כתשלום הנקודה לא נכללת במקדמות התקופה — מחשבים מחדש אחרי הסימון */
-      const R2 = nisPointNow(to), paidSum = r2(paid.reduce((a, x) => a + x.amount, 0));
+      const R2 = nisPointNow(to, carry), paidSum = r2(paid.reduce((a, x) => a + x.amount, 0)), gap = r2(R2.due - paidSum);
       const snap = { from: R2.from, to, inc: R2.inc, fx: R2.fx, mk: R2.mk, dr: R2.dr, ac: R2.ac, own: R2.own$, profit: R2.profit, share: R2.share, advs: R2.advs, opening: R2.opening, due: R2.due, counts: { income: R2.income.length, fixed: R2.fixed.length, mkt: R2.mkt.length, direct: R2.direct.length, adv: R2.adv.length } };
-      const pt = { id, upTo: to, at: stamp(), by: S.me.id, snap, paid, closing: r2(R2.due - paidSum), note: d.note || '' };
+      const pt = { id, upTo: to, at: stamp(), by: S.me.id, snap, paid, carry, closing: d.square ? 0 : gap, squared: d.square ? gap : null,
+        note: [d.note || '', d.square && gap ? 'ישרנו קו — ההפרש בחישוב היה ' + plain(gap) : ''].filter(Boolean).join(' · ') };
       await write('settings/main', { nisPoints: [...(Array.isArray(S.settings.nisPoints) ? S.settings.nisPoints : []), pt] }, 'update');
       S.f.npTo = null; toast('נקודת ההתחשבנות נשמרה' + (pt.closing ? ' — נשאר ' + plain(pt.closing) : ' — מאופס')); render();
     }, '', 'שמור נקודה');
