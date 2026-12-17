@@ -20,7 +20,7 @@ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, timezon
 await ctx.addCookies([{ name: 'harel_crm_user', value: cookie('dan', 'owner', 'דן'), url: BASE }])
 const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept())
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
-const C = ID('c'), TX = { inc: ID('inc'), fx: ID('fx'), loan: ID('loan'), adv: ID('adv'), inc2: ID('inc2'), adv2: ID('adv2') }
+const C = ID('c'), TX = { inc: ID('inc'), fx: ID('fx'), loan: ID('loan'), adv: ID('adv'), inc2: ID('inc2'), adv2: ID('adv2'), adv3: ID('adv3'), adv4: ID('adv4') }
 let saved = null
 const now = (to) => page.evaluate((to) => { const R = nisPointNow(to); return { from: R.from, inc: R.inc, fx: R.fx, profit: R.profit, share: R.share, advs: R.advs, due: R.due, own: R.own$ } }, to)
 try {
@@ -70,6 +70,22 @@ try {
   await page.waitForFunction(() => nisPoints().length === 2, null, { timeout: 15000 })
   assert(await page.evaluate((id) => !S.transactions.get(id).settleId, TX.adv2), '"בטל את הנקודה האחרונה" → המקדמה המקושרת חוזרת להיות רגילה')
   await page.evaluate(() => { const x = document.getElementById('npTest'); if (x) x.remove() })
+  /* דן 17/12: "ישרנו קו… ואז החודש פתחתי איתו שוב מקדמות (רכב, מזומן, מחסן)" — נקודה שנסגרת על 0 · מקדמה שעוברת לתקופה הבאה ·
+     מקדמה שנרשמה אחרי הסגירה עם תאריך מוקדם לא נשכחת */
+  await page.evaluate(async (TX) => { await write('transactions/' + TX.adv3, { id: TX.adv3, division: 'finance', nature: 'advance', counterparty: 'ניסים', description: 'מחסן בדיקה', date: '2026-05-10', net: 700, gross: 700, createdAt: stamp() }) }, TX)
+  await page.waitForFunction((id) => S.transactions.has(id), TX.adv3)
+  await page.evaluate(() => { S.f.npTo = '2026-05-31'; npCloseDrawer() }); await page.waitForSelector(`#dform [name="carry_${TX.adv3}"]`)
+  await page.fill('#dform [name="amount"]', '0'); await page.check(`#dform [name="carry_${TX.adv3}"]`); await page.check('#dform [name="square"]'); await page.click('#dsave')
+  await page.waitForFunction(() => nisPoints().length === 3, null, { timeout: 15000 })
+  const p3 = await page.evaluate(() => { const P = nisPoints(), p = P[P.length - 1]; return { closing: p.closing, squared: p.squared, carry: p.carry, advs: p.snap.advs } })
+  const a2 = await page.evaluate((id) => Math.abs(n(S.transactions.get(id).gross)), TX.adv2)
+  assert(p3.closing === 0 && p3.carry.length === 1 && p3.carry[0] === TX.adv3 && p3.advs === a2, '"ישרנו קו" → הנקודה נסגרת על 0 (ההפרש נשמר) · המחסן לא נוכה בה — עבר לתקופה הבאה')
+  await page.waitForTimeout(30)
+  await page.evaluate(async (TX) => { await write('transactions/' + TX.adv4, { id: TX.adv4, division: 'finance', nature: 'advance', counterparty: 'ניסים', description: 'רכב בדיקה', date: '2026-05-20', net: 300, gross: 300, createdAt: stamp() }) }, TX)
+  await page.waitForFunction((id) => S.transactions.has(id), TX.adv4)
+  const R4 = await page.evaluate(() => { const R = nisPointNow('2026-06-30'); return { from: R.from, advs: R.advs, late: [...R.lateIds] } })
+  assert(R4.from === '2026-05-31' && R4.advs === 1000 && R4.late.length === 2, 'בתקופה הבאה: המחסן שהועבר (700) + רכב שנרשם אחרי הסגירה עם תאריך מוקדם (300) = 1,000 מקדמות · מסומנים "לתקופה הזו"')
+  assert(/לתקופה הזו/.test(await page.evaluate(() => nisPointHtml(nisPointNow('2026-06-30')))), 'במסך: השורות שעברו מסומנות "לתקופה הזו"')
   await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300)
   assert(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 2, '390px בלי גלילה לרוחב')
   assert(!errs.length, 'בלי שגיאות' + (errs.length ? ': ' + errs[0] : ''))
