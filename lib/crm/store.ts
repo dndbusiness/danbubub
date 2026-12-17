@@ -87,6 +87,8 @@ export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: W
       if (!isGuarded(coll)) return
       const r = guardChange(coll, prev, nextDoc, { op, prevRowDeleted })
       if (!r.needs) return
+      /* CRM_GUARD_DRYRUN (בדיקות בלבד): לא חוסם — רק רושם ביומן השרת מה היה דורש קוד, כדי לראות מה בעבודה הרגילה נוגע בתוכן */
+      if (meta.guard && !meta.approved && process.env.CRM_GUARD_DRYRUN === '1') { console.warn('[guard-dryrun]', coll + '/' + id, op, r.reasons.join(' | ')); return }
       if (meta.guard && !meta.approved) throw new ApprovalRequired(r.reasons)
       if (!meta.guard && via !== 'restore' && r.reasons.some((x) => /^מחיקת (לקוח|ליד|רשומה כספית)$/.test(x))) throw new ApprovalRequired(r.reasons)
     }

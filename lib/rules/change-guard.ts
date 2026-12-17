@@ -12,15 +12,15 @@
 export type Doc = Record<string, unknown>
 
 export const FIN_COLLS = new Set(['transactions', 'reTx', 'planned', 'expenses', 'reExpenses', 'rePlanned', 'private', 'payroll', 'leadBills'])
-/** רשומות כסף שקרה (תנועות, הוצאות קבועות, פרייבט) — גם שינוי ערך קיים דורש קוד. צפי, שכר וחשבון לידים הם טיוטות עבודה — רק מחיקה דורשת קוד */
-export const FIN_FIELD_COLLS = new Set(['transactions', 'reTx', 'expenses', 'reExpenses', 'private'])
+/** רשומות כסף שקרה (תנועות, הוצאות קבועות) — גם שינוי ערך קיים דורש קוד. צפי, שכר, חשבון לידים ופרייבט (גם סיכומי יום) — רק מחיקה דורשת קוד */
+export const FIN_FIELD_COLLS = new Set(['transactions', 'reTx', 'expenses', 'reExpenses'])
 export const PEOPLE_COLLS = new Set(['clients', 'leads'])
 export const isGuarded = (coll: string) => FIN_COLLS.has(coll) || PEOPLE_COLLS.has(coll)
 
 /** בכספים: שדות שמשתנים בעבודה רגילה ולא משנים כמה כסף, מתי, של מי */
 const FIN_FREE = new Set(['updatedAt', 'updatedBy', 'by', 'id', 'confirmed', 'confirmedAt', 'confirmedBy', 'invoice', 'invoiceAt', 'invoiceNo', 'invoiceUrl', 'received', 'receivedDate',
   'settleId', 'splitDecided', 'splitDecidedAt', 'splitDecidedBy', 'linkKey', 'matched', 'matchedAt', 'matchId', 'bankMatch', 'bankTxId', 'notes', 'note', 'receipt', 'receiptFileId', 'files', 'log',
-  'restoredAt', 'restoredFrom', 'paidTxId', 'paidAt', 'via', 'movedFromClient', 'txTask'])
+  'restoredAt', 'restoredFrom', 'paidTxId', 'paidAt', 'via', 'movedFromClient', 'txTask', 'createdAt', 'createdBy', 'accrualId', 'at'])
 /** בלקוח / ליד: תוכן שאסור שייעלם או יוחלף בלי אישור */
 const PEOPLE_CONTENT: Record<string, string> = { name: 'שם', phone: 'טלפון', phone2: 'טלפון נוסף', email: 'מייל', idNumber: 'ת״ז', address: 'כתובת', spouseName: 'בן/בת זוג', spouseId: 'ת״ז בן/בת זוג',
   fee: 'שכ״ט', feePct: 'אחוז שכ״ט', baseAmount: 'סכום', amount: 'סכום', expectedFee: 'שכ״ט צפוי', division: 'חברה', clientId: 'כרטיס לקוח' }

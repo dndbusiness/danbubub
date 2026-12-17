@@ -34,5 +34,6 @@ describe('guardChange', () => {
     expect(g('payroll', { hours: 10 }, { hours: 12 }).needs).toBe(false)
     expect(g('planned', { amount: 100 }, { amount: 100, deletedAt: 'x' }).reasons).toEqual(['מחיקת רשומה כספית'])
   })
+  it('כספים: set מחדש עם createdAt אחר / בלי קישור להתחייבות — לא שינוי תוכן', () => expect(g('transactions', { net: 5, createdAt: 'a', accrualId: 'x' }, { net: 5, createdAt: 'b' }, 'set').needs).toBe(false))
   it('אוספים אחרים (משימות, הגדרות) — בלי שומר', () => expect(g('tasks', { title: 'א' }, null, 'delete').needs).toBe(false))
 })
