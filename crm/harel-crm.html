@@ -3190,9 +3190,11 @@ function mgrDirectory(clients) {
 function vClientsInner() {
   const f = S.f, q0 = String(f.clientQ || ''), qRej = /לא\s*אושר/.test(q0), qCxl = /בוטל/.test(q0), qText = q0.replace(REJ_Q, '').replace(CXL_Q, '').trim();
   const showRej = qRej || f.clientAppr === 'rejected', showCxl = qCxl || f.clientAppr === 'cancelled' || f.clientStatus === 'cancelled';
-  const all0 = live(S.clients).filter(inDiv).filter((c) => { const k = hideKind(c); return !k || (k === 'rej' && showRej) || (k === 'cxl' && showCxl); });
+  /* דן 17/12: "איפה הלקוח אלי זמיר ושכ״ט שלו" — הכרטיס היה ב"הסתיימו" ומוסתר. חיפוש לפי שם מוצא כל כרטיס: גם הסתיים, בוטל, לא אושר, מוסתר, בכל סוג */
+  const searching = !!qText;
+  const all0 = live(S.clients).filter(inDiv).filter((c) => { const k = hideKind(c); return searching || !k || (k === 'rej' && showRej) || (k === 'cxl' && showCxl); });
   /* דן 15/12: "לקוחות תהליך כנגד נכס / עסקים / פרטיים / רכב — ללחוץ ולראות רק את התהליכים שאני רוצה". ריק = הכל */
-  const kinds = (f.clientKinds || []).filter((k) => CLIENT_KINDS.some(([x]) => x === k)), all = kinds.length ? all0.filter((c) => kinds.includes(clientKind(c))) : all0;
+  const kinds = (f.clientKinds || []).filter((k) => CLIENT_KINDS.some(([x]) => x === k)), all = kinds.length && !searching ? all0.filter((c) => kinds.includes(clientKind(c))) : all0;
   const kindBar = all0.some((c) => clientKind(c)) ? '<div class="row" role="group" aria-label="סוג התהליך" style="gap:6px;flex-wrap:wrap;margin:0 0 10px"><span class="hint">תהליכים:</span>' +
     CLIENT_KINDS.map(([k, t]) => { const on = kinds.includes(k), cnt = all0.filter((c) => clientKind(c) === k).length;
       return '<button class="btn small' + (on ? ' primary' : ' ghost') + '" data-ckind="' + esc(k) + '" aria-pressed="' + on + '">' + (on ? '☑ ' : '☐ ') + esc(t) + ' <span class="hint">' + cnt + '</span></button>'; }).join('') +
@@ -3208,12 +3210,16 @@ function vClientsInner() {
   const byOpen = (a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he');
   /* סינון הסטטוס (ברירת מחדל "פתוח") חל רק על הטבלה — לפי סטטוס / הסתיימו / לא אושרו מציגים את כולם. חיפוש "לא אושר" — מכל הסטטוסים */
   /* דן 29/11: "לא חייב לראות כל היום" — מסתירים בביצוע / השלמות לאחר ביצוע / בגבייה. לא חל על "הסתיימו" ו"גבייה פתוחה" */
-  const hideT = !!f.hideTail && !['done', 'coll'].includes(f.clientView), nTail = all.filter(tailCase).length;
-  const rows = all.filter((c) => match(c, f.clientView !== 'table' || qRej || qCxl)).filter((c) => !hideT || !tailCase(c)).sort((a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he'));
+  const hideT = !!f.hideTail && !searching && !['done', 'coll'].includes(f.clientView), nTail = all.filter(tailCase).length;
+  const rows = all.filter((c) => match(c, f.clientView !== 'table' || qRej || qCxl || searching)).filter((c) => !hideT || !tailCase(c)).sort((a, b) => clientMoney(b).open - clientMoney(a).open || String(a.name).localeCompare(String(b.name), 'he'));
   const mgrs = mgrDirectory(all);
   const views = [['board', 'לוח מעקב'], ['table', 'לפי שלב'], ['status', 'לפי סטטוס'], ['mgr', 'לפי מנהל תיק' + (mgrs.length ? ' (' + mgrs.length + ')' : '')], ['notok', 'לא אושרו (' + all.filter((c) => notOk(c) && c.status !== 'cancelled').length + ')'], ...(S.isOwner ? [['coll', 'גבייה פתוחה']] : []), ['done', 'הסתיימו (' + all.filter((c) => c.status === 'won').length + ')'], ['shelf', 'מדף (' + all.filter((c) => c.status === 'hold').length + ')'], ['interest', 'מתעניינים (' + live(S.leads).filter(isLeadOpen).length + ')']];
   let body;
-  if ((qRej || qCxl) && f.clientView === 'board') { const t = [qRej ? 'לא אושר' : '', qCxl ? 'בוטל' : ''].filter(Boolean).join(' / ');
+  /* חיפוש לפי שם בתצוגות שלא מסננות לפי חיפוש (לוח מעקב, גבייה, תקועים…) — רשימת תוצאות מכל הכרטיסים, עם הסטטוס של כל אחד */
+  if (searching && !(qRej || qCxl) && !['table', 'status', 'notok', 'done', 'mgr'].includes(f.clientView)) {
+    body = '<section class="card" id="clientSearch"><header><h2>תוצאות חיפוש — "' + esc(qText) + '"</h2><span class="pill ' + (rows.length ? 'committed' : 'muted') + '">' + rows.length + '</span><span class="hint">כל הכרטיסים: פתוחים, הסתיימו, במדף, בוטלו, לא אושרו</span></header>' +
+      (rows.length ? clientTable(rows, false) : '<p class="empty">אין כרטיס בשם הזה. אם הוא היה — הגדרות ← "שחזור נתונים" מראה כל מחיקה ומחזיר.</p>') + '</section>'; }
+  else if ((qRej || qCxl) && f.clientView === 'board') { const t = [qRej ? 'לא אושר' : '', qCxl ? 'בוטל' : ''].filter(Boolean).join(' / ');
     body = '<section class="card"><header><h2>' + t + '</h2><span class="pill open">' + rows.length + '</span><span class="hint">מוצגים רק כשמחפשים "' + t + '"</span></header>' + (rows.length ? clientTable(rows, false) : '<p class="empty">אין לקוחות כאלה</p>') + '</section>'; }
   else if (f.clientView === 'board') body = vClientBoard(hideT ? all.filter((c) => !tailCase(c)) : all);
   else if (f.clientView === 'mgr') body = vClientMgr(rows, mgrs);
@@ -18287,14 +18293,18 @@ function doLinkDrawer(raw) {
   const used = live(S.transactions).find((t) => t.linkKey === lk) || live(S.tasks).find((t) => t.linkKey === lk);
   if (used) return toast('הקישור הזה כבר נשמר' + (used.createdAt ? ' ב-' + dLabel(dayOf(used.createdAt)) : '') + ' — לא נשמר שוב');
   if (!S.isDan || !S.canWrite) return toast('רק דן יכול לאשר רשומות מקישור');
-  const L = { adv: 'מקדמה / חיוב פרטי לניסים', exp: 'הוצאה', task: 'משימה' };
+  const L = { adv: 'מקדמה / חיוב פרטי לניסים', exp: 'הוצאה', task: 'משימה', del: 'מחיקת כפילות' };
+  /* t:'del' (דן 17/12: שורות שהוכנסו פעמיים) — מחיקה (סימון) של תנועה קיימת; עובר דרך קוד האישור */
+  const dt = (x) => x.t === 'del' ? (S.transactions.get(x.id) || null) : null;
   drawer('🔗 לאשר ולשמור (' + A.length + ')', '<p class="hint">הוכן מראש — לבדוק, לתקן אם צריך, ו"שמור". שום דבר לא נשמר בלי הלחיצה.</p>' + A.map((x, i) => '<fieldset style="border:1px solid var(--border);border-radius:8px;padding:8px;margin:0 0 8px"><legend><b>' + (L[x.t] || x.t) + '</b></legend>' +
-    (x.t === 'task' ? fi('title_' + i, 'משימה', x.title || '', 'text') + '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('due_' + i, 'עד', x.due || today(), 'date') + fi('resp_' + i, 'אחראי', x.resp || 'dan', 'text') + '</div>' + fi('notes_' + i, 'הערה', x.notes || '', 'text')
+    (x.t === 'del' ? (() => { const t = dt(x), o = x.of && S.transactions.get(x.of); return t && !t.deletedAt ? '<p style="margin:0"><b>' + dLabel(t.date) + ' · <bdi>' + esc(cname(t.clientId) || t.counterparty || t.description || '') + '</bdi> · ' + plain(Math.abs(n(t.net))) + '</b> — נוסף ' + dLabel(dayOf(t.createdAt || '')) + '</p>' + (o ? '<p class="hint" style="margin:2px 0 0">כפילות של: ' + dLabel(o.date) + ' · ' + plain(Math.abs(n(o.net))) + ' (נשארת)</p>' : '') : '<p class="hint">כבר לא קיימת — אין מה למחוק</p>'; })()
+      : x.t === 'task' ? fi('title_' + i, 'משימה', x.title || '', 'text') + '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('due_' + i, 'עד', x.due || today(), 'date') + fi('resp_' + i, 'אחראי', x.resp || 'dan', 'text') + '</div>' + fi('notes_' + i, 'הערה', x.notes || '', 'text')
       : '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('date_' + i, 'תאריך', x.date || today(), 'date') + fi('amount_' + i, 'סכום (₪)', String(x.amount || ''), 'number', 'step="0.01"') + '</div>' + fi('desc_' + i, 'תיאור', x.desc || '', 'text') + (x.via ? fi('via_' + i, 'שולם ב', x.via, 'text') : '')) +
     '<label class="check"><input type="checkbox" class="cb" name="skip_' + i + '"><span>לא לשמור את זה</span></label></fieldset>').join(''),
     async (d) => {
       let n0 = 0;
       for (let i = 0; i < A.length; i++) { const x = A[i]; if (d['skip_' + i]) continue;
+        if (x.t === 'del') { const t = dt(x); if (!t || t.deletedAt) continue; await write('transactions/' + x.id, { deletedAt: stamp(), deletedBy: S.me.id, dupOf: x.of || null, linkKey: lk }, 'update'); n0++; continue; }
         if (x.t === 'task') { const tid = uid(); await write('tasks/' + tid, { id: tid, title: d['title_' + i] || x.title, notes: d['notes_' + i] || '', resp: d['resp_' + i] || 'dan', due: d['due_' + i] || today(), priority: 'normal', status: 'open', division: 'finance', createdAt: stamp(), createdBy: S.me.id, by: S.myKey || S.me.id, via: 'link', linkKey: lk }); n0++; continue; }
         const amt = r2(Math.abs(n(d['amount_' + i]))); if (!amt) return 'חסר סכום ב"' + (d['desc_' + i] || L[x.t]) + '"';
         const id = uid();
@@ -18327,6 +18337,8 @@ window.__crmApprove = (reasons, path, wrong) => new Promise((done) => {
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') fin(String(inp.value || '').trim() || null); if (e.key === 'Escape') fin(null); });
   setTimeout(() => inp.focus(), 30);
 });
+/* קישור הכנה כשהמערכת כבר פתוחה בלשונית (רק ה-# משתנה, הדף לא נטען מחדש) */
+window.addEventListener('hashchange', () => { const h = String(location.hash || ''); if (S.ready && h.startsWith('#do=')) doLinkDrawer(h.slice(4)); });
 async function boot() {
   const h = String(location.hash || '').replace('#', '');
   if (['day', 'home', 'clients', 'leads', 'tasks', 'forms', 'money', 'books', 'private', 'marketing', 'lenders', 'service', 'reports', 'settings'].includes(h)) S.view.tab = h;
