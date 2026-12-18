@@ -73,6 +73,8 @@ try {
   step('"היום שלי" ← הודעות ללקוחות — ממתינות לאישור → עריכה → ✓ שלח')
   await page.evaluate(() => go('day')); await page.waitForSelector('#waApprove')
   assert(/ממתינות לאישור/.test(await page.textContent('#waApprove')) && /נועה אישורבדיקה/.test(await page.textContent('#waApprove')), 'הכרטיס מופיע עם שם הלקוחה')
+  assert(await page.isHidden(`[data-waaptext="${q1.id}"]`), 'שורה קצרה — הנוסח נפתח רק ב-✎ (דן 18/12)')
+  await page.click(`[data-waapedit="${q1.id}"]`)
   await page.fill(`[data-waaptext="${q1.id}"]`, 'נועה, קיבלנו את התלוש — תודה! (נערך)')
   await page.click(`[data-waap="${q1.id}"]`)
   await page.waitForFunction((id) => (S.waApprove.get(id) || {}).status === 'sent', q1.id, { timeout: 15000 })
