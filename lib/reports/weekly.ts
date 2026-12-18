@@ -49,7 +49,11 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
   const timed = <T,>(i: number, p: PromiseLike<T>): Promise<T> => Promise.resolve(p).finally(() => { times[Q[i] ?? String(i)] = Date.now() - t0 })
   const logTimes = (step: string) => console.info(JSON.stringify({ job: 'weekly_report', audience, step, ms: Date.now() - t0, times }))
   const slowLog = setTimeout(() => logTimes('slow-30s'), 30_000)
-  const [weekTx, mtdPnl, prevMtd, target, _nc, advances, coll, moved, signed, leadRows, exceptions, fixed, budgets, account] = await Promise.all([
+  /* 18/12: בייצור השאילתה החמישית שנשלחה במקביל לא חזרה (כרטיס ניסים, ואחרי שהוצא — advances): החיבור החמישי
+     ל-pooler נתקע. שאילתות postgres.js עצלות — רצות רק כשמחכים להן — אז כאן הן רצות אחת אחרי השנייה על חיבור אחד
+     (כל אחת ~100–200ms). */
+  const inOrder = async (ps: (PromiseLike<unknown> | (() => PromiseLike<unknown>))[]) => { const out: unknown[] = []; for (const [i, p] of ps.entries()) out.push(await timed(i, typeof p === 'function' ? p() : p)); return out }
+  const [weekTx, mtdPnl, prevMtd, target, _nc, advances, coll, moved, signed, leadRows, exceptions, fixed, budgets, account] = await inOrder([
     sql<{ collected: number; out: number }[]>`
       select coalesce(sum(amount_net) filter (where nature = 'income'), 0) as collected,
              coalesce(abs(sum(amount_net) filter (where nature = 'expense')), 0) as out
@@ -105,8 +109,8 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
       where b.period = ${month} and b.deleted_at is null
         and coalesce((select abs(sum(t.amount_net)) from v_tx_classified t where t.category_id = b.category_id
              and t.nature = 'expense' and to_char(t.date_cash,'YYYY-MM') = b.period), 0) > b.amount_net`,
-    bankAccount(),
-  ].map((p, i) => timed(i, p as PromiseLike<unknown>)) as never as Promise<never>[]) as never as [
+    () => bankAccount(),
+  ]) as never as [
     { collected: number; out: number }[], { mode: string; income: number; fixed_expenses: number; direct_expenses: number; profit: number }[],
     { collected: number }[], { value: number }[],
     never[],
