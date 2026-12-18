@@ -1,19 +1,20 @@
 import { NextResponse } from 'next/server'
 import { sql } from '@/lib/db'
 import { crmSettings, effectiveSession } from '@/lib/crm/auth'
-import { CLICK2CALL_URL, dialable, extOf } from '@/lib/rules/voicenter'
+import { CLICK2CALL_URL, dialable, extOf, vcCodeFor } from '@/lib/rules/voicenter'
 import { c2cPhone, click2callBody, click2callResult } from '@/lib/rules/voicenter-cdr'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Click2Call (שלב 2): "חייג מהמרכזייה" — השלוחה של מי שנכנס מצלצלת, וכשהוא עונה המרכזייה מחייגת ללקוח.
- * GET → פעיל למי שנכנס? (VOICENTER_CODE + שלוחה בהגדרות) · POST { leadId | clientId | phone } · POST { action: 'terminate' } — ניתוק.
+ * GET → פעיל למי שנכנס? (VOICENTER_CODE_<עובד> או VOICENTER_CODE + שלוחה בהגדרות) · POST { leadId | clientId | phone } · POST { action: 'terminate' } — ניתוק.
  * var_leadId / var_userId חוזרים ב-CDR — השיחה נרשמת בוודאות בליד הנכון. הקוד של החשבון לא יוצא לדפדפן.
  */
 export async function GET(req: Request) {
   const s = await effectiveSession(req)
-  if (!s || !process.env.VOICENTER_CODE) return NextResponse.json({ enabled: false, reason: process.env.VOICENTER_CODE ? 'login' : 'code' })
+  if (!s) return NextResponse.json({ enabled: false, reason: vcCodeFor(process.env, '') ? 'login' : 'code' })
+  if (!vcCodeFor(process.env, s.k)) return NextResponse.json({ enabled: false, reason: 'code' })
   const ext = extOf(await crmSettings() as never, s.k)
   return NextResponse.json({ enabled: !!ext, ext, reason: ext ? null : 'ext' })
 }
@@ -26,7 +27,7 @@ async function phoneOf(coll: 'leads' | 'clients', id: string): Promise<string | 
 export async function POST(req: Request) {
   const s = await effectiveSession(req)
   if (!s) return NextResponse.json({ code: 'unauthenticated', message: 'צריך להיכנס' }, { status: 401 })
-  const code = process.env.VOICENTER_CODE
+  const code = vcCodeFor(process.env, s.k)
   if (!code) return NextResponse.json({ code: 'failed_precondition', message: 'המרכזייה לא מחוברת (חסר קוד וויאסנטר בשרת)' }, { status: 412 })
   const body = (await req.json().catch(() => null)) as { phone?: string; leadId?: string; clientId?: string; action?: string } | null
   if (!body) return NextResponse.json({ code: 'invalid_argument', message: 'גוף הבקשה לא JSON' }, { status: 400 })
