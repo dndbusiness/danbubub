@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { click2callOk, click2callUrl, dialable, extOf, repMap } from '@/lib/rules/voicenter'
+import { click2callOk, click2callUrl, dialable, extOf, repMap, vcCodeFor } from '@/lib/rules/voicenter'
 
 const s = { ownerExt: '101', users: [{ username: 'Hadas', resp: 'hadas', ext: '102' }, { username: 'eden', ext: ' 103 ' }], voicenterReps: { 'עדן כהן': 'eden' } }
 
@@ -23,5 +23,16 @@ describe('וויאסנטר', () => {
     expect(click2callOk(200, '<root><ERRORCODE>5</ERRORCODE><ERRORMESSAGE>Invalid code</ERRORMESSAGE></root>')).toEqual({ ok: false, message: 'Invalid code' })
     expect(click2callOk(500, '').ok).toBe(false)
     expect(click2callOk(200, '{"ERRORCODE":0}').ok).toBe(true)
+  })
+})
+
+describe('vcCodeFor — קוד Click2Call אישי לעובד (דן 18/12)', () => {
+  it('קוד אישי גובר, אחרת הכללי, אחרת אין', () => {
+    const env = { VOICENTER_CODE: 'general', VOICENTER_CODE_RAMI: ' r1 ' }
+    expect(vcCodeFor(env, 'rami')).toBe('r1')
+    expect(vcCodeFor(env, 'hadas')).toBe('general')
+    expect(vcCodeFor(env, '')).toBe('general')
+    expect(vcCodeFor({ VOICENTER_CODE_RAMI: 'r1' }, 'dan')).toBe(null)
+    expect(vcCodeFor({ VOICENTER_CODE: 'g', VOICENTER_CODE_RAMI: '' }, 'rami')).toBe('g')
   })
 })

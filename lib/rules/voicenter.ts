@@ -29,6 +29,16 @@ export function extOf(s: VcSettings, key: string): string | null {
 }
 
 /** מספר ישראלי לחיוג: ספרות בלבד, 972 → 0 */
+/**
+ * הקוד של Click2Call למי שמחייג (דן 18/12: "הקוד API של רמי" מוויאסנטר): קוד אישי לעובד ב-VOICENTER_CODE_<KEY>
+ * (למשל VOICENTER_CODE_RAMI), אחרת הקוד הכללי VOICENTER_CODE. הקודים רק בשרת — לא במסד ולא בדפדפן.
+ */
+export function vcCodeFor(env: Record<string, string | undefined>, key: string): string | null {
+  const k = String(key ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+  const own = k ? String(env['VOICENTER_CODE_' + k] ?? '').trim() : ''
+  return own || String(env.VOICENTER_CODE ?? '').trim() || null
+}
+
 export function dialable(phone: unknown): string | null {
   let d = String(phone ?? '').replace(/\D/g, '')
   if (d.startsWith('972')) d = '0' + d.slice(3)

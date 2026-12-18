@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   const keysOf = (o: unknown, pre = ''): string[] => !o || typeof o !== 'object' || Array.isArray(o) ? [] : Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => v && typeof v === 'object' && !Array.isArray(v) && !pre ? [pre + k, ...keysOf(v, k + '.')] : [pre + k])
   const st = await crmSettings() as never
   return NextResponse.json({
-    ok: true, code: !!process.env.VOICENTER_CODE, webhook: webhookSecrets().length > 0,
+    ok: true, code: !!process.env.VOICENTER_CODE, userCodes: Object.keys(process.env).filter((k) => /^VOICENTER_CODE_[A-Z0-9_]+$/.test(k) && process.env[k]).map((k) => k.slice(15).toLowerCase()), webhook: webhookSecrets().length > 0,
     cdr: { last: cdr?.last ?? null, n24: cdr?.n24 ?? 0, n7: cdr?.n7 ?? 0, lastError: err ? { at: err.at, error: err.error } : null },
     popupLast: pop?.last ?? null, calls7: calls?.n ?? 0, reps: repMap(st),
     mix7: mix ?? { n: 0, rec: 0, ai: 0, linked: 0 }, lastKeys: keysOf(lastEv?.payload).slice(0, 80),
