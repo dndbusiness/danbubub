@@ -20,12 +20,15 @@ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, timezon
 await ctx.addCookies([{ name: 'harel_crm_user', value: cookie('dan', 'owner', 'דן'), url: BASE }])
 const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept())
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
-const C = ID('c'), TX = { inc: ID('inc'), fx: ID('fx'), loan: ID('loan'), adv: ID('adv'), inc2: ID('inc2'), adv2: ID('adv2'), adv3: ID('adv3'), adv4: ID('adv4') }
-let saved = null
+const C = ID('c'), TX = { inc: ID('inc'), fx: ID('fx'), loan: ID('loan'), adv: ID('adv'), inc2: ID('inc2'), adv2: ID('adv2'), adv3: ID('adv3'), adv4: ID('adv4'), fx6: ID('fx6'), orig: ID('orig'), dup: ID('dup') }
+let saved = null, savedLoss = null, savedFolder = null
+const ups = []
+await ctx.route('**/api/crm/mcp', async (r) => { const { server, tool, input } = JSON.parse(r.request().postData() || '{}'); if (server !== 'Google Drive' || tool !== 'create_file') return r.continue()
+  ups.push({ title: input.title, mime: input.mimeType || input.contentMimeType, parent: input.parentId, bytes: input.base64Content ? Buffer.from(input.base64Content, 'base64').length : 0 }); return r.fulfill({ json: { payload: { id: 'F' + ups.length, viewUrl: 'https://drive.example/F' + ups.length } } }) })
 const now = (to) => page.evaluate((to) => { const R = nisPointNow(to); return { from: R.from, inc: R.inc, fx: R.fx, profit: R.profit, share: R.share, advs: R.advs, due: R.due, own: R.own$ } }, to)
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  saved = await page.evaluate(() => S.settings.nisPoints || null)
+  saved = await page.evaluate(() => S.settings.nisPoints || null); savedLoss = await page.evaluate(() => S.settings.lossSharing || null); savedFolder = await page.evaluate(() => S.settings.nisWeekFolderId || null)
   await page.evaluate(async ([C, TX, RUN]) => {
     await write('settings/main', { nisPoints: [{ id: 'np-base-' + RUN, upTo: '2026-02-28', at: stamp(), closing: 0, snap: {}, paid: [] }] }, 'update')
     await write('clients/' + C, { id: C, name: 'לקוח נקודות ' + RUN, division: 'finance', status: 'open', stage: 'execution', log: [], createdAt: stamp() })
@@ -86,16 +89,46 @@ try {
   const R4 = await page.evaluate(() => { const R = nisPointNow('2026-06-30'); return { from: R.from, advs: R.advs, late: [...R.lateIds] } })
   assert(R4.from === '2026-05-31' && R4.advs === 1000 && R4.late.length === 2, 'בתקופה הבאה: המחסן שהועבר (700) + רכב שנרשם אחרי הסגירה עם תאריך מוקדם (300) = 1,000 מקדמות · מסומנים "לתקופה הזו"')
   assert(/לתקופה הזו/.test(await page.evaluate(() => nisPointHtml(nisPointNow('2026-06-30')))), 'במסך: השורות שעברו מסומנות "לתקופה הזו"')
+  /* דן 18/12: "שותף מלא בכל שקל שיוצא מלבד הלוואות והתחייבויות אחורה" — הפסד בתקופה לא מתאפס (גם ב"דן מממן"), יורד מהיתרה */
+  await page.evaluate(async (TX) => { await write('settings/main', { lossSharing: 'dan_first' }, 'update'); await write('transactions/' + TX.fx6, { id: TX.fx6, division: 'finance', nature: 'expense', deductible: true, category: 'משרד', counterparty: 'שכירות יוני בדיקה', date: '2026-06-05', net: -5000, gross: -5900, createdAt: stamp() }) }, TX)
+  await page.waitForFunction((id) => S.transactions.has(id), TX.fx6)
+  const R5 = await page.evaluate(() => { const R = nisPointNow('2026-06-30'); return { share: R.share, due: R.due, advs: R.advs, note: R.lossNote, pct: nisPct('2026-06') } })
+  assert(Math.abs(R5.share + 5000 * R5.pct) < 0.01 && Math.abs(R5.due - (R5.share - R5.advs)) < 0.01 && R5.note === 'dan_first', 'תקופה בהפסד (קבועה 5,000 בלי הכנסה): חלקו של ניסים ' + R5.share + ' — לא מתאפס, יורד מהיתרה')
+  assert(/מתקזז מהרווח הבא/.test(await page.evaluate(() => nisPointHtml(nisPointNow('2026-06-30')))), 'במסך: "הפסד — יורד מהיתרה ומתקזז מהרווח הבא"')
+  /* הזנה חוזרת מימי התקלה בסנכרון (13–17/12): ההחלטות שלי → מחק את ההזנה החוזרת, המקורית נשארת */
+  await page.evaluate(async ([C, TX]) => {
+    await write('transactions/' + TX.orig, { id: TX.orig, division: 'finance', nature: 'income', clientId: C, date: '2026-03-09', net: 777, gross: 916.86, confirmed: true, createdAt: '2026-10-01T09:00:00.000Z' })
+    await write('transactions/' + TX.dup, { id: TX.dup, division: 'finance', nature: 'income', clientId: C, date: '2026-03-12', net: 777, gross: 916.86, confirmed: true, createdAt: '2026-12-16T09:00:00.000Z' })
+  }, [C, TX])
+  await page.waitForFunction((id) => S.transactions.has(id), TX.dup)
+  const RE = await page.evaluate((TX) => { const x = reEntryDups().find((x) => x.t.id === TX.dup); return x ? { orig: x.orig.map((o) => o.id), card: /הוזנו פעמיים בימי התקלה/.test(decisionsCard(true)), origDup: reEntryDups().some((y) => y.t.id === TX.orig) } : null }, TX)
+  assert(RE && RE.orig[0] === TX.orig && RE.card && !RE.origDup, 'ההחלטות שלי: "הוזנו פעמיים בימי התקלה" — ההזנה מ-16/12 מזוהה מול המקורית (המקורית לא מסומנת)')
+  await page.evaluate(() => { const c = document.createElement('div'); c.innerHTML = decisionsCard(true); c.id = 'decTest'; document.body.appendChild(c) })
+  await page.click(`#decTest [data-decdeldup="${TX.dup}"]`)
+  await page.waitForFunction((id) => !!S.transactions.get(id).deletedAt, TX.dup, { timeout: 15000 })
+  assert(await page.evaluate((TX) => !S.transactions.get(TX.orig).deletedAt && !reEntryDups().some((x) => x.t.id === TX.dup), TX), '"מחק את ההזנה החוזרת" → נמחקה (soft) · המקורית נשארה · יצאה מהרשימה')
+  await page.evaluate(() => { const x = document.getElementById('decTest'); if (x) x.remove() })
+  /* 💾 החשבון נשמר בדרייב כל שבוע (דרייב מדומה): PDF / דף + JSON לתיקייה "התחשבנות ניסים — שבועי" → רשימה עם "השווה להיום" */
+  await page.evaluate(() => nisWeekSave(true))
+  await page.waitForFunction(() => { const o = S.runs.get('nis-week-' + weekStart(today())); return o && o.status }, null, { timeout: 60000 })
+  const W = await page.evaluate(() => { const o = S.runs.get('nis-week-' + weekStart(today())); return { st: o.status, err: o.error, file: o.file, data: o.data, rows: o.rows, list: nisWeekList(), folder: S.settings.nisWeekFolderId } })
+  const folderUp = ups.filter((u) => u.mime === 'application/vnd.google-apps.folder'), json = ups.find((u) => /\.json$/.test(u.title)), doc = ups.find((u) => /\.(pdf|html)$/.test(u.title))
+  assert(W.st === 'ok' && folderUp.length === 1 && folderUp[0].title === 'התחשבנות ניסים — שבועי' && W.folder === 'F1', 'שמירה שבועית: תיקייה "התחשבנות ניסים — שבועי" נוצרה פעם אחת' + (W.err ? ' (' + W.err + ')' : ''))
+  assert(doc && json && doc.parent === 'F1' && json.parent === 'F1' && json.bytes > 500 && W.rows > 0 && W.file.url && W.data.url, 'בדרייב: ' + doc.title.replace(/^.*\./, '') + ' של גמר החשבון + "מאז הנקודה" · JSON עם ' + W.rows + ' שורות')
+  assert(/השווה להיום/.test(W.list) && /הקובץ ↗/.test(W.list) && /הנתונים ↗/.test(W.list), 'ברשימה: הקובץ ↗ · הנתונים ↗ · "השווה להיום"')
+  ups.length = 0; await page.evaluate(() => nisWeekSave(true)); await page.waitForTimeout(1500)
+  assert(!ups.some((u) => u.mime === 'application/vnd.google-apps.folder'), 'שמירה שנייה — לאותה תיקייה (לא נוצרת חדשה)')
   await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300)
   assert(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 2, '390px בלי גלילה לרוחב')
   assert(!errs.length, 'בלי שגיאות' + (errs.length ? ': ' + errs[0] : ''))
   console.log('\n✓ הכל עבר')
 } finally {
-  await page.evaluate(async ([TX, C, saved]) => {
+  await page.evaluate(async ([TX, C, saved, savedLoss, savedFolder]) => {
     const extra = nisPoints().flatMap((p) => (p.paid || []).filter((x) => !x.linked).map((x) => x.txId))
     for (const id of [...Object.values(TX), ...extra]) await write('transactions/' + id, { deletedAt: stamp() }, 'update').catch(() => {})
     await write('clients/' + C, { deletedAt: stamp() }, 'update').catch(() => {})
-    await write('settings/main', { nisPoints: saved }, 'update').catch(() => {})
-  }, [TX, C, saved]).catch(() => {})
+    await write('settings/main', { nisPoints: saved, lossSharing: savedLoss, nisWeekFolderId: savedFolder }, 'update').catch(() => {})
+    const o = S.runs.get('nis-week-' + weekStart(today())); if (o) await write('runs/' + o.id, { deletedAt: stamp() }, 'update').catch(() => {})
+  }, [TX, C, saved, savedLoss, savedFolder]).catch(() => {})
   await b.close()
 }

@@ -60,7 +60,7 @@ export type WriteOp = 'set' | 'update' | 'delete'
 /** מי כותב — נשמר בשורה ולכן ביומן השינויים (023). בלי — 'system' (ג'וב / webhook) */
 export interface WriteMeta { by?: string; via?: string; guard?: boolean; approved?: boolean; page?: boolean }
 /** שינוי שמוחק / מחליף תוכן בלי אישור (lib/rules/change-guard.ts) — הכתיבה לא נעשית */
-export class ApprovalRequired extends Error { code = 'approval_required'; constructor(public reasons: string[]) { super('נדרש קוד אישור: ' + reasons.join(' · ')) } }
+export class ApprovalRequired extends Error { code = 'approval_required'; reasons: string[]; constructor(reasons: string[]) { super('נדרש קוד אישור: ' + reasons.join(' · ')); this.reasons = reasons } } /* בלי parameter property — scripts/*.mjs רצים ב---experimental-strip-types */
 let writerCols: Promise<boolean> | null = null
 /** 023 גם במסד שעוד לא הריץ את הסכימה (העמודות נוספות פעם אחת, לא הרסני). נכשל → כותבים בלי "מי" — הכתיבה עצמה לא נפגעת */
 export function ensureWriterCols(): Promise<boolean> {

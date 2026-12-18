@@ -2459,6 +2459,11 @@ function decisionItems() {
   /* דן 17/12: "גם לקוחות שהסתיימו — השכ״ט וההוצאות של כולם, שיהיה מדויק" */
   if (typeof ledgerData === 'function') { const LD = ledgerData(), fl = LD.rows.filter((r) => r.flags.length);
     if (fl.length || LD.orphan.length || !LD.ok) out.push({ key: 'ledger-' + fl.length + '-' + LD.orphan.length, title: 'לקוחות לבדיקה בשכ״ט ובגבייה (' + (fl.length + LD.orphan.length) + ')', why: 'נגבה יותר מהשכ״ט, אותו סכום פעמיים, שכ״ט 0 עם גבייה, הסתיים ועוד פתוח, או תקבול על כרטיס שנמחק. כולל לקוחות שהסתיימו ועסקאות קודמות.', link: ['ledgerOpen', 'פתח'] }); }
+  /* דן 17/12: מ-13/12 הדף לא הציג רשומות ישנות (באג בסנכרון — בשרת לא נמחק כלום), אז הוזנו שוב. עכשיו רואים את שתיהן — המקורית נשארת, ההזנה החוזרת נמחקת (בקוד) */
+  const RE = reEntryDups();
+  if (RE.length) out.push({ key: 'reentry-' + RE.length, title: 'הוזנו פעמיים בימי התקלה (13–17/12) — ' + RE.length, why: 'בימים האלה הדף לא הציג רשומות ישנות, והן הוזנו שוב ידנית. הרשומה המקורית קיימת ונשארת; "מחק את ההזנה החוזרת" מוחק רק את מה שהוזן שוב (דורש קוד, נשמר ביומן). אם שתיהן אמיתיות — "✓ הוחלט".',
+    rows: RE.map((x) => ({ t: x.t, note: 'המקור: ' + x.orig.map((o) => dLabel(o.date) + ' ' + plain(x.amt(o))).join(' + ') + (x.kind === 'vat' ? ' (אותו סכום עם / בלי מע״מ)' : x.kind === 'near' ? ' (סכום קרוב)' : x.kind === 'sum' ? ' (סכום של כמה תקבולים)' : ''),
+      btns: '<button class="btn small" data-decdeldup="' + esc(x.t.id) + '">מחק את ההזנה החוזרת</button>' })) });
   /* משיכה (draw) שרשומה על ניסים — לא נספרת כמקדמה בהתחשבנות איתו */
   const nisDraw = tx.filter((t) => t.nature === 'draw' && /ניסים/.test([t.category, t.counterparty, t.description].join(' ')));
   if (nisDraw.length) out.push({ key: 'nis-draw', title: 'תשלום עבור ניסים שרשום כ"משיכה" — לא יורד מהחלק שלו', why: 'כמו הרכב (5,144 ב-10/12). "הפוך למקדמה" — נספר כמקדמה לניסים בהתחשבנות (דורש קוד).', rows: nisDraw.map((t) => ({ t, btns: '<button class="btn small ghost" data-decadv="' + esc(t.id) + '">הפוך למקדמה</button>' })) });
@@ -2466,11 +2471,29 @@ function decisionItems() {
   out.push({ key: 'bank-match', title: 'התאמה מול הבנק — תקבולים ומקדמות שלא נמצאו', why: 'לטעון את דפי הבנק והאשראי של יולי–דצמבר; השידוך יסמן כל שורה שנמצאה, ומה שלא — יישאר פתוח להחלטה.', href: ['/import', 'טען דפי בנק'] });
   return out.map((x) => ({ ...x, done: D[x.key] || null }));
 }
+function reEntryDups() {
+  const W0 = Date.parse('2026-12-13T00:00:00+02:00'), W1 = Date.parse('2026-12-18T00:00:00+02:00');
+  const tx = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && ['income', 'expense', 'advance'].includes(t.nature));
+  const amt = (t) => t.nature === 'advance' ? Math.abs(n(t.gross || t.net)) : Math.abs(n(t.net));
+  const who = (t) => t.clientId || String(t.counterparty || t.description || '').trim();
+  const out = [], used = new Set();
+  tx.filter((t) => { const b = txBornMs(t); return b >= W0 && b < W1; }).sort((a, b) => txBornMs(a) - txBornMs(b)).forEach((t) => {
+    const older = tx.filter((o) => o.id !== t.id && !used.has(o.id) && o.nature === t.nature && who(o) && who(o) === who(t) && txBornMs(o) < txBornMs(t)), a = amt(t);
+    let orig = older.filter((o) => Math.abs(amt(o) - a) < 1 && (t.nature !== 'advance' || String(o.date) === String(t.date))), kind = 'same';
+    if (!orig.length && t.nature !== 'advance') { orig = older.filter((o) => Math.abs(amt(o) / (1 + VATR()) - a) < 1 || Math.abs(a / (1 + VATR()) - amt(o)) < 1); kind = 'vat'; }
+    if (!orig.length && t.nature === 'income') { for (let i = 0; i < older.length && !orig.length; i++) for (let j = i + 1; j < older.length && !orig.length; j++) { if (Math.abs(amt(older[i]) + amt(older[j]) - a) < 1) orig = [older[i], older[j]];
+      for (let k = j + 1; k < older.length && !orig.length; k++) if (Math.abs(amt(older[i]) + amt(older[j]) + amt(older[k]) - a) < 1) orig = [older[i], older[j], older[k]]; } kind = 'sum'; }
+    if (!orig.length && t.nature === 'income') { orig = older.filter((o) => Math.abs(amt(o) - a) / Math.max(a, 1) <= 0.05).slice(0, 1); kind = 'near'; }
+    if (!orig.length) return; orig = kind === 'same' || kind === 'vat' || kind === 'near' ? orig.slice(0, 1) : orig;
+    used.add(t.id); out.push({ t, orig, kind, amt });
+  });
+  return out;
+}
 function decisionsCard(full) {
   if (!S.isDan || isInvest()) return '';
   const I = decisionItems(), open = I.filter((x) => !x.done), done = I.filter((x) => x.done), w = S.canWrite;
   if (!open.length && !full) return '';
-  const row = (r) => { const t = r.t, p = r.p; return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><span class="num">' + dLabel((t || p).date || '') + '</span><bdi class="grow" style="min-width:0;flex:1 1 160px">' + esc(t ? (cname(t.clientId) || t.description || t.counterparty || '') : (p.label || '')) + '</bdi>' + money(t ? Math.abs(n(t.net)) : n(p.amount)) + (w ? r.btns : '') + '</div>'; };
+  const row = (r) => { const t = r.t, p = r.p; return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><span class="num">' + dLabel((t || p).date || '') + '</span><bdi class="grow" style="min-width:0;flex:1 1 160px">' + esc(t ? (cname(t.clientId) || t.description || t.counterparty || '') : (p.label || '')) + '</bdi>' + money(t ? Math.abs(n(t.net)) : n(p.amount)) + (w ? r.btns : '') + (r.note ? '<span class="hint" style="flex-basis:100%">' + esc(r.note) + '</span>' : '') + '</div>'; };
   const item = (x) => '<div style="border-top:1px solid var(--border);padding:8px 0"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b>' + esc(x.title) + '</b>' + (x.rows ? '<span class="pill open">' + x.rows.length + '</span>' : '') + '<span class="grow"></span>' +
     (x.bulk && !x.done && S.canWrite ? x.bulk : '') + (x.link ? '<button class="btn small" data-act="' + x.link[0] + '">' + x.link[1] + '</button>' : '') + (x.href ? '<a class="btn small" href="' + x.href[0] + '" target="_blank" rel="noopener">' + x.href[1] + '</a>' : '') +
     (w ? (x.done ? '<button class="btn small ghost" data-decundo="' + esc(x.key) + '">החזר לפתוח</button>' : '<button class="btn small ghost" data-decdone="' + esc(x.key) + '">✓ הוחלט</button>') : '') + '</div>' +
@@ -2481,7 +2504,7 @@ function decisionsCard(full) {
 }
 async function decMark(key, on) { const D = { ...(S.settings.decisions || {}) }; if (on) D[key] = { at: stamp(), by: S.me.id }; else delete D[key]; await write('settings/main', { decisions: D }, 'update'); render(); }
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest && e.target.closest('[data-decdone],[data-decundo],[data-decnosplit],[data-decdelplan],[data-decmore],[data-decreall],[data-decmerge],[data-decadv]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
+  const b = e.target.closest && e.target.closest('[data-decdone],[data-decundo],[data-decnosplit],[data-decdelplan],[data-decmore],[data-decreall],[data-decmerge],[data-decadv],[data-decdeldup]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
   if (d.decreall) { const L = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && t.nature === 'income' && !t.clientId && !t.splitDecided); if (!L.length || !confirm('לסמן ' + L.length + ' הכנסות בלי כרטיס כהכנסות של הר-אל נדל״ן (לא בחלוקה עם ניסים)?')) return;
     for (const t of L) await write('transactions/' + t.id, { splitDecided: 're', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast(L.length + ' סומנו — הר-אל נדל״ן'); return render(); }
   if (d.decmerge) { const src = S.clients.get(d.decmerge), inp = document.querySelector('[data-decmergeto="' + d.decmerge + '"]'), name = String(inp && inp.value || '').trim();
@@ -2490,6 +2513,8 @@ document.addEventListener('click', async (e) => {
     for (const t of L) await write('transactions/' + t.id, { clientId: dst.id, movedFromClient: d.decmerge }, 'update');
     await write('clients/' + d.decmerge, { mergedInto: dst.id, mergedAt: stamp() }, 'update'); await logClient(dst.id, 'הועברו ' + L.length + ' תנועות מהכרטיס "' + (src.name || '') + '"', false);
     toast('הועברו ' + L.length + ' תנועות ל' + dst.name); return render(); }
+  if (d.decdeldup) { const t = S.transactions.get(d.decdeldup); if (!t || !confirm('למחוק את ההזנה החוזרת (' + dLabel(t.date) + ' · ' + plain(Math.abs(n(t.gross || t.net))) + ')? המקורית נשארת. נשמר ביומן ואפשר לשחזר.')) return;
+    try { await write('transactions/' + t.id, { deletedAt: stamp(), deletedBy: S.me.id, deletedWhy: 'הזנה חוזרת מימי התקלה בסנכרון (13–17/12)' }, 'update'); toast('נמחקה — המקורית נשארה'); } catch (er) { toast(er && er.message || 'לא נמחק'); } return render(); }
   if (d.decdone) return decMark(d.decdone, true);
   if (d.decundo) return decMark(d.decundo, false);
   if (d.decmore) { S.f['decLim' + d.decmore] = (S.f['decLim' + d.decmore] || 6) + 20; return render(); }
@@ -13171,7 +13196,8 @@ window.HAREL_JOBS = {
   /* מצב לשומר (scripts/crm-keeper.mjs): מתי סונכרנה כל טבלת לידים ומתי נעשה הגיבוי — כדי לדעת מתי סיים */
   status: () => ({ ready: S.ready, owner: !!(S.claudeOwner && S.isOwner), canWrite: !!S.canWrite, mcp: !!S.mcp, today: today(),
     sources: leadSources().map((s) => { const r = lastRun(s) || {}; return { key: srcKey(s), label: s.label || '', at: r.at || null, added: r.added ?? null, error: (S.lsErr || {})[srcKey(s)] || null }; }),
-    drive: (() => { const o = S.runs.get('drive'); return o ? { day: o.day, status: o.status, at: o.at, error: o.error || null } : null; })() }),
+    drive: (() => { const o = S.runs.get('drive'); return o ? { day: o.day, status: o.status, at: o.at, error: o.error || null } : null; })(),
+    nisWeek: (() => { const o = S.runs.get('nis-week-' + weekStart(today())); return o ? { day: o.day, status: o.status, error: o.error || null } : null; })() }),
   run(job, opt = {}) {
     const day = opt.day || today();
     const ownerMail = mailOf(S.settings.ownerId) || opt.ownerEmail || '';
@@ -14868,14 +14894,70 @@ function nisSince(from, to, opening, o) { /* from — לא כולל (היום ש
   const inc = S_(income), fx = S_(fixed), mk = S_(mkt), dr = S_(direct), ac = r2(acc.reduce((a, i) => a + accNet(i), 0));
   const profit = r2(inc - fx - mk - dr - ac);
   let share = r2(Sh(income, 1) + Sh(fixed, -1) + Sh(mkt, -1) + Sh(direct, -1) - acc.reduce((a, i) => a + accNet(i) * nisPct(i.month), 0));
-  const mode = S.settings.lossSharing || 'shared', lossNote = share < 0 && mode !== 'shared';
-  if (lossNote) share = 0;
+  /* דן 18/12: "שותף מלא בכל שקל שיוצא מלבד הלוואות והתחייבויות אחורה" — הפסד בתקופה נשאר אצלו (שלילי) ומתקזז מהרווח הבא דרך היתרה. רק "הר-אל סופגת" מאפס */
+  const mode = S.settings.lossSharing || 'shared', lossNote = share < 0 && mode !== 'shared' ? mode : '';
+  if (lossNote === 'harel_absorbs') share = 0;
   const advs = r2(adv.reduce((a, t) => a + Math.abs(n(t.gross || t.net)), 0));
   const due = r2(n(opening) + share - advs);
   const lateIds = new Set(tx.filter((t) => !inR(t.date)).map((t) => t.id));
   return { from, to, income, fixed, mkt, direct, own, adv, acc, inc, fx, mk, dr, ac, own$: S_(own), profit, share, advs, opening: n(opening), due, lossNote, months: ms.sort(), lateIds };
 }
 function nisPointNow(to, skip) { const P = nisPoints(), last = P[P.length - 1]; return nisSince(last ? last.upTo : null, to || today(), last ? n(last.closing) : 0, { carry: last && last.carry, lastAt: last && last.at, skip }); }
+/* 💾 החשבון עם ניסים נשמר כל שבוע בדרייב (דן 18/12: "שישמר החשבון כמו שהוא כל שבוע … ואז אם יהיה פער — תמיד ניתן לחזור לחשבון קודם").
+   פעם בשבוע (מיום א׳), בפעם הראשונה שהדף פתוח אצל דן או אצל השומר: PDF של גמר החשבון מתחילת הפעילות + "מאז הנקודה האחרונה",
+   ו-JSON עם כל השורות והנקודות — לתיקייה "התחשבנות ניסים — שבועי" בתיקיית הגיבויים. runs/nis-week-<יום א׳> = הרישום.
+   "השווה להיום" = אותו מצב חשבון מחושב מהנתונים כמו שהיו באותו יום (יומן השרת) מול היום, שורה מול שורה, ו-↺ החזר (כרטיס 🧾). */
+const NIS_WEEK_DIR = 'התחשבנות ניסים — שבועי';
+const nisWeekRuns = () => [...S.runs.values()].filter((r) => String(r.id || '').startsWith('nis-week-') && !r.deletedAt).sort((a, b) => String(b.day).localeCompare(a.day));
+let nisWeekBusy = false;
+async function nisWeekFolder() {
+  if (S.settings.nisWeekFolderId) return S.settings.nisWeekFolderId;
+  const p = drivePayload(await S.mcp.callTool('Google Drive', 'create_file', { title: NIS_WEEK_DIR, mimeType: 'application/vnd.google-apps.folder', parentId: S.settings.driveFolderId || DRIVE_FOLDER }, { cache: false }));
+  const id = p.id || p.fileId || null; if (id) await write('settings/main', { nisWeekFolderId: id }, 'update').catch(() => {}); return id;
+}
+function nisWeekData() {
+  const D = stmtData('all'), R = nisPointNow(), slim = (t) => ({ id: t.id, date: t.date, nature: t.nature, net: t.net, gross: t.gross, clientId: t.clientId || null, client: cname(t.clientId) || null, category: t.category || null, counterparty: t.counterparty || null, description: t.description || null, deductible: t.deductible, settleId: t.settleId || null, createdAt: t.createdAt || null });
+  const fin = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance').sort((a, b) => String(a.date).localeCompare(b.date));
+  return { D, R, json: { savedAt: stamp(), day: today(), statement: D ? { inc: D.inc, fx: D.fx, mk: D.mk, dr: D.dr, pay: D.pay, accNet: D.accNet, profit: D.profit, share: D.share, advs: D.advs, closing: D.closing, pct: D.pct, months: D.rows.map((r) => ({ ...r })) } : null,
+    sincePoint: { from: R.from, to: R.to, inc: R.inc, fx: R.fx, mk: R.mk, dr: R.dr, ac: R.ac, own: R.own$, profit: R.profit, share: R.share, advs: R.advs, opening: R.opening, due: R.due, rows: { income: R.income.map((t) => t.id), fixed: R.fixed.map((t) => t.id), mkt: R.mkt.map((t) => t.id), direct: R.direct.map((t) => t.id), adv: R.adv.map((t) => t.id) } },
+    points: nisPoints(), settings: { lossSharing: S.settings.lossSharing || 'shared', nissimPct: S.settings.nissimPct, finSplits: S.settings.finSplits || null, accruals: S.settings.accruals || null }, transactions: fin.map(slim) } };
+}
+async function nisWeekSave(manual) {
+  if (nisWeekBusy) return; if (!S.isDan || !S.canWrite || !S.mcp || isInvest()) { if (manual) toast('השמירה לדרייב זמינה רק לדן עם גוגל מחובר'); return; }
+  nisWeekBusy = true; const wk = weekStart(today()), id = 'nis-week-' + wk;
+  try {
+    if (manual) toast('שומר את החשבון בדרייב…');
+    const { D, R, json } = nisWeekData(); if (!D) throw new Error('אין נתונים למצב החשבון');
+    const folder = await nisWeekFolder(); if (!folder) throw new Error('לא נוצרה התיקייה בדרייב');
+    const up = async (title, b64, mime) => { const f = drivePayload(await S.mcp.callTool('Google Drive', 'create_file', { title, base64Content: b64, contentMimeType: mime, disableConversionToGoogleType: true, parentId: folder }, { cache: false })); if (!f.id) throw new Error('הדרייב לא החזיר קובץ'); return { id: f.id, url: f.viewUrl || f.webViewLink || null }; };
+    const name = 'התחשבנות ניסים — ' + today(), point = '<div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;color:#101828;width:760px;padding:24px 28px;background:#fff"><div style="font-size:18px;font-weight:700;margin-bottom:6px">📍 מאז נקודת ההתחשבנות האחרונה — נכון ל-' + dLabel(today()) + '</div>' + nisPointHtml(R).replace(/<details>/g, '<details open>') + '</div>';
+    let pdf = null; try { pdf = await up(name + '.pdf', bytesB64(await pdfFromHtml([stmtHtml(D, true), point])), 'application/pdf'); } catch (e) { pdf = null; }
+    const html = pdf ? null : await up(name + '.html', bytesB64(new TextEncoder().encode('<!doctype html><meta charset="utf-8"><title>' + esc(name) + '</title>' + stmtHtml(D, false) + point)), 'text/html');
+    const data = await up(name + '.json', bytesB64(new TextEncoder().encode(JSON.stringify(json))), 'application/json');
+    const run = { id, job: 'nis-week', day: today(), week: wk, at: stamp(), status: 'ok', closing: D.closing, due: R.due, share: R.share, advs: R.advs, rows: json.transactions.length, file: pdf || html, data };
+    await write('runs/' + id, run); if (manual) toast('נשמר בדרייב — ' + (pdf ? 'PDF' : 'דף') + ' + נתונים');
+  } catch (e) { await write('runs/' + id, { id, job: 'nis-week', day: today(), week: wk, at: stamp(), status: 'failed', error: String((e && e.message) || e).slice(0, 200) }).catch(() => {}); if (manual) toast('לא נשמר: ' + ((e && e.message) || 'שגיאה')); }
+  nisWeekBusy = false; render();
+}
+function autoNisWeek() {
+  if (!S.isDan || !S.canWrite || !S.mcp || autoOff() || isInvest()) return;
+  const o = S.runs.get('nis-week-' + weekStart(today())); if (o && (o.status === 'ok' || o.day === today())) return; /* פעם בשבוע; נכשל — מנסים שוב מחר */
+  setTimeout(() => nisWeekSave(false), 9000);
+}
+function nisWeekList() {
+  const L = nisWeekRuns(), w = S.canWrite;
+  return '<h3 class="sec">💾 החשבון כמו שהיה — שמירה שבועית בדרייב' + (L.length ? ' (' + L.length + ')' : '') + '</h3>' +
+    '<p class="hint" style="margin:0 0 6px">כל שבוע נשמרים בדרייב גמר החשבון מתחילת הפעילות ו"מאז הנקודה" (PDF) עם כל השורות (JSON). אם יש פער — "השווה להיום" מראה שורה מול שורה מה השתנה מאז, ומשם ↺ מחזירים.</p>' +
+    L.slice(0, S.f.nwAll ? 60 : 6).map((r) => '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><b class="num">' + dLabel(r.day) + '</b>' +
+      (r.status === 'ok' ? '<span class="hint grow">מצב חשבון ' + plain(Math.abs(n(r.closing))) + (n(r.closing) <= 0 ? ' לזכות ניסים' : ' ניסים קיבל יותר') + ' · מאז הנקודה ' + (n(r.due) >= 0 ? 'מגיע לו ' : 'קיבל יותר ') + plain(Math.abs(n(r.due))) + '</span>' +
+        (r.file && r.file.url ? '<a class="btn small ghost" href="' + esc(r.file.url) + '" target="_blank" rel="noopener">הקובץ ↗</a>' : '') + (r.data && r.data.url ? '<a class="btn small ghost" href="' + esc(r.data.url) + '" target="_blank" rel="noopener">הנתונים ↗</a>' : '') +
+        '<button class="btn small" data-nwcmp="' + esc(r.day) + '">השווה להיום</button>' : '<span class="pill open grow" style="flex:0 1 auto">לא נשמר: ' + esc(r.error || '') + '</span>') + '</div>').join('') +
+    (L.length > 6 && !S.f.nwAll ? '<button class="btn small ghost" data-nwall="1">כל השמירות</button>' : '') +
+    (w && S.isDan ? '<div class="row" style="margin-top:6px"><button class="btn small" data-act="nisWeekNow">💾 שמור עכשיו בדרייב</button></div>' : '');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-nwcmp],[data-nwall]'); if (!b) return; e.stopPropagation();
+  if (b.dataset.nwall) { S.f.nwAll = true; return render(); }
+  S.f.fgAt = b.dataset.nwcmp; frLoad(); setTimeout(() => { const el = document.getElementById('finReconCard'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 400); }, true);
 function nisPointHtml(R) {
   const m = (v) => money(v), sec = (title, L, val, who) => '<details><summary class="row" style="gap:6px;cursor:pointer"><span class="grow">' + title + ' <span class="hint">(' + L.length + ')</span></span>' + m(val) + '</summary>' +
     (L.length ? '<div class="scroll"><table><tbody>' + L.map((t) => '<tr><td class="num">' + dLabel(String(t.date || (t.month ? t.month + '-01' : '')).slice(0, 10)) + '</td><td class="wide"><bdi>' + esc(who(t)) + '</bdi>' + (R.lateIds && R.lateIds.has(t.id) ? ' <span class="pill committed" title="התאריך בתקופה שכבר נסגרה — הועבר / נרשם אחרי הסגירה">לתקופה הזו</span>' : '') + '</td><td>' + m(t.label ? (t.vatIncl ? n(t.amount) / (1 + VATR()) : n(t.amount)) : t.nature === 'advance' ? Math.abs(n(t.gross || t.net)) : Math.abs(n(t.net))) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="hint">אין</p>') + '</details>';
@@ -14884,7 +14966,7 @@ function nisPointHtml(R) {
     sec('נכנס מלקוחות (נטו)', R.income, R.inc, who) + sec('הוצאות קבועות', R.fixed, -R.fx, who) + sec('שיווק', R.mkt, -R.mk, who) + sec('ישירות על לקוחות', R.direct, -R.dr, who) +
     (R.acc.length ? sec('התחייבויות שעוד לא שולמו', R.acc, -R.ac, who) : '') +
     '<div class="row" style="gap:6px;border-top:1px solid var(--border);padding:6px 0"><b class="grow">רווח התקופה</b>' + m(R.profit) + '</div>' +
-    '<div class="row" style="gap:6px"><span class="grow">חלקו של ניסים <span class="hint">(לפי האחוז של כל חודש' + (R.lossNote ? ' · הפסד — לא מתחלק' : '') + ')</span></span>' + m(R.share) + '</div>' +
+    '<div class="row" style="gap:6px"><span class="grow">חלקו של ניסים <span class="hint">(לפי האחוז של כל חודש' + (R.lossNote === 'harel_absorbs' ? ' · הפסד — הר-אל סופגת' : R.lossNote ? ' · הפסד — יורד מהיתרה ומתקזז מהרווח הבא' : '') + ')</span></span>' + m(R.share) + '</div>' +
     (R.opening ? '<div class="row" style="gap:6px"><span class="grow">' + (R.opening > 0 ? 'יתרה לזכותו מהנקודה הקודמת' : 'קיבל יותר בנקודה הקודמת') + '</span>' + m(R.opening) + '</div>' : '') +
     sec('פחות: מקדמות בתקופה', R.adv, -R.advs, who) +
     (R.own.length ? '<p class="hint" style="margin:4px 0">הלוואות והתחייבויות קודמות (' + plain(R.own$) + ') — לא נוכו מניסים, על דן ויונס בלבד.</p>' : '') +
@@ -14900,7 +14982,7 @@ function nisPointCard() {
     (P.length ? '<h3 class="sec">נקודות קודמות (' + P.length + ')</h3>' + [...P].reverse().map((p) => '<details style="border-top:1px solid var(--border);padding:4px 0"><summary class="row" style="gap:6px;cursor:pointer;flex-wrap:wrap"><b>עד ' + dLabel(p.upTo) + '</b><span class="hint">חלקו ' + plain(n(p.snap && p.snap.share)) + ' · מקדמות ' + plain(n(p.snap && p.snap.advs)) + ' · שולם ' + plain((p.paid || []).reduce((a, x) => a + n(x.amount), 0)) + ' · נשאר ' + plain(n(p.closing)) + '</span></summary>' +
       '<div class="hint">' + (p.snap ? 'נכנס ' + plain(p.snap.inc) + ' · קבועות ' + plain(p.snap.fx) + ' · שיווק ' + plain(p.snap.mk) + ' · ישירות ' + plain(p.snap.dr) + ' · רווח ' + plain(p.snap.profit) : '') + '</div>' +
       (p.paid || []).map((x) => '<div class="hint">שולם ' + plain(x.amount) + ' ב' + esc(NP_METHOD[x.method] || x.method || '') + ' · ' + dLabel(x.date) + (x.linked ? ' (מקדמה שכבר הייתה רשומה)' : '') + '</div>').join('') + (p.note ? '<div class="hint">' + esc(p.note) + '</div>' : '') +
-      (w && p.id === P[P.length - 1].id ? '<button class="btn small ghost" data-npundo="' + esc(p.id) + '">בטל את הנקודה האחרונה</button>' : '') + '</details>').join('') : '') + '</section>';
+      (w && p.id === P[P.length - 1].id ? '<button class="btn small ghost" data-npundo="' + esc(p.id) + '">בטל את הנקודה האחרונה</button>' : '') + '</details>').join('') : '') + (S.isDan ? nisWeekList() : '') + '</section>';
 }
 function npCloseDrawer() {
   const to = S.f.npTo || today(), R = nisPointNow(to), P = nisPoints(), last = P[P.length - 1];
@@ -17959,6 +18041,7 @@ document.addEventListener('click', async (e) => {
           return toast(r.ok ? 'נשלח' : 'לא נשלח: ' + r.why); }
         case 'exportAll': return exportAll();
         case 'driveNow': return driveBackup(true);
+        case 'nisWeekNow': return nisWeekSave(true);
         case 'mailMorning': { const m = morningMail(S.me.id, today()); const r = await sendMail({ to: [mailOf(S.me.id)], subject: m.subject, html: m.html, kind: 'morning', ref: today() }); return toast(r.ok ? 'התקציר נשלח' : 'לא נשלח: ' + r.why); }
         case 'mailTeamDay': { const m = teamDayMail(today()); const r = await sendMail({ to: [mailOf(S.me.id)], subject: m.subject, html: m.html, kind: 'team', ref: today() }); return toast(r.ok ? 'סיכום הצוות נשלח' : 'לא נשלח: ' + r.why); }
         case 'mailMonthly': return mailReport('monthly');
@@ -18439,7 +18522,7 @@ async function boot() {
   const arrived = () => { if (--pending === 0) { S.ready = true; if (S._do) { const x = S._do; S._do = null; setTimeout(() => doLinkDrawer(x), 400); } if (S._deep) { const [k, v] = [S._deep.slice(0, S._deep.indexOf(':')), decodeURIComponent(S._deep.slice(S._deep.indexOf(':') + 1))]; S._deep = null; try { history.replaceState(null, '', '#leads'); } catch (e) {} setTimeout(() => { if (k === 'lead' && S.leads.has(v)) go('lead', v); else if (k === 'call') { const c = S.calls.get(v); if (c && c.leadId && S.leads.has(c.leadId)) go('lead', c.leadId); else if (c && c.clientId && S.clients.has(c.clientId)) go('client', c.clientId); else go('leads'); setTimeout(() => vcCallDrawer(v), 200); } else if (k === 'newlead') { go('leads'); formLead({ phone: v, name: '' }); }
           /* #newuser:<שם משתמש>|<שם תצוגה>|<מייל>|<נייד> — טופס המשתמש ממולא (דן 2/12: "לסדר משתמש להדס"). קיים — עריכה עם מה שחסר */
           else if (k === 'newuser' && S.canManageUsers) { const [u, l, e, ph] = v.split('|'), key = normUser(u || ''), ex = (S.settings.users || []).find((x) => normUser(x.username) === key);
-            S.f.userPre = { u: key, l: l || '', e: e || '', ph: ph || '' }; S.f.userEdit = ex ? key : null; go('settings'); setTimeout(() => { const f = document.getElementById('userForm'); if (f) f.scrollIntoView({ block: 'center' }); }, 300); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); setTimeout(signedConvertSweep, 5000); setInterval(signedConvertSweep, 90e3); } soon(); };
+            S.f.userPre = { u: key, l: l || '', e: e || '', ph: ph || '' }; S.f.userEdit = ex ? key : null; go('settings'); setTimeout(() => { const f = document.getElementById('userForm'); if (f) f.scrollIntoView({ block: 'center' }); }, 300); } }, 300); } conn('live', 'מחובר · נשמר אוטומטית'); tmrLoad(); setTimeout(() => { try { callTick(); if (!isLocked()) callDayPop(false); } catch (e) {} }, 1800); setTimeout(signLibAutoSync, 3000); autoDriveBackup(); autoNisWeek(); setTimeout(() => autoLeadSync(), 2500); setTimeout(dedupeAuto, 4000); setInterval(() => autoLeadSync(), 31 * 60e3); setTimeout(signedConvertSweep, 5000); setInterval(signedConvertSweep, 90e3); } soon(); };
   S._bootAt = Date.now(); setTimeout(() => { if (!S.ready) { clientLog('slow-load', S._loadErr || 'no first sync after 20s'); render(); } }, 20500);
   const fail = (e) => { S._loadErr = String((e && e.message) || e || '').slice(0, 160); if (!S.ready) render(); conn('err', e && e.code === 'revoked' ? 'הגישה בוטלה' : 'תקלה בחיבור'); if (e && e.code === 'revoked') S.canWrite = false; soon(); };
   for (const name of colls) {
