@@ -42,15 +42,27 @@ async function launch() {
 
 /** דפדפן אחד לכמה קבצים — כל הפעלה של Chromium ב-serverless עולה שניות, ושלוש ברצף חרגו מ-60 שנ׳ (דוח שבועי, דן 17/12). */
 export type PdfBrowser = Awaited<ReturnType<typeof launch>>
+/**
+ * מגבלת זמן קשיחה לשלב (דן 18/12: הדוח השבועי נתקע עד 300 שנ׳ — הפעלת Chromium / הפקת PDF בלי מגבלה).
+ * לא מבטל את הפעולה עצמה — רק מפסיק לחכות לה, כדי שהג'וב ימשיך (המייל יוצא בלי PDF).
+ */
+export function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  const timer = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`${label}: עבר ${Math.round(ms / 1000)} שנ׳`)), ms) })
+  return Promise.race([p, timer]).finally(() => clearTimeout(t))
+}
+
 export async function withPdfBrowser<T>(fn: (b: () => Promise<PdfBrowser>) => Promise<T>): Promise<T> {
   let b: Promise<PdfBrowser> | null = null
-  try { return await fn(() => (b ??= launch())) } finally { if (b) await (await (b as Promise<PdfBrowser>).catch(() => null))?.close().catch(() => {}) }
+  try { return await fn(() => (b ??= withTimeout(launch(), 60_000, 'הפעלת הדפדפן'))) } finally {
+    if (b) await withTimeout((b as Promise<PdfBrowser>).then((x) => x.close()), 10_000, 'סגירת הדפדפן').catch(() => {})
+  }
 }
 
 export async function renderPdf(url: string, fileName: string, shared?: PdfBrowser): Promise<string> {
   mkdirSync(REPORTS_DIR, { recursive: true })
   const out = path.join(REPORTS_DIR, fileName)
-  const browser = shared ?? await launch()
+  const browser = shared ?? await withTimeout(launch(), 60_000, 'הפעלת הדפדפן')
   try {
     const ctx = await browser.newContext({ locale: 'he-IL' })
     // עמודי ההדפסה מאחורי שער הכניסה — הדפדפן הפנימי נכנס עם אותה עוגייה, אחרת ה-PDF הוא מסך הכניסה
@@ -58,9 +70,9 @@ export async function renderPdf(url: string, fileName: string, shared?: PdfBrows
     const page = await ctx.newPage()
     const res = await page.goto(url, { waitUntil: 'load', timeout: 30_000 })
     if (res && (res.status() >= 400 || new URL(page.url()).pathname === '/gate')) throw new Error(`עמוד ההדפסה החזיר ${res.status()} (${new URL(page.url()).pathname})`)
-    await page.pdf({ path: out, format: 'A4', printBackground: true, margin: { top: '14mm', bottom: '14mm', left: '12mm', right: '12mm' } })
+    await withTimeout(page.pdf({ path: out, format: 'A4', printBackground: true, margin: { top: '14mm', bottom: '14mm', left: '12mm', right: '12mm' } }), 45_000, 'הפקת ה-PDF')
   } finally {
-    if (!shared) await browser.close()
+    if (!shared) await withTimeout(browser.close(), 10_000, 'סגירת הדפדפן').catch(() => {})
   }
   return out
 }
