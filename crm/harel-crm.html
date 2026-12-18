@@ -142,6 +142,10 @@ body.noai [data-act="ikExtract"], body.noai [data-act="intakeAI"], body.noai lab
   .tfields { display: flex; flex-wrap: wrap; gap: 6px; flex: 2 1 260px; }
   .tfields .f { flex: 1 1 130px; min-width: 0; }
   .pill.muted { background: var(--sunk); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border); }
+  /* דן 18/12 (המלצה 2): שלוש רמות איחור — היום/אתמול אדום (open), עד שבוע כתום של עדיפות (p-high, לא צבע ודאות), יותר משבוע אפור */
+  .pill.late-mid { background: var(--sunk); color: var(--p-high); box-shadow: inset 0 0 0 1px var(--p-high); }
+  .pill.late-old { background: var(--locked-bg); color: var(--locked); }
+  .more-menu > summary::-webkit-details-marker { display: none; }
   .pill.finance { background: var(--finance-bg); color: var(--finance); }
   .pill.realestate { background: var(--realestate-bg); color: var(--realestate); }
   .tag { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; font-size: 12px; line-height: 1.8; background: var(--surface); cursor: default; }
@@ -1660,9 +1664,9 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
     <button role="tab" data-tab="marketing">שיווק</button>
     <button role="tab" data-tab="lenders">גופים ומימון</button>
     <span class="navgrp" aria-hidden="true">ניהול</span>
-    <button role="tab" data-tab="service">פניות שירות</button>
     <button role="tab" data-tab="reports">דוחות</button>
     <button role="tab" data-tab="settings">הגדרות</button>
+    <button role="tab" data-tab="service">פניות שירות</button>
     <button type="button" class="navx" id="tabAdd" aria-label="הוספה מהירה">הוספה</button>
     <button type="button" class="navx" id="tabMore" aria-expanded="false">עוד</button>
     <div class="navuser" id="navUser" hidden></div>
@@ -2416,7 +2420,7 @@ function vDay() {
     return '<label class="check" style="border-inline-start:4px solid ' + prioVar(t) + '"><input type="checkbox" data-taskdone="' + esc(t.id) + '"' + (S.canTask ? '' : ' disabled') + '><span class="grow">' + (t.time ? '<span class="hint num">' + esc(t.time) + '</span> ' : '') + esc(t.title) +
       (c ? ' · <button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button>' : '') + '</span>' +
       (t.priority === 'urgent' || t.priority === 'high' ? '<span class="pill open">' + L.priority[t.priority] + '</span>' : '') +
-      '<span class="hint num">' + dLabel(t.due) + '</span>' + tmrBtn(t) + '</label>'; };
+      (lateTier(t.due, t0) ? '<span class="pill ' + lateTier(t.due, t0).cls + '">' + lateTier(t.due, t0).label + '</span>' : '<span class="hint num">' + dLabel(t.due) + '</span>') + tmrBtn(t) + '</label>'; };
   const funnelCard = B.funnel ? '<section class="card dfun"><header><span class="grow"><h2>' + B.funnelHead + '</h2><small class="hint">כל שלב מול מה שנכנס בתחילת התהליך</small></span>' + B.seg + '</header>' + B.funnel + '</section>' : '';
   const stagesCard = B.stages ? '<section class="card dstg"><header><span class="grow"><h2>איפה התיקים עומדים</h2><small class="hint">תיקים פתוחים לפי שלב</small></span>' + (B.funnel ? '' : B.seg) + '</header>' + B.stages + '</section>' : '';
   const feed = dayFeed();
@@ -2438,7 +2442,11 @@ function vDay() {
       rem.map((x) => '<div class="check"><span class="grow"><button class="xlink" data-client="' + esc(x.c.id) + '">' + esc(x.c.name) + '</button> — ' + esc(x.text) + '</span><span class="pill ' + (x.kind === 'fund' ? 'open' : 'expected') + '">' + (x.kind === 'fund' ? 'קרן' : 'פעימה') + '</span></div>').join('') + '</section>' : '') +
     '<div class="grid2">' +
       '<section class="card agenda"><header><h2>סדר היום</h2><span class="grow"></span><button class="btn small ghost" data-go="tasks">לוח הצוות ←</button>' + (S.canTask ? '<button class="btn small" data-act="newTask">+ משימה</button>' : '') + '</header>' +
-        (overdue.length ? '<h3 class="sec" style="color:var(--open)">באיחור</h3>' + overdue.map(taskRow).join('') : '') +
+        (() => { if (!overdue.length) return ''; const T = (t) => lateTier(t.due, t0) || {}, fresh = overdue.filter((t) => T(t).cls === 'open'), mid = overdue.filter((t) => T(t).cls === 'late-mid'), old = overdue.filter((t) => T(t).cls === 'late-old');
+          /* דן 18/12: הישנות (יותר משבוע) מקופלות — נפתחות בלחיצה; לא נעלמות */
+          return (fresh.length ? '<h3 class="sec" style="color:var(--open)">באיחור — היום ואתמול</h3>' + fresh.map(taskRow).join('') : '') +
+            (mid.length ? '<h3 class="sec" style="color:var(--p-high)">באיחור — עד שבוע</h3>' + mid.map(taskRow).join('') : '') +
+            (old.length ? '<button class="sec xlink" data-act="dayOldToggle" aria-expanded="' + !!S.f.dayOld + '" style="color:var(--locked);display:block;margin:10px 0 4px;font-weight:700">' + (S.f.dayOld ? '▾' : '▸') + ' ישנות — יותר משבוע (' + old.length + ')</button>' + (S.f.dayOld ? old.map(taskRow).join('') : '') : ''); })() +
         (dueToday.length ? '<h3 class="sec">היום</h3>' + dueToday.map(taskRow).join('') : '') +
         (!overdue.length && !dueToday.length ? '<p class="empty">אין משימות להיום.' + (later.length ? ' יש ' + later.length + ' משימות פתוחות להמשך.' : '') + '</p>' : '') +
         (later.length && (overdue.length || dueToday.length) ? '<p class="hint" style="margin-top:8px">ועוד ' + later.length + ' משימות פתוחות להמשך — <button class="xlink" data-go="tasks">כל המשימות</button></p>' : '') +
@@ -2545,15 +2553,43 @@ document.addEventListener('click', async (e) => {
   if (d.decnosplit) { if (!confirm('לסמן כהכנסה של הר-אל נדל״ן (לא בחלוקה עם ניסים)?')) return; await write('transactions/' + d.decnosplit, { splitDecided: 're', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast('סומן — הר-אל נדל״ן'); return render(); }
   if (d.decdelplan) { if (!confirm('למחוק את הצפי? (נשמר ביומן ואפשר לשחזר)')) return; await write('planned/' + d.decdelplan, { deletedAt: stamp(), deletedBy: S.me.id }, 'update'); toast('הצפי נמחק'); return render(); }
 }, true);
+/* דן 18/12 (המלצה 1, "לפי קבוצות"): שורה קצרה לכל הודעה (שם · שעה · שורה ראשונה) עם ✓ / ✕; העריכה נפתחת ב-✎.
+   קבוצות לפי סוג (מתחילית ה-dedup) עם מונה; מעל 20 — הקבוצות מקופלות ונפתחות בלחיצה. אותן פעולות, אותו נוסח. */
+const WA_AP_KIND = { fu: '🔁 פולו אפ', na: '📵 אין מענה', new: '👋 הודעת פתיחה', warm: '🔥 חימום', ack: '📥 "קיבלנו"', bot: '🤖 הבוט', journey: '🧭 מסע לקוח', other: '💬 אחרות' };
+function waApKind(q) {
+  const d = String(q.dedup || ''), p = d.split(':')[0], why = String(q.why || '');
+  if (WA_AP_KIND[p] && p !== 'other') return p;
+  if (/ack/.test(p) || /קיבלנו/.test(why)) return 'ack';
+  if (/בוט/.test(why)) return 'bot';
+  if (/מסע/.test(why)) return 'journey';
+  if (/^warm/.test(String(q.by || ''))) return 'warm';
+  return 'other';
+}
 function waApproveCard() {
   if (!window.__harelServer || !waCanApprove()) return ''; const Q = waApprovePending(); if (!Q.length) return '';
-  const lim = S.f.waApLim || 8, who = (q) => { const c = q.clientId && S.clients.get(q.clientId), l = q.leadId && S.leads.get(q.leadId); return (c && c.name) || (l && l.name) || q.name || q.phone; };
+  const who = (q) => { const c = q.clientId && S.clients.get(q.clientId), l = q.leadId && S.leads.get(q.leadId); return (c && c.name) || (l && l.name) || q.name || q.phone; };
+  const G = {}; for (const q of Q) (G[waApKind(q)] = G[waApKind(q)] || []).push(q);
+  const keys = Object.keys(WA_AP_KIND).filter((k) => G[k]), many = Q.length > 20, open = S.f.waApOpen || {};
+  const row = (q) => { const first = String(q.text || '').replace(/\s+/g, ' ').trim();
+    return '<div class="waap-row" style="border-top:1px solid var(--border);padding:6px 0">' +
+      '<div class="row" style="gap:6px;align-items:center;flex-wrap:nowrap">' +
+        '<div style="flex:1;min-width:0"><div class="row" style="gap:6px;align-items:baseline;flex-wrap:nowrap;min-width:0"><b style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><bdi>' + esc(who(q)) + '</bdi></b><span class="hint num" style="white-space:nowrap">' + (q.createdAt ? dLabel(dayOf(q.createdAt)) + ' ' + hm(q.createdAt) : '') + '</span></div>' +
+        '<div class="hint" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc(q.text || '') + '"><bdi>' + esc(first) + '</bdi></div></div>' +
+        '<button class="btn small primary" data-waap="' + esc(q.id) + '" title="שלח את הנוסח">✓ שלח</button><button class="btn small ghost" data-waskip="' + esc(q.id) + '" title="דלג — לא יישלח">✕</button><button class="btn small ghost" data-waapedit="' + esc(q.id) + '" title="ערוך את הנוסח לפני השליחה" aria-label="ערוך">✎</button></div>' +
+      '<div data-waapbox="' + esc(q.id) + '" hidden><textarea class="f" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px" data-waaptext="' + esc(q.id) + '" aria-label="נוסח ההודעה">' + esc(q.text || '') + '</textarea>' +
+        '<div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap"><span class="hint num" dir="ltr">' + esc(q.phone || '') + '</span>' + (q.clientId ? '<button class="btn small ghost" data-client="' + esc(q.clientId) + '">לכרטיס</button>' : q.leadId ? '<button class="btn small ghost" data-leadopen="' + esc(q.leadId) + '">לליד</button>' : '') + '</div></div></div>'; };
+  const group = (k) => { const L = G[k], isOpen = many ? !!open[k] : open[k] !== false, lim = (S.f.waApLimK || {})[k] || 8;
+    return '<div style="margin-top:8px"><button class="btn small ghost" data-waapgrp="' + k + '" aria-expanded="' + isOpen + '" style="width:100%;justify-content:flex-start;gap:8px"><b>' + WA_AP_KIND[k] + '</b><span class="pill expected">' + L.length + '</span><span class="grow"></span><span class="hint">' + (isOpen ? '▾ סגור' : '▸ פתח') + '</span></button>' +
+      (isOpen ? L.slice(0, lim).map(row).join('') + (L.length > lim ? '<button class="btn small ghost" data-waapmorek="' + k + '">עוד ' + (L.length - lim) + '</button>' : '') : '') + '</div>'; };
   return '<section class="card" id="waApprove" style="border-inline-start:4px solid var(--expected)"><header><h2>💬 הודעות ללקוחות — ממתינות לאישור</h2><span class="pill expected">' + Q.length + '</span><span class="grow"></span><span class="hint">שום הודעה אוטומטית לא יוצאת ללקוח בלי אישור (דן / רמי / ניסים / הדס)</span></header>' +
-    Q.slice(0, lim).map((q) => '<div style="border-top:1px solid var(--border);padding:8px 0"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><b><bdi>' + esc(who(q)) + '</bdi></b><span class="hint num" dir="ltr">' + esc(q.phone || '') + '</span><span class="pill muted">' + esc(q.why || 'אוטומטית') + '</span><span class="hint">' + (q.createdAt ? dLabel(dayOf(q.createdAt)) + ' ' + hm(q.createdAt) : '') + '</span></div>' +
-      '<textarea class="f" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px" data-waaptext="' + esc(q.id) + '" aria-label="נוסח ההודעה">' + esc(q.text || '') + '</textarea>' +
-      '<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn small primary" data-waap="' + esc(q.id) + '">✓ שלח</button><button class="btn small ghost" data-waskip="' + esc(q.id) + '">✕ דלג</button>' + (q.clientId ? '<button class="btn small ghost" data-client="' + esc(q.clientId) + '">לכרטיס</button>' : q.leadId ? '<button class="btn small ghost" data-leadopen="' + esc(q.leadId) + '">לליד</button>' : '') + '</div></div>').join('') +
-    (Q.length > lim ? '<button class="btn small ghost" data-act="waApMore">עוד ' + (Q.length - lim) + '</button>' : '') + '</section>';
+    keys.map(group).join('') + '</section>';
 }
+document.addEventListener('click', (e) => {
+  const t = e.target.closest && e.target.closest('[data-waapedit],[data-waapgrp],[data-waapmorek]'); if (!t) return; e.stopPropagation();
+  if (t.dataset.waapedit) { const box = document.querySelector('[data-waapbox="' + CSS.escape(t.dataset.waapedit) + '"]'); if (box) { box.hidden = !box.hidden; if (!box.hidden) { const ta = box.querySelector('textarea'); ta && ta.focus(); } } return; }
+  if (t.dataset.waapgrp) { const k = t.dataset.waapgrp, many = waApprovePending().length > 20, o = S.f.waApOpen = { ...(S.f.waApOpen || {}) }; o[k] = many ? !o[k] : o[k] === false; return render(); }
+  if (t.dataset.waapmorek) { const k = t.dataset.waapmorek, m = S.f.waApLimK = { ...(S.f.waApLimK || {}) }; m[k] = (m[k] || 8) + 20; return render(); }
+}, true);
 async function waApDecide(id, send, el) {
   const ta = document.querySelector('[data-waaptext="' + CSS.escape(id) + '"]'); if (el) el.disabled = true;
   const r = await fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: send ? 'approve' : 'skipApprove', id, ...(send && ta ? { text: ta.value } : {}) }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'אין חיבור לשרת' }));
@@ -4032,6 +4068,12 @@ function taskTiles(all) {
   return (ppl.length > 1 ? '<div class="seg" role="group" aria-label="של מי" style="margin:0 0 10px;flex-wrap:wrap"><button data-taskwho="" aria-pressed="' + !S.f.taskWho + '">כולם</button>' + ppl.map((k) => '<button data-taskwho="' + esc(k) + '" aria-pressed="' + (S.f.taskWho === k) + '">' + esc(L.resp[k] || (staff().find((p) => p.key === k) || {}).label || k) + '</button>').join('') + '</div>' : '') +
     '<div class="grid4 ttiles" style="margin-bottom:14px">' + Object.keys(TASK_BUCKET).map((k) => '<button class="card kpi click" style="text-align:start;border-inline-start:4px solid var(--' + tone[k] + ')' + (S.f.taskView === 'bucket' && S.f.taskBucket === k ? ';outline:2px solid var(--' + tone[k] + ')' : '') + '" data-taskbucket="' + k + '"><h3>' + TASK_BUCKET[k] + '</h3><span class="v num m ' + (B[k].length ? tone[k] : 'muted') + '">' + B[k].length + '</span>' + (k === 'urgent' && B.late.filter((t) => taskBucketOf(t) === 'urgent').length ? '<span class="hint">' + B.late.filter((t) => taskBucketOf(t) === 'urgent').length + ' מהן באיחור</span>' : '') + '</button>').join('') + '</div>';
 }
+/* דן 18/12 (המלצה 2): כמה ימים באיחור → רמה. רק תצוגה — התאריך והמשימה לא משתנים */
+function lateTier(due, t0) {
+  if (!due || due >= t0) return null;
+  const d = daysBetween(due, t0);
+  return d <= 1 ? { cls: 'open', days: d, label: 'באיחור' } : d <= 7 ? { cls: 'late-mid', days: d, label: 'באיחור ' + d + ' ימים' } : { cls: 'late-old', days: d, label: 'ישן · ' + d + ' ימים' };
+}
 function taskCard(t, t0) {
   const c = t.clientId && S.clients.get(t.clientId), late = t.due && t.due < t0 && t.status !== 'done', b = taskBucketOf(t), w = S.canTask;
   const tone = late ? 'open' : b === 'urgent' ? 'open' : b === 'low' ? 'locked' : 'expected';
@@ -4042,7 +4084,7 @@ function taskCard(t, t0) {
     '<div class="row" style="margin-top:8px">' + respChip(taskResp(t)) + (c ? '<button class="chip client" data-client="' + esc(c.id) + '">' + esc(c.name) + ' ↗</button>' : t.clientName ? '<span class="chip">' + esc(t.clientName) + '</span>' : '') +
       (!c && t.leadId && S.leads.has(t.leadId) ? '<a class="chip" href="#" data-leadopen="' + esc(t.leadId) + '">ליד: ' + esc(S.leads.get(t.leadId).name || '') + ' ↗</a>' : '') +
       (t.txId && S.transactions.has(t.txId) ? '<button class="chip" data-edittx="' + esc(t.txId) + '">💰 התנועה ↗</button>' : '') + (t.alarm && t.time ? '<span class="chip" title="שעון מעורר' + (n(t.alarmBefore) ? ' · ' + n(t.alarmBefore) + ' דק׳ מראש' : '') + '">⏰</span>' : '') +
-      (t.due ? '<span class="pill ' + (late ? 'open' : t.due === t0 ? 'committed' : 'muted') + '">' + (late ? 'באיחור · ' : '') + dLabel(t.due) + (t.time ? ' ' + esc(t.time) : '') + '</span>' : '<span class="hint">בלי תאריך</span>') +
+      (t.due ? '<span class="pill ' + (late ? lateTier(t.due, t0).cls : t.due === t0 ? 'committed' : 'muted') + '">' + (late ? lateTier(t.due, t0).label + ' · ' : '') + dLabel(t.due) + (t.time ? ' ' + esc(t.time) : '') + '</span>' : '<span class="hint">בלי תאריך</span>') +
       (late && carried(t) > 0 ? '<span class="chip age">נגרר ' + carried(t) + ' ימים</span>' : '') + tmrBtn(t) + '<span class="grow"></span>' +
       (w && t.status !== 'done' && t.etaAsk && c ? '<button class="btn small primary" data-etaask="' + esc(c.id) + '">📅 ענה: מתי נסגר</button>' : '') +
       (w && t.status !== 'done' ? '<button class="btn small ghost" data-taskmorrow="' + esc(t.id) + '">למחר</button>' : '') + (w ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</div></article>';
@@ -9245,7 +9287,20 @@ function vLeadsList(seg) {
   if (ownSet) chips.splice(0, chips.length, ['todo', 'לטיפול'], ['due', 'מעקב להיום'], ...stageDefs(S.division).filter((x) => !x.hide && (cnt(x.key) || st === x.key || ['new', 'noanswer'].includes(x.key))).map((x) => [x.key, x.label]), ...(cnt('pfold') || st === 'pfold' ? [['pfold', 'ישנים מהפלטפורמה']] : []), ['all', 'הכל']);
   const chans = [...new Set([...LEAD_CHANNELS.filter((c) => all.some((l) => leadChannel(l) === c)), ...all.map(leadChannel)])].filter(Boolean), ads = [...new Set(all.filter((l) => (!f.leadChan || leadChannel(l) === f.leadChan) && (!f.leadType || leadType(l) === f.leadType)).map((l) => l.ad || '—'))].sort();
   const sel = (id, label, opts, val) => '<label class="fl">' + label + '<select class="f" id="' + id + '">' + opts.map(([k, v]) => '<option value="' + esc(k) + '"' + (String(val || '') === String(k) ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select></label>';
-  const rows = leadsFiltered(true), lim = f.leadLim || 120, shown = rows.slice(0, lim), canAlloc = S.isOwner && w;
+  /* דן 18/12 (המלצה 4, "קיבוץ הרשימה עצמה"): הרשימה מקובצת לפי מצב — חדשים · תקועים (חדש יותר מ-7 ימים) · בטיפול · סגורים — עם כותרת ומונה.
+     בתוך כל קבוצה — אותו מיון שנבחר. תגים: "כפול?" (עוד ליד עם אותו טלפון) ו"בלי אחראי". רק תצוגה — שום שדה לא משתנה. "בלי קיבוץ" מחזיר את הרשימה הרגילה */
+  const grpOn = f.leadGroup !== false, LGRP = [['new', '🆕 חדשים — עד 7 ימים'], ['stuck', '⏳ תקועים — חדש יותר מ-7 ימים'], ['work', '🔄 בטיפול'], ['closed', '✓ סגורים']];
+  const lgrp = (l) => !isLeadOpen(l) ? 'closed' : (l.stage || 'new') === 'new' ? ((daysIn(l) ?? 0) > 7 ? 'stuck' : 'new') : 'work';
+  const phCnt = {}; for (const x of live(S.leads)) { const d = String(x.phone || '').replace(/\D/g, '').replace(/^972/, '0'); if (d.length >= 9) phCnt[d] = (phCnt[d] || 0) + 1; }
+  const isDupQ = (l) => { const d = String(l.phone || '').replace(/\D/g, '').replace(/^972/, '0'); return d.length >= 9 && phCnt[d] > 1; };
+  const leadTags = (l) => (isDupQ(l) ? '<span class="pill late-mid" title="יש עוד ליד עם אותו טלפון — לבדוק אם כפול">כפול?</span> ' : '') + (isLeadOpen(l) && !l.resp ? '<span class="pill muted" title="לא שויך לאף אחד">בלי אחראי</span> ' : '');
+  const rows0 = leadsFiltered(true), gi = Object.fromEntries(LGRP.map(([k], i) => [k, i])), rows = grpOn ? rows0.map((l, i) => [l, i]).sort((a, b) => gi[lgrp(a[0])] - gi[lgrp(b[0])] || a[1] - b[1]).map((x) => x[0]) : rows0;
+  const gCnt = {}; if (grpOn) for (const l of rows) gCnt[lgrp(l)] = (gCnt[lgrp(l)] || 0) + 1;
+  const grpHead = (l, i, arr) => !grpOn || (i && lgrp(arr[i - 1]) === lgrp(l)) ? '' : '<tr class="lgrp"><td colspan="20" style="background:var(--sunk);font-weight:700;padding:8px 10px' + (lgrp(l) === 'stuck' ? ';color:var(--p-high)' : '') + '">' + LGRP[gi[lgrp(l)]][1] + ' <span class="hint num">(' + gCnt[lgrp(l)] + ')</span></td></tr>';
+  const gLim = (k) => (f.leadLimG || {})[k] || 40, byG = (k) => rows.filter((l) => lgrp(l) === k);
+  const lim = grpOn ? rows.length : f.leadLim || 120, shown = grpOn ? LGRP.flatMap(([k]) => byG(k).slice(0, gLim(k))) : rows.slice(0, lim), canAlloc = S.isOwner && w;
+  const grpMore = (l, i, arr) => { if (!grpOn) return ''; const k = lgrp(l); if (i < arr.length - 1 && lgrp(arr[i + 1]) === k) return ''; const left = gCnt[k] - gLim(k);
+    return left > 0 ? '<tr class="lgrp"><td colspan="20" style="text-align:center"><button class="btn small" data-leadmoreg="' + k + '">הצג עוד ' + Math.min(80, left) + ' (מתוך ' + gCnt[k] + ')</button></td></tr>' : ''; };
   [...SEL].forEach((id) => { if (!rows.some((l) => l.id === id)) SEL.delete(id); });
   const respSel = (l) => '<select class="f" style="font-size:12px;padding:2px 4px" data-leadresp="' + esc(l.id) + '" aria-label="אחראי"' + (w && !S.isCenter ? '' : ' disabled') + '>' + leadRespOpts(l) + '</select>';
   const stSel = (l) => '<select class="f" style="font-size:12px;padding:2px 4px" data-leadstage="' + esc(l.id) + '" aria-label="סטטוס"' + (w ? '' : ' disabled') + '>' + stageOpts(l) + '</select>';
@@ -9280,14 +9335,15 @@ function vLeadsList(seg) {
         sel('fLeadSort', 'מיון', [...(S.division === 'realestate' ? [] : [['grade', 'לפי סיווג — אבינועם, A, B, C']]), ['new', 'החדש ראשון'], ['old', 'הישן ראשון'], ['follow', 'לפי מעקב']], f.leadSort || (S.division === 'realestate' ? 'new' : 'grade')) + '</div></details></section>' +
     '<section class="card"><header><h2>' + (f.leadCost ? esc(f.leadCost.k) + ' · ' + ({ all: 'כל הלידים', rel: 'רלוונטיים', signed: 'נחתמו', exec: 'בוצעו' }[f.leadCost.b]) + '</h2><button class="btn small ghost" data-act="costClear">✕ נקה</button><h2 hidden>' : '') + esc(f.leadReach ? ({ 1: 'פגישות זום', 2: 'הגיעו לפגישת זום', 3: 'המשיכו לפרונטלי', 4: 'המשיכו לפרונטלי — הגיעו בפועל' })[f.leadReach] || '' : (chips.find((c) => c[0] === st) || [])[1] || '') + '</h2>' + (f.leadReach ? '<button class="btn small ghost" data-leadst="todo">✕ נקה</button>' : '') + '<span class="pill muted">' + rows.length + '</span></header>' +
       (canAlloc && rows.length ? allocBar(rows) : '') +
+      (rows.length ? '<div class="row" style="margin:0 0 6px"><button class="btn small ghost" data-act="leadGroupToggle" aria-pressed="' + grpOn + '">' + (grpOn ? '☰ בלי קיבוץ' : '▦ קבץ לפי מצב') + '</button></div>' : '') +
       (rows.length ? '<div class="lclegend" aria-label="מקרא צבעים">' + LEAD_ROW_LEGEND.map(([k, v]) => '<span class="lc-' + k + '" style="display:inline-flex;align-items:center"><span class="lcdot"></span>' + v + '</span>').join('') + '<span>לבן — חדש</span></div>' : '') +
       (rows.length ? '' + leadColsPick() + '<div class="scroll"><table class="leads' + leadColsCls() + '"><thead><tr>' + (canAlloc ? '<th style="width:28px"><input type="checkbox" class="cb" data-lselall aria-label="בחר את כל המוצגים"' + (shown.length && shown.every((l) => SEL.has(l.id)) ? ' checked' : '') + '></th>' : '') + '<th>ליד</th><th class="hide-m c-src">מקור</th><th class="hide-m c-st">סטטוס</th><th class="hide-m c-days">בסטטוס</th><th class="hide-m c-resp">אחראי</th><th class="hide-m c-fu">מעקב</th><th class="hide-m c-last">אחרון</th><th class="c-act"><span class="sr">פעולות</span></th></tr></thead><tbody>' +
-        shown.map((l) => '<tr class="clickable' + (leadRowTone(l) ? ' lc-' + leadRowTone(l) : '') + (leadKept(l) && !isLeadOpen(l) ? ' kept' : '') + '" data-lead="' + esc(l.id) + '"' + (leadKept(l) && !isLeadOpen(l) ? ' title="טופל — יירד מהרשימה כשתשנה סינון"' : '') + '>' + (canAlloc ? '<td><input type="checkbox" class="cb" data-lsel="' + esc(l.id) + '"' + (SEL.has(l.id) ? ' checked' : '') + ' aria-label="בחר"></td>' : '') + '<td class="wide c-lead"><div class="lwho">' + avaOf(l.name) + '<div class="lnm"><b>' + esc(l.name || '—') + '</b> ' + gradeChip(l) + ' ' + waCatChip(l) + ' ' + (leadAssetsOf(l).length >= 2 ? '<span class="hint" title="מה יש ללקוח">· ' + esc(leadClass(l)) + '</span> ' : '') + (l.supplierStatus ? '<span class="hint" title="הסיווג אצל הספק">· אצל הספק: ' + esc(l.supplierStatus) + '</span> ' : '') + ' <span class="show-m lpill">' + leadPill(l) + '</span>' +
+        shown.map((l, i, arr) => grpHead(l, i, arr) + '<tr class="clickable' + (leadRowTone(l) ? ' lc-' + leadRowTone(l) : '') + (leadKept(l) && !isLeadOpen(l) ? ' kept' : '') + '" data-lead="' + esc(l.id) + '"' + (leadKept(l) && !isLeadOpen(l) ? ' title="טופל — יירד מהרשימה כשתשנה סינון"' : '') + '>' + (canAlloc ? '<td><input type="checkbox" class="cb" data-lsel="' + esc(l.id) + '"' + (SEL.has(l.id) ? ' checked' : '') + ' aria-label="בחר"></td>' : '') + '<td class="wide c-lead"><div class="lwho">' + avaOf(l.name) + '<div class="lnm"><b>' + esc(l.name || '—') + '</b> ' + leadTags(l) + gradeChip(l) + ' ' + waCatChip(l) + ' ' + (leadAssetsOf(l).length >= 2 ? '<span class="hint" title="מה יש ללקוח">· ' + esc(leadClass(l)) + '</span> ' : '') + (l.supplierStatus ? '<span class="hint" title="הסיווג אצל הספק">· אצל הספק: ' + esc(l.supplierStatus) + '</span> ' : '') + ' <span class="show-m lpill">' + leadPill(l) + '</span>' +
             '<div class="hint num">' + [l.city ? esc(l.city) : '', dLabel(dayOf(l.createdAt)) + (leadTime(l) ? ' ' + esc(leadTime(l)) : '')].filter(Boolean).join(' · ') + '<span class="show-mid">' + esc(' · ' + leadChannel(l)) + '</span>' + (l.followUp ? '<span class="show-narrow">' + esc(' · מעקב ' + dLabel(l.followUp).slice(0, 5)) + '</span>' : '') + '<span class="show-m">' + esc(' · ' + leadChannel(l)) + (l.followUp ? ' · מעקב ' + dLabel(l.followUp).slice(0, 5) : '') + '</span></div>' +
             (l.clientId || (l.returns || []).length ? '<div>' + (l.clientId ? '<span class="pill actual">לקוח</span> ' : '') + ((l.returns || []).length ? '<span class="pill open" title="אותו טלפון נכנס שוב כליד">נכנס שוב ×' + l.returns.length + '</span>' : '') + '</div>' : '') + '</div></div></td>' +
           '<td class="hide-m c-src">' + esc(leadChannel(l)) + (l.ad ? '<div class="hint">' + esc(l.ad) + '</div>' : '') + '</td><td class="hide-m c-st">' + stSel(l) + (daysIn(l) == null ? '' : '<div class="st-days ' + (daysIn(l) >= 7 && isLeadOpen(l) ? 'lt-open' : 'hint') + '">' + daysIn(l) + ' ימים בסטטוס</div>') + '</td><td class="hide-m num c-days">' + (daysIn(l) == null ? '<span class="hint">—</span>' : '<span class="' + (daysIn(l) >= 7 && isLeadOpen(l) ? 'pill open' : 'hint') + '" title="מאז ' + dLabel(dayOf(stSince(l))) + '">' + daysIn(l) + ' ימים</span>') + '</td><td class="hide-m c-resp">' + respSel(l) + '</td>' +
           '<td class="hide-m c-fu">' + (l.followUp ? '<span class="pill ' + (leadDue(l, t0) ? 'open' : 'muted') + '">' + dLabel(l.followUp) + '</span>' : '<span class="hint">—</span>') + '</td>' +
-          '<td class="hide-m c-last"><span class="hint">' + linkify(leadLast(l), 70) + '</span></td><td class="c-act">' + leadActs(l) + '</td></tr>').join('') + '</tbody></table></div>' +
+          '<td class="hide-m c-last"><span class="hint">' + linkify(leadLast(l), 70) + '</span></td><td class="c-act">' + leadActs(l) + '</td></tr>' + grpMore(l, i, arr)).join('') + '</tbody></table></div>' +
         (rows.length > lim ? '<p style="text-align:center"><button class="btn small" data-leadmore>הצג עוד ' + Math.min(120, rows.length - lim) + ' (מתוך ' + rows.length + ')</button></p>' : '')
       : '<p class="empty">אין לידים בסינון הזה.</p>') + '</section>' +
     '<p class="hint">הלידים נכנסים אוטומטית מהטבלה. צבע שמשתנה בטבלה מעדכן את הסטטוס כאן; מה שמשנים כאן (סטטוס, אחראי, מעקב, הערות) נשמר במערכת ולא נדרס בסנכרון.</p>';
@@ -9392,7 +9448,9 @@ function vLead(id) {
       (isRE ? '' : '<button class="btn" data-intake="' + esc(l.id) + '">' + (x ? 'המשך הכר את הלקוח' : 'הכר את הלקוח') + '</button>') +
       (window.__harelServer && (S.isOwner || S.canTask) ? '<button class="btn" data-act="toSign" title="טופס לחתימה למתעניין — עוד לפני שנפתח לו תיק">שלח לחתימה</button>' : '') +
       (!c && S.canClient ? '<button class="btn" data-convert="' + esc(l.id) + '">' + (isRE ? 'נכנס לתהליך — פתח תיק לקוח' : 'חתם — פתח לקוח') + '</button>' : '') + (S.canWrite && !isRE ? wiseBtn('lead', l) : '') +
-      (w ? '<button class="btn small danger ghost" data-leaddel="' + esc(l.id) + '">' + (canApproveDel(leadDiv(l)) ? 'מחק ליד' : 'בקש מחיקה — לאישור ' + delApprover(leadDiv(l))) + '</button>' : '') + '</div>' +
+'</div>' +
+      /* דן 18/12 (המלצה 3): "מחק ליד" יצא מהשורה של "חתם — פתח לקוח" / "שלח לחתימה" ל"⋯ עוד" — אותו כפתור, אותו קוד אישור */
+      (w ? '<details class="more-menu" style="margin-top:8px;text-align:end"><summary class="btn small ghost" style="display:inline-flex;list-style:none;cursor:pointer" aria-label="פעולות נוספות">⋯ עוד</summary><div style="margin-top:6px"><button class="btn small danger ghost" data-leaddel="' + esc(l.id) + '">' + (canApproveDel(leadDiv(l)) ? 'מחק ליד' : 'בקש מחיקה — לאישור ' + delApprover(leadDiv(l))) + '</button></div></details>' : '') +
       '<div class="row" style="margin-top:10px;align-items:flex-end">' +
         '<label class="fl">סטטוס<select class="f" data-leadstage="' + esc(l.id) + '"' + (w ? '' : ' disabled') + '>' + stageOpts(l) + '</select></label>' +
         '<label class="fl">אחראי<select class="f" data-leadresp="' + esc(l.id) + '"' + (w && !S.isCenter ? '' : ' disabled') + '>' + leadRespOpts(l) + '</select></label>' +
@@ -11444,7 +11502,7 @@ function billPayForm(supplier, div, pkgId) {
 function vMarketing() { const d = screenDiv('mktDiv'); S._divOnly = d; try { return divSeg('mktDiv', d) + vMarketingDiv(d); } finally { S._divOnly = null; } }
 function vMarketingDiv(mDiv) {
   const sub = mDiv !== 'realestate' && S.f.mkt === 'pool' ? 'funnel' : S.f.mkt;
-  const tabs = '<div class="seg" role="group" aria-label="שיווק">' + [['cost', 'עלות לפי קמפיין'], ['funnel', 'משפך לידים'], ['roi', 'המרה, סנכרון ו-ROI'], ['compete', 'מתחרים וסקירה'], ['campaigns', 'קמפיינים'], ['import', 'העלאת קובץ'], ...(S.isOwner && S.can('money') ? [['bill', 'חשבון לידים']] : []), ...(mDiv === 'realestate' ? [['refunnel', 'משפך ויעדים'], ['pool', 'מאגר כוורת']] : [])].map(([k, v]) => '<button data-mkt="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
+  const tabs = '<div class="seg" role="group" aria-label="שיווק">' + [['cost', 'עלות לפי קמפיין'], ['funnel', 'משפך לידים'], ['roi', 'המרה, סנכרון ו-ROI'], ['compete', 'מתחרים וסקירה'], ['import', 'העלאת קובץ'], ...(S.isOwner && S.can('money') ? [['bill', 'חשבון לידים']] : []), ['campaigns', 'קמפיינים'], ...(mDiv === 'realestate' ? [['refunnel', 'משפך ויעדים'], ['pool', 'מאגר כוורת']] : [])].map(([k, v]) => '<button data-mkt="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
   const body = { cost: vCost, funnel: vFunnel, roi: vRoi, compete: () => vCompete(mDiv), campaigns: vCampaigns, import: vImport, pool: vPool, refunnel: vReFunnel, bill: () => vLeadBill(mDiv) }[sub] || vCost;
   return '<div class="row"><h1 class="grow">שיווק · ' + L.division[mDiv] + '</h1>' + tabs + (S.canTask ? '<button class="btn primary" data-act="newLead">+ ליד</button>' : '') + '</div>' +
     (sub !== 'bill' && leadSources().some((x) => (x.division || 'finance') === mDiv) ? leadSheetCard() : '') + body();
@@ -17539,6 +17597,7 @@ document.addEventListener('click', async (e) => {
     if (d.leadtypek) { S.f.leadType = S.f.leadType === d.leadtypek ? '' : d.leadtypek; S.f.leadLim = 120; return render(); }
     if (d.leadst) { S.f.leadSt = d.leadst; S.f.leadReach = null; S.f.leadLim = 120; return render(); }
     if (d.leadmore != null && el.matches('[data-leadmore]')) { S.f.leadLim = (S.f.leadLim || 120) + 120; return render(); }
+    if (d.leadmoreg && el.matches('[data-leadmoreg]')) { const m = S.f.leadLimG = { ...(S.f.leadLimG || {}) }; m[d.leadmoreg] = (m[d.leadmoreg] || 40) + 80; return render(); }
     if (d.leadquick) return leadQuick(d.id, d.leadquick);
     if (d.poollead) { const r = poolIdx().byPhone.get(d.poollead); if (!r || !S.canTask) return; const id = 'kv-' + (r.kid || r.phone);
       if (S.leads.has(id) && !S.leads.get(id).deletedAt) return go('lead', id);
@@ -17806,6 +17865,8 @@ document.addEventListener('click', async (e) => {
           const r = await fetch('/api/crm/audit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: d.act === 'dataRepair' ? 'repair' : 'scan' }) }); const j = await r.json().catch(() => ({})); el.disabled = false;
           if (!r.ok) return toast(j.message || j.error || 'לא עבר');
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
+        case 'leadGroupToggle': S.f.leadGroup = S.f.leadGroup === false; return render();
+        case 'dayOldToggle': S.f.dayOld = !S.f.dayOld; return render();
         case 'waApMore': S.f.waApLim = (S.f.waApLim || 8) + 20; return render();
         case 'auditMore': S.f.auditLim = (S.f.auditLim || 60) + 100; return render();
         case 'auditLive': { if (!confirm('לעבור לעבודה מהשרת בלבד? גיבויים של הדף הישן ב-Claude לא ייטענו יותר ולא ידרסו כאן.')) return;
