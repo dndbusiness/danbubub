@@ -3126,7 +3126,7 @@ function vHomeBase() {
   const team = teamStats(t0.slice(0, 7));
   return '<div class="row"><div class="grow"><h1>לוח בקרה</h1><p class="hint">' + (last.month ? 'החודש האחרון עם נתונים: ' + mLabel(last.month) : 'אין עדיין נתונים') + '</p></div>' +
     (S.canWrite ? '<button class="btn primary" data-act="newClient">+ לקוח</button><button class="btn" data-act="newTx">+ תנועה</button><button class="btn" data-act="newTask">+ משימה</button>' : '') + '</div>' +
-    todayRow() + homeFinCard() + (S.division !== 'finance' ? rePotentialCard(true) : '') + '<h3 class="sec">החודש</h3>' +
+    todayRow() + walletCard() + homeFinCard() + (S.division !== 'finance' ? rePotentialCard(true) : '') + '<h3 class="sec">החודש</h3>' +
     '<div class="grid4 bento hero1">' +
       kpi(distLabel() + ' · ' + mLabel(last.month) + (distDiv() === 'realestate' && reCard().length ? ' · לשותף ' + plain(reCard().slice(-1)[0].each) : ''), money(last.distributable, { tone: last.distributable < 0 ? 'open' : 'committed' }), 'תפעולי ' + money(last.operational, { tone: 'muted' }), 'money') +
       kpi('פתוח לגביה', money(openMoney, { tone: 'expected' }), owing.length + ' לקוחות חייבים · ' + openClients.length + ' תיקים פתוחים', 'clients') +
@@ -12781,6 +12781,7 @@ function formTx(t, preset = {}) {
     fs('division', 'חטיבה', S.isPartner ? [['finance', L.division.finance]] : Object.entries(L.division), t.division || 'finance') + fs('deductible', 'הוצאה מוכרת?', [['true', 'כן — נכנסת לרווח לחלוקה'], ['false', 'לא — רק לרווח התפעולי']], String(t.deductible !== false)) +
     fs('review', 'סטטוס בדיקה', [['ok', 'תקין'], ['ask_nissim', 'לשאול את ניסים'], ['ask_aviv', 'לשאול את אביב'], ['ask_yoni', 'לשאול את יוני'], ['unknown_expense', 'לא מזוהה']], t.review || 'ok') +
     fi('partner', 'שותף (במשיכת שותף)', t.partner || '', 'text', 'list="dlPartners"') + fs('drawMethod', 'איך נמשך (במשיכה)', Object.entries(DRAW_METHOD), t.drawMethod || 'invoice') + fs('drawInv', 'חשבונית מהשותף', [['pending', 'עוד לא התקבלה'], ['received', 'התקבלה חשבונית']], t.nature === 'draw' && t.invoice === 'received' ? 'received' : 'pending') + dl('dlPartners', [...partnersOf('realestate'), ...partnersOf('finance')]) +
+    fs('wallet', 'שולם / התקבל דרך', [['', 'חשבון הבנק / אשראי'], ...walletList().map((w) => [w.id, w.name])], walletOf(t) || '') +
     fi('description', 'תיאור', t.description || '', 'text', '', true) + dl('dlCats', S.settings.categories || []),
     async (d) => {
       let amt = r2(d.amount); if (!(amt > 0)) return 'הסכום חייב להיות גדול מאפס';
@@ -12792,7 +12793,7 @@ function formTx(t, preset = {}) {
         counterparty: d.counterparty.trim(), category: d.category.trim() || null, division: d.division, deductible: d.nature === 'expense' ? d.deductible === 'true' : null,
         ...(d.nature === 'draw' ? { partner: (d.partner || '').trim() || null, drawMethod: d.drawMethod, invoice: d.drawMethod === 'invoice' ? d.drawInv : 'no_invoice_needed', category: d.drawMethod === 'invoice' ? 'דמי ניהול שותפים' : (d.category.trim() || null), deductible: null } : { partner: null }),
         caseNo: d.clientId ? (t.caseNo && t.clientId === d.clientId ? t.caseNo : ((S.clients.get(d.clientId) || {}).caseNo || 1)) : null,
-        review: d.review, description: d.description.trim(), updatedAt: stamp(), by: S.me.id, ...(isNew ? { createdAt: stamp(), source: 'crm' } : {}) });
+        review: d.review, description: d.description.trim(), wallet: d.wallet || null, updatedAt: stamp(), by: S.me.id, ...(isNew ? { createdAt: stamp(), source: 'crm' } : {}) });
       await write('transactions/' + id, body);
       if (body.clientId && isNew) await logClient(body.clientId, (d.nature === 'income' ? 'תקבול' : 'הוצאה') + ' ' + fmt0.format(amt) + ' ₪' + (body.description ? ' — ' + body.description : '')).catch(() => {});
       toast(isNew ? 'התנועה נשמרה' : 'נשמר');
@@ -16442,6 +16443,56 @@ function accountState() {
   const ob = S.settings.openingBalance, cl = n(S.settings.creditLine);
   return ob ? { amount: n(ob.amount), date: ob.date, credit: cl, available: r2(n(ob.amount) + cl) } : null;
 }
+/* 💼 יתרות מחוץ לבנק (דן 18/12: "דשבורד יתרה דרך חברה אחרת — אני אזין שם יתרה, וכל פעם שאני משלם דרך חברה אחרת / מזומן זה ירד משם, כמו מצב עו״ש").
+   לכל קופה: יתרה שדן מזין (נכון לתאריך) + הפקדות; כל תנועה שסומנה "שולם / התקבל דרך" הקופה הזו — הוצאה / מקדמה / משיכה יורדת, הכנסה עולה (ברוטו, הכסף בפועל).
+   תנועה ישנה בלי סימון: "מזומן" באמצעי התשלום → מזומן · משיכה "תשלום מחברה אחרת" → חברה אחרת. נספרות רק תנועות אחרי היתרה שהוזנה. */
+const WALLET_DEF = [{ id: 'other', name: 'דרך חברה אחרת' }, { id: 'cash', name: 'מזומן' }];
+const walletList = () => { const W = Array.isArray(S.settings.wallets) ? S.settings.wallets : []; return [...WALLET_DEF.map((d) => ({ ...d, ...(W.find((x) => x.id === d.id) || {}) })), ...W.filter((x) => !WALLET_DEF.some((d) => d.id === x.id))].filter((w) => !w.deletedAt); };
+function walletOf(t) {
+  if (t && Object.prototype.hasOwnProperty.call(t, 'wallet')) return t.wallet || null;
+  const via = String((t && t.paidVia) || '');
+  if (/מזומן|^cash\b/.test(via)) return 'cash';
+  if ((t && t.drawMethod === 'other_company') || /חברה אחרת/.test(via)) return 'other';
+  return null;
+}
+function walletState(w) {
+  if (!w.opening || !w.opening.date) return null;
+  const d0 = w.opening.date, at0 = Date.parse(w.opening.at || '') || 0;
+  const after = (date, born) => { const d = String(date || '').slice(0, 10); return d > d0 || (d === d0 && born > at0); };
+  const rows = live(S.transactions).filter((t) => walletOf(t) === w.id && after(t.date, txBornMs(t)))
+    .map((t) => ({ t, date: String(t.date).slice(0, 10), what: (L.nature[t.nature] || t.nature) + ' · ' + (cname(t.clientId) || t.counterparty || t.description || t.partner || ''), amt: r2((t.nature === 'income' ? 1 : -1) * Math.abs(n(t.gross != null && t.gross !== '' ? t.gross : t.net))) }))
+    .concat((w.moves || []).filter((m) => !m.deletedAt && after(m.date, Date.parse(m.at || '') || 0)).map((m) => ({ m, date: m.date, what: (n(m.amount) >= 0 ? 'הפקדה' : 'משיכה מהקופה') + (m.note ? ' · ' + m.note : ''), amt: r2(n(m.amount)) })))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  let bal = n(w.opening.amount); rows.forEach((r) => { bal = r2(bal + r.amt); r.bal = bal; });
+  return { rows, balance: bal, opening: n(w.opening.amount), date: d0, out: r2(-rows.filter((r) => r.amt < 0).reduce((a, r) => a + r.amt, 0)), in: r2(rows.filter((r) => r.amt > 0).reduce((a, r) => a + r.amt, 0)) };
+}
+async function walletSave(id, patch) { const W = (Array.isArray(S.settings.wallets) ? S.settings.wallets : []).slice(), i = W.findIndex((x) => x.id === id); if (i >= 0) W[i] = { ...W[i], ...patch }; else W.push({ id, ...patch }); await write('settings/main', { wallets: W }, 'update'); }
+function walletCard() {
+  if (!S.isOwner || isInvest()) return '';
+  const w = S.canWrite, L0 = walletList();
+  const one = (x) => { const st = walletState(x), open = S.f.walOpen === x.id;
+    if (!st) return '<div class="card" style="padding:10px"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><b class="grow">' + esc(x.name) + '</b><span class="hint">עוד לא הוזנה יתרה</span>' + (w ? '<button class="btn small primary" data-walset="' + esc(x.id) + '">הזן יתרה</button>' : '') + '</div></div>';
+    return '<div class="card" style="padding:10px;border-inline-start:4px solid var(--' + (st.balance < 0 ? 'open' : 'actual') + ')"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><b>' + esc(x.name) + '</b><span class="grow"></span>' + money(st.balance, { tone: st.balance < 0 ? 'open' : 'actual' }) + '</div>' +
+      '<div class="hint">יתרה ' + plain(st.opening) + ' נכון ל-' + dLabel(st.date) + ' · יצא ' + plain(st.out) + (st.in ? ' · נכנס ' + plain(st.in) : '') + ' · ' + st.rows.length + ' תנועות</div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + (w ? '<button class="btn small" data-walpay="' + esc(x.id) + '">+ תשלום מכאן</button><button class="btn small ghost" data-waldep="' + esc(x.id) + '">+ הפקדה</button><button class="btn small ghost" data-walset="' + esc(x.id) + '">עדכן יתרה</button>' : '') + '<button class="btn small ghost" data-walopen="' + esc(x.id) + '">' + (open ? 'הסתר' : 'כמו דף עו״ש') + '</button></div>' +
+      (open ? '<div class="scroll" style="margin-top:6px"><table><thead><tr><th>תאריך</th><th>מה</th><th>סכום</th><th>יתרה</th></tr></thead><tbody><tr><td class="num">' + dLabel(st.date) + '</td><td>יתרה שהוזנה</td><td></td><td>' + money(st.opening) + '</td></tr>' +
+        st.rows.map((r) => '<tr><td class="num">' + dLabel(r.date) + '</td><td class="wide">' + (r.t ? '<button class="xlink" data-edittx="' + esc(r.t.id) + '"><bdi>' + esc(r.what) + '</bdi></button>' : '<bdi>' + esc(r.what) + '</bdi>') + '</td><td>' + money(r.amt, { tone: r.amt < 0 ? 'open' : 'actual' }) + '</td><td>' + money(r.bal) + '</td></tr>').join('') + '</tbody></table></div>' : '') + '</div>'; };
+  return '<section class="card" id="walletCard"><header><h2>💼 יתרות מחוץ לבנק</h2><span class="grow"></span>' + (w ? '<button class="btn small ghost" data-walnew="1">+ קופה</button>' : '') + '</header>' +
+    '<p class="hint" style="margin:-4px 0 8px">מזינים יתרה פעם אחת; כל תשלום שמסומן "שולם דרך" הקופה יורד ממנה, כל הכנסה אליה מוסיפה — כמו מצב עו״ש. בתנועה: "שולם / התקבל דרך".</p>' +
+    '<div class="grid2">' + L0.map(one).join('') + '</div></section>';
+}
+document.addEventListener('click', async (e) => { const b = e.target.closest && e.target.closest('[data-walset],[data-walpay],[data-waldep],[data-walopen],[data-walnew]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
+  if (d.walopen) { S.f.walOpen = S.f.walOpen === d.walopen ? null : d.walopen; return render(); }
+  if (d.walpay) return formTx(null, { wallet: d.walpay, division: 'finance' });
+  if (d.walnew) return drawer('קופה חדשה', fi('name', 'שם הקופה *', '', 'text', 'required placeholder="למשל: הר-אל השקעות"', true) + '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('amount', 'יתרה (₪)', '0', 'number', 'step="0.01"') + fi('date', 'נכון ל-', today(), 'date') + '</div>',
+    async (f) => { const name = String(f.name || '').trim(); if (!name) return 'חסר שם'; await walletSave('w' + uid().slice(0, 8), { name, opening: { amount: r2(n(f.amount)), date: f.date || today(), at: stamp(), by: S.me.id } }); toast('הקופה נוספה'); render(); }, '', 'הוסף');
+  const x = walletList().find((y) => y.id === (d.walset || d.waldep)); if (!x) return;
+  if (d.walset) { const st = walletState(x);
+    return drawer('יתרה — ' + x.name, '<p class="hint">היתרה בפועל עכשיו (או בתאריך). מכאן והלאה כל תשלום דרך "' + esc(x.name) + '" יורד ממנה.' + (st ? ' לפי המערכת עכשיו: ' + plain(st.balance) + '.' : '') + '</p><div class="row" style="gap:8px;flex-wrap:wrap">' + fi('amount', 'יתרה (₪) *', st ? String(st.balance) : '', 'number', 'step="0.01" required') + fi('date', 'נכון ל-', today(), 'date') + '</div>' + fi('name', 'שם הקופה', x.name, 'text', '', true),
+      async (f) => { if (f.amount === '' || f.amount == null) return 'חסרה יתרה'; await walletSave(x.id, { name: String(f.name || x.name).trim() || x.name, opening: { amount: r2(n(f.amount)), date: f.date || today(), at: stamp(), by: S.me.id, prev: x.opening || null } }); toast('היתרה נשמרה'); render(); }, '', 'שמור יתרה'); }
+  if (d.waldep) return drawer('הפקדה — ' + x.name, '<div class="row" style="gap:8px;flex-wrap:wrap">' + fi('amount', 'סכום שנכנס לקופה (₪) *', '', 'number', 'min="0" step="0.01" required') + fi('date', 'תאריך', today(), 'date') + '</div>' + fi('note', 'מה', '', 'text', 'placeholder="למשל: העברה מהבנק"', true),
+    async (f) => { const a = r2(n(f.amount)); if (!(a > 0)) return 'הסכום חייב להיות גדול מאפס'; await walletSave(x.id, { moves: [...(x.moves || []), { id: uid(), date: f.date || today(), amount: a, note: String(f.note || '').trim(), at: stamp(), by: S.me.id }] }); toast('ההפקדה נרשמה'); render(); }, '', 'רשום');
+}, true);
 function todayRow() {
   const t0 = today(), dm = dayMoney(t0), acc = accountState(), wkEnd = addDays(t0, 7);
   const F = forecastItems(7), inn = F.items.filter((i) => i.amount > 0 && i.date >= t0 && i.date <= wkEnd), outw = F.items.filter((i) => i.amount < 0 && i.date >= t0 && i.date <= wkEnd);
