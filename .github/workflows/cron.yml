@@ -53,22 +53,27 @@ jobs:
           # רווח או ירידת שורה בסוף ההדבקה ב-GitHub Secrets לא נראים, ושוברים את הכותרת
           SECRET="$(printf '%s' "$SECRET" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
           BASE="$(printf '%s' "$BASE" | tr -d '\r\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s:/*$::')"
+          # ג'וב שנכשל לא עוצר את הבאים אחריו באותה ריצה — נרשם, והריצה נכשלת בסוף (18/12)
+          FAILED=""
           run_job() {
             echo "→ $1"
-            OIDC=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=harel-jobs" | jq -r '.value // empty')
-            code=$(curl -sS -o /tmp/out.json -w '%{http_code}' -X POST \
-              -H "x-gh-oidc: $OIDC" -H "x-jobs-secret: $SECRET" "$BASE/api/jobs/$1")
+            OIDC=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=harel-jobs" | jq -r '.value // empty') || OIDC=""
+            : > /tmp/out.json
+            code=$(curl -sS --max-time 320 -o /tmp/out.json -w '%{http_code}' -X POST \
+              -H "x-gh-oidc: $OIDC" -H "x-jobs-secret: $SECRET" "$BASE/api/jobs/$1") || code="${code:-000}"
             cat /tmp/out.json; echo
-            [ "$code" = "200" ] || { echo "✗ $1 → HTTP $code"; exit 1; }
+            [ "$code" = "200" ] || { echo "✗ $1 → HTTP $code"; FAILED="$FAILED $1"; }
           }
-          if [ -n "${MANUAL:-}" ]; then run_job "$MANUAL"; exit 0; fi
+          if [ -n "${MANUAL:-}" ]; then
+            run_job "$MANUAL"
+          else
           case "$CRON" in
             '30 3 * * *')   run_job day_close ;;
             '45 3 * * *')   run_job alerts_eval ;;
             '0 4 * * *')    run_job calendar_sync ;;
             '30 4 * * 0-5') run_job daily_summary ;;
             '30 5 * * *')   run_job anchor_reminder ;;
-            '*/15 * * * *') (run_job db_backup_ensure) || true; run_job gmail_scan; run_job drive_intake_scan; run_job attendance_watch; run_job wa_sync; run_job wa_warm; run_job wa_office; run_job doc_review; run_job mail_clients ;;
+            '*/15 * * * *') run_job db_backup_ensure; run_job gmail_scan; run_job drive_intake_scan; run_job attendance_watch; run_job wa_sync; run_job wa_warm; run_job wa_office; run_job doc_review; run_job mail_clients ;;
             '*/5 * * * *')  run_job wa_eod ;;
             '0 5 * * 5')    run_job weekly_report ;;
             '0 5 1 * *')    run_job pnl_draft ;;
@@ -85,3 +90,5 @@ jobs:
             '20 * * * *')   run_job crm_mirror ;;
             *) echo "אין ג׳וב לתזמון $CRON" ;;
           esac
+          fi
+          [ -z "$FAILED" ] || { echo "✗ נכשלו:$FAILED"; exit 1; }
