@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { sql, withActor } from '@/lib/db'
-import { internalBaseUrl, renderPdf, withPdfBrowser } from '@/lib/pdf'
+import { internalBaseUrl, renderPdf, withPdfBrowser, withTimeout } from '@/lib/pdf'
 import { durablePdfRef, storeLocalFile } from '@/lib/files'
 import { buildWeeklyReport, renderWeeklyHtml, type Audience } from '@/lib/reports/weekly'
 import { refreshMonthClose } from '@/lib/queries/month-close'
@@ -51,16 +51,25 @@ export async function weeklyReportJob(asOf: string): Promise<Out & { recipients:
 
     /* דן 17/12: "הדוחות השבועיים לא הגיעו" — שלוש הפעלות Chromium חרגו מ-60 שנ׳ והפונקציה נפלה לפני המייל.
        עכשיו: דפדפן אחד, PDF רק למי שמקבל (או לדרייב של דן), ואחרי 35 שנ׳ — המייל יוצא בלי PDF. */
-    const t0 = Date.now(), PDF_BUDGET_MS = Number(process.env.WEEKLY_PDF_BUDGET_MS ?? 35_000)
+    /* דן 18/12: גם אחרי זה נתקע עד 300 שנ׳ — המגבלה נבדקה רק לפני כל PDF, ושלב שנתקע (הפעלת Chromium / ההפקה / הדרייב)
+       חיכה בלי סוף. עכשיו לכל שלב מגבלה קשיחה, ושלב ה-PDF כולו עד WEEKLY_PDF_BUDGET_MS (ברירת מחדל 120 שנ׳). */
+    const t0 = Date.now(), PDF_BUDGET_MS = Number(process.env.WEEKLY_PDF_BUDGET_MS ?? 120_000)
+    const ms = () => Date.now() - t0
+    const stage = (o: Record<string, unknown>) => console.info(JSON.stringify({ job: 'weekly_report', ms: ms(), ...o }))
     await withPdfBrowser(async (browser) => { for (const t of targets) {
-      const data = await buildWeeklyReport(asOf, t.audience)
+      const data = await withTimeout(buildWeeklyReport(asOf, t.audience), 60_000, 'בניית הדוח')
       const html = renderWeeklyHtml(data, base)
+      stage({ audience: t.audience, step: 'data' })
       const fileName = `weekly-${week}-${t.audience}.pdf`
       let pdf: string | null = null
-      if ((t.email || t.audience === 'dan') && Date.now() - t0 < PDF_BUDGET_MS) {
-        try { pdf = await renderPdf(`${internalBaseUrl()}/reports/weekly/${week}?audience=${t.audience}`, fileName, await browser()) } catch (e) { detail[`pdf_${t.audience}`] = (e as Error).message }
+      const left = PDF_BUDGET_MS - ms()
+      if ((t.email || t.audience === 'dan') && left > 5_000) {
+        try {
+          pdf = await withTimeout((async () => renderPdf(`${internalBaseUrl()}/reports/weekly/${week}?audience=${t.audience}`, fileName, await browser()))(), left, 'PDF')
+        } catch (e) { detail[`pdf_${t.audience}`] = (e as Error).message }
+        stage({ audience: t.audience, step: 'pdf', ok: !!pdf })
       } else if (t.email) detail[`pdf_${t.audience}`] = 'skipped (time)'
-      const driveUrl = t.audience === 'dan' ? await toDrive('weekly', week, `שבוע-${week}.pdf`, pdf) : null
+      const driveUrl = t.audience === 'dan' ? await withTimeout(toDrive('weekly', week, `שבוע-${week}.pdf`, pdf), 45_000, 'העלאה לדרייב').catch((e) => { detail.drive = (e as Error).message; return null }) : null
       let outboxId: string | null = null
       if (t.email) {
         const dedupKey = `weekly:${week}:${t.audience}`
