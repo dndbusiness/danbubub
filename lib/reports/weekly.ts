@@ -45,11 +45,11 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
 
   /* דן 18/12: בייצור בניית הדוח עברה 60 שנ׳ (מקומית: עשרות מילישניות) — כל שאילתה נמדדת ונרשמת ביומן השרת (שם + זמן בלבד) */
   const t0 = Date.now(), times: Record<string, number> = {}
-  const Q = ['weekTx', 'mtdPnl', 'prevMtd', 'target', 'nissimCard', 'advances', 'coll', 'moved', 'signed', 'leadRows', 'exceptions', 'fixed', 'budgets', 'account']
+  const Q = ['weekTx', 'mtdPnl', 'prevMtd', 'target', '-', 'advances', 'coll', 'moved', 'signed', 'leadRows', 'exceptions', 'fixed', 'budgets', 'account']
   const timed = <T,>(i: number, p: PromiseLike<T>): Promise<T> => Promise.resolve(p).finally(() => { times[Q[i] ?? String(i)] = Date.now() - t0 })
   const logTimes = (step: string) => console.info(JSON.stringify({ job: 'weekly_report', audience, step, ms: Date.now() - t0, times }))
   const slowLog = setTimeout(() => logTimes('slow-30s'), 30_000)
-  const [weekTx, mtdPnl, prevMtd, target, nissimCard, advances, coll, moved, signed, leadRows, exceptions, fixed, budgets, account] = await Promise.all([
+  const [weekTx, mtdPnl, prevMtd, target, _nc, advances, coll, moved, signed, leadRows, exceptions, fixed, budgets, account] = await Promise.all([
     sql<{ collected: number; out: number }[]>`
       select coalesce(sum(amount_net) filter (where nature = 'income'), 0) as collected,
              coalesce(abs(sum(amount_net) filter (where nature = 'expense')), 0) as out
@@ -64,8 +64,7 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
       where nature = 'income' and certainty = 'actual' and to_char(date_cash, 'YYYY-MM') = ${prevMonth}
         and extract(day from date_cash) <= ${dayOfMonth} and (${divFilter}::text is null or division = ${divFilter})`,
     sql<{ value: number }[]>`select (value #>> '{}')::numeric as value from settings where key = 'monthly_profit_target'`,
-    sql<{ line4_distributable_profit: number; line5_nissim_share: number; line6_advances: number; line7_closing_balance: number }[]>`
-      select line4_distributable_profit, line5_nissim_share, line6_advances, line7_closing_balance from v_nissim_card where month = ${month}`,
+    Promise.resolve([] as never[]),
     sql<{ amount: number }[]>`select coalesce(sum(amount_gross), 0) as amount from advances where period = ${month} and deleted_at is null`,
     sql<{ client_name: string; open_amount: number; open_committed: number; open_expected: number; days_overdue: number; next_missing: string | null }[]>`
       select client_name, open_amount, open_committed, open_expected, days_overdue::int, next_missing
@@ -110,7 +109,7 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
   ].map((p, i) => timed(i, p as PromiseLike<unknown>)) as never as Promise<never>[]) as never as [
     { collected: number; out: number }[], { mode: string; income: number; fixed_expenses: number; direct_expenses: number; profit: number }[],
     { collected: number }[], { value: number }[],
-    { line4_distributable_profit: number; line5_nissim_share: number; line6_advances: number; line7_closing_balance: number }[],
+    never[],
     { amount: number }[],
     { client_name: string; open_amount: number; open_committed: number; open_expected: number; days_overdue: number; next_missing: string | null }[],
     { moved_in: number; new_open: number; rotted: number }[], { signed: number; amount: number; lost: number }[],
@@ -119,6 +118,14 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
   ]
   clearTimeout(slowLog)
   logTimes('queries')
+  /* 18/12: בייצור כרטיס ניסים לא חזר כשרץ יחד עם 13 השאילתות האחרות (לבד — 126ms). רץ לבד, בטרנזקציה
+     עם מגבלה של 20 שנ׳; אם לא חזר — הדוח יוצא בלי סעיף ניסים, ולא נתקע. */
+  const nissimCard = audience === 'aviv' ? [] : await sql.begin(async (tx) => {
+    await tx`set local statement_timeout = '20s'`
+    return tx<{ line4_distributable_profit: number; line5_nissim_share: number; line6_advances: number; line7_closing_balance: number }[]>`
+      select line4_distributable_profit, line5_nissim_share, line6_advances, line7_closing_balance from v_nissim_card where month = ${month}`
+  }).catch((e) => { console.info(JSON.stringify({ job: 'weekly_report', audience, step: 'nissimCard', error: (e as Error).message.slice(0, 120) })); return [] })
+  times.nissimCard = Date.now() - t0
 
   const anchorEnd = account && showBank ? await latestAnchor(account.id, end) : null
   const anchorStart = account && showBank ? await latestAnchor(account.id, addDays(start, -1)) : null
