@@ -43,6 +43,12 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
   const dayOfMonth = Number(asOf.slice(8, 10))
   const divFilter = division === 'all' ? null : division
 
+  /* דן 18/12: בייצור בניית הדוח עברה 60 שנ׳ (מקומית: עשרות מילישניות) — כל שאילתה נמדדת ונרשמת ביומן השרת (שם + זמן בלבד) */
+  const t0 = Date.now(), times: Record<string, number> = {}
+  const Q = ['weekTx', 'mtdPnl', 'prevMtd', 'target', 'nissimCard', 'advances', 'coll', 'moved', 'signed', 'leadRows', 'exceptions', 'fixed', 'budgets', 'account']
+  const timed = <T,>(i: number, p: PromiseLike<T>): Promise<T> => Promise.resolve(p).finally(() => { times[Q[i] ?? String(i)] = Date.now() - t0 })
+  const logTimes = (step: string) => console.info(JSON.stringify({ job: 'weekly_report', audience, step, ms: Date.now() - t0, times }))
+  const slowLog = setTimeout(() => logTimes('slow-30s'), 30_000)
   const [weekTx, mtdPnl, prevMtd, target, nissimCard, advances, coll, moved, signed, leadRows, exceptions, fixed, budgets, account] = await Promise.all([
     sql<{ collected: number; out: number }[]>`
       select coalesce(sum(amount_net) filter (where nature = 'income'), 0) as collected,
@@ -101,13 +107,26 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
         and coalesce((select abs(sum(t.amount_net)) from v_tx_classified t where t.category_id = b.category_id
              and t.nature = 'expense' and to_char(t.date_cash,'YYYY-MM') = b.period), 0) > b.amount_net`,
     bankAccount(),
-  ])
+  ].map((p, i) => timed(i, p as PromiseLike<unknown>)) as never as Promise<never>[]) as never as [
+    { collected: number; out: number }[], { mode: string; income: number; fixed_expenses: number; direct_expenses: number; profit: number }[],
+    { collected: number }[], { value: number }[],
+    { line4_distributable_profit: number; line5_nissim_share: number; line6_advances: number; line7_closing_balance: number }[],
+    { amount: number }[],
+    { client_name: string; open_amount: number; open_committed: number; open_expected: number; days_overdue: number; next_missing: string | null }[],
+    { moved_in: number; new_open: number; rotted: number }[], { signed: number; amount: number; lost: number }[],
+    { channel: string; leads: number; signings: number; cost: number }[], { missing_invoices: number; missing_vat: number; unknown_tx: number }[],
+    { name: string }[], { name: string; over: number }[], Awaited<ReturnType<typeof bankAccount>>,
+  ]
+  clearTimeout(slowLog)
+  logTimes('queries')
 
   const anchorEnd = account && showBank ? await latestAnchor(account.id, end) : null
   const anchorStart = account && showBank ? await latestAnchor(account.id, addDays(start, -1)) : null
   // סעיף 7 הוא "13 שבועות **קדימה**" — הוא נשען על העוגן העדכני, לא על עוגן השבוע המדווח.
   const latest = account && showBank ? await latestAnchor(account.id) : null
   const cf = latest ? await loadCashflow(latest.date > asOf ? latest.date : asOf) : null
+  times.cashflow = Date.now() - t0
+  logTimes('cashflow')
   const ok = cf && !('error' in cf) ? cf : null
 
   const op = mtdPnl.find((m) => m.mode === 'operational')
