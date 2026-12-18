@@ -25,6 +25,8 @@ export type JobName =
   | 'rami_leads' | 'rami_leads_scan'
   /** השוואת הכספים לתאריכים קודמים — דן ביקש במפורש (17/12/26). ידני, רק סופר */
   | 'fin_gap_scan' | 'fin_dump_mail' | 'sync_selftest'
+  /** עדכון v_deal_month במסד (18/12/26): הדוח השבועי / ההתראות / היומן עברו 60 שנ׳ בכרטיס ניסים. ידני בלבד, לא מוחק כלום */
+  | 'views_apply'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 
