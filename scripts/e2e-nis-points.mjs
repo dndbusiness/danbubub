@@ -20,7 +20,8 @@ const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, timezon
 await ctx.addCookies([{ name: 'harel_crm_user', value: cookie('dan', 'owner', 'דן'), url: BASE }])
 const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept())
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
-const C = ID('c'), TX = { inc: ID('inc'), fx: ID('fx'), loan: ID('loan'), adv: ID('adv'), inc2: ID('inc2'), adv2: ID('adv2'), adv3: ID('adv3'), adv4: ID('adv4'), fx6: ID('fx6'), orig: ID('orig'), dup: ID('dup') }
+const C = ID('c'), TX = { inc: ID('inc'), fx: ID('fx'), loan: ID('loan'), adv: ID('adv'), inc2: ID('inc2'), adv2: ID('adv2'), adv3: ID('adv3'), adv4: ID('adv4'), fx6: ID('fx6'), orig: ID('orig'), dup: ID('dup'), fxpay: ID('fxpay') }
+const EXP = ID('exp'), HOLD = ID('hold')
 let saved = null, savedLoss = null, savedFolder = null
 const ups = []
 await ctx.route('**/api/crm/mcp', async (r) => { const { server, tool, input } = JSON.parse(r.request().postData() || '{}'); if (server !== 'Google Drive' || tool !== 'create_file') return r.continue()
@@ -108,6 +109,23 @@ try {
   await page.waitForFunction((id) => !!S.transactions.get(id).deletedAt, TX.dup, { timeout: 15000 })
   assert(await page.evaluate((TX) => !S.transactions.get(TX.orig).deletedAt && !reEntryDups().some((x) => x.t.id === TX.dup), TX), '"מחק את ההזנה החוזרת" → נמחקה (soft) · המקורית נשארה · יצאה מהרשימה')
   await page.evaluate(() => { const x = document.getElementById('decTest'); if (x) x.remove() })
+  /* "ישרנו קו" מאפס גם את הלוח החודשי (nissimCard) באותו חודש */
+  const SQ = await page.evaluate(() => { const P = nisPoints(), p = P.find((x) => x.squared != null), r = p && nissimCard().find((x) => x.month === String(p.upTo).slice(0, 7)); return p && r ? { sq: p.squared, rsq: r.squared } : null })
+  assert(SQ && Math.abs(SQ.sq - SQ.rsq) < 0.01, 'הלוח החודשי: בחודש של "ישרנו קו" ההפרש (' + (SQ && SQ.sq) + ') מאפס את היתרה')
+  /* דן 18/12: "הוצאות — שלא נפספס שום דבר": קבועה שהגיע מועדה בלי תשלום רשום → נוכית כהתחייבות; תשלום באותה קטגוריה → יוצאת */
+  const m0 = await page.evaluate(() => today().slice(0, 7))
+  await page.evaluate(async ([EXP, m0]) => { await write('expenses/' + EXP, { id: EXP, name: 'קבועה בדיקה', category: 'קטגוריית בדיקה ' + EXP, amount: 1180, net: 1000, day: 1, from: m0, active: true, division: 'finance', createdAt: stamp() }) }, [EXP, m0])
+  await page.waitForFunction((id) => S.expenses.has(id), EXP)
+  const F1 = await page.evaluate(([EXP, m0]) => { const f = fixedDue(m0).find((x) => x.id === 'fx:' + EXP + ':' + m0); const acc = accrualMonth(m0, accrualsOf(), accrualCtx()); return { f, inAcc: acc.items.some((i) => i.id === 'fx:' + EXP + ':' + m0), inSince: nisSince(addDays(m0 + '-01', -1), today(), 0).acc.some((i) => i.id === 'fx:' + EXP + ':' + m0) } }, [EXP, m0])
+  assert(F1.f && F1.f.net === 1000 && F1.inAcc && F1.inSince, 'קבועה (1,000 נטו) שהגיע מועדה בלי תשלום — נוכית בלוח ובהתחשבנות "מאז הנקודה"')
+  await page.evaluate(async ([TX, EXP, m0]) => { await write('transactions/' + TX.fxpay, { id: TX.fxpay, division: 'finance', nature: 'expense', deductible: true, category: 'קטגוריית בדיקה ' + EXP, counterparty: 'תשלום קבועה בדיקה', date: m0 + '-01', net: -1000, gross: -1180, createdAt: stamp() }) }, [TX, EXP, m0])
+  await page.waitForFunction((id) => S.transactions.has(id), TX.fxpay)
+  assert(await page.evaluate(([EXP, m0]) => !fixedDue(m0).some((x) => x.id === 'fx:' + EXP + ':' + m0), [EXP, m0]), 'נרשם תשלום באותה קטגוריה → לא נוכה פעמיים')
+  /* מדף = רק פוטנציאל (לא "פתוח לגבייה"); ההוצאות שלו כן נוכות */
+  await page.evaluate(async (HOLD) => { await write('clients/' + HOLD, { id: HOLD, name: 'לקוח מדף בדיקה', division: 'finance', status: 'hold', fee: 9000, log: [], createdAt: stamp() }); await write('transactions/' + HOLD + '-x', { id: HOLD + '-x', division: 'finance', nature: 'expense', clientId: HOLD, deductible: true, date: '2026-06-10', net: -400, gross: -472, createdAt: stamp() }) }, HOLD)
+  await page.waitForFunction((id) => S.transactions.has(id + '-x'), HOLD)
+  const LH = await page.evaluate((HOLD) => { const r = ledgerData().rows.find((x) => x.c.id === HOLD); return r && { open: r.open, pot: r.pot, dir: r.dir, inDirect: nisPointNow('2026-06-30').direct.some((t) => t.id === HOLD + '-x') } }, HOLD)
+  assert(LH && LH.open === 0 && LH.pot === 9000 && LH.dir === 400 && LH.inDirect, 'לקוח במדף: לא "פתוח" (פוטנציאל 9,000) · ההוצאה שלו (400) נוכית בהתחשבנות')
   /* 💾 החשבון נשמר בדרייב כל שבוע (דרייב מדומה): PDF / דף + JSON לתיקייה "התחשבנות ניסים — שבועי" → רשימה עם "השווה להיום" */
   await page.evaluate(() => nisWeekSave(true))
   await page.waitForFunction(() => { const o = S.runs.get('nis-week-' + weekStart(today())); return o && o.status }, null, { timeout: 60000 })
@@ -123,12 +141,13 @@ try {
   assert(!errs.length, 'בלי שגיאות' + (errs.length ? ': ' + errs[0] : ''))
   console.log('\n✓ הכל עבר')
 } finally {
-  await page.evaluate(async ([TX, C, saved, savedLoss, savedFolder]) => {
+  await page.evaluate(async ([TX, C, saved, savedLoss, savedFolder, EXP, HOLD]) => {
     const extra = nisPoints().flatMap((p) => (p.paid || []).filter((x) => !x.linked).map((x) => x.txId))
-    for (const id of [...Object.values(TX), ...extra]) await write('transactions/' + id, { deletedAt: stamp() }, 'update').catch(() => {})
+    for (const id of [...Object.values(TX), ...extra, HOLD + '-x']) await write('transactions/' + id, { deletedAt: stamp() }, 'update').catch(() => {})
+    await write('expenses/' + EXP, { deletedAt: stamp() }, 'update').catch(() => {}); await write('clients/' + HOLD, { deletedAt: stamp() }, 'update').catch(() => {})
     await write('clients/' + C, { deletedAt: stamp() }, 'update').catch(() => {})
     await write('settings/main', { nisPoints: saved, lossSharing: savedLoss, nisWeekFolderId: savedFolder }, 'update').catch(() => {})
     const o = S.runs.get('nis-week-' + weekStart(today())); if (o) await write('runs/' + o.id, { deletedAt: stamp() }, 'update').catch(() => {})
-  }, [TX, C, saved, savedLoss, savedFolder]).catch(() => {})
+  }, [TX, C, saved, savedLoss, savedFolder, EXP, HOLD]).catch(() => {})
   await b.close()
 }
