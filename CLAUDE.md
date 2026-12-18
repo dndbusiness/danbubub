@@ -233,5 +233,5 @@ node scripts/jobs.mjs alerts_eval   # ג'וב מחלק ג' דרך POST /api/jobs
 
 ## מצב נוכחי
 
-ראו `docs/STATUS.md`. שאלות פתוחות שחוסמות: `docs/OPEN_QUESTIONS.md`.
+ראו `docs/STATUS.md`. מפת המסכים והשדות של ה-CRM (מה כל שדה עושה, איפה בקוד, איך מבצעים בקשות נפוצות): `docs/CRM_FIELDS.md`. שאלות פתוחות שחוסמות: `docs/OPEN_QUESTIONS.md`.
 המעבר מהדף ב-Claude: `docs/CUTOVER.md`.
