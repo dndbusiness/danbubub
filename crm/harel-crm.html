@@ -252,7 +252,8 @@ body.noai [data-act="ikExtract"], body.noai [data-act="intakeAI"], body.noai lab
   @media (max-width: 480px) { .grid4 { gap: 8px; } .grid4 > .kpi { padding: 12px; } .grid4 .kpi .v { font-size: 19px; overflow-wrap: anywhere; } .grid4 .kpi .sub { font-size: 11.5px; } th, td { padding: 6px 5px; } td.wide { min-width: 110px; } }
   .rchip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
   .r-dan { --lane: var(--dan); } .r-hadas { --lane: var(--hadas); } .r-nissim { --lane: var(--nissim); }
-  .rchip.r-dan, .rchip.r-hadas, .rchip.r-nissim { color: var(--lane); }
+  .rchip.r-dan, .rchip.r-hadas, .rchip.r-nissim { color: var(--text-2); border-color: var(--border-2); } /* דן 18/12 (המלצה 20): לא בצבעי הוודאות — נקודה בצבע האדם */
+  .rchip.r-dan::before, .rchip.r-hadas::before, .rchip.r-nissim::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--lane); flex: none; }
   .tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
 .tcard { margin: 0; }
 .tcard .row { flex-wrap: wrap; gap: 6px; }
@@ -315,7 +316,7 @@ body.noai [data-act="ikExtract"], body.noai [data-act="intakeAI"], body.noai lab
   pre.mailtext { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; background: var(--sunk); border-radius: 8px; padding: 10px; margin: 6px 0 0; max-height: 360px; overflow: auto; }
   tr.daterow td { background: var(--sunk); font-size: 12.5px; } tr.daterow td { white-space: normal; }
   .notice .grow { flex: 1 1 auto; }
-  table.kv th { text-align: start; color: var(--text-2); font-weight: 500; padding: 4px 10px 4px 0; white-space: nowrap; } table.kv td { padding: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  table.kv th { text-align: start; color: var(--text-2); font-weight: 500; padding: 4px 10px 4px 0; white-space: nowrap; } @media (max-width: 480px) { table.kv th { white-space: normal; min-width: 72px; } } /* דן 18/12: בלי גלילה לרוחב בכרטיס ב-390px */ table.kv td { padding: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .show-m { display: none; } @media (max-width: 640px) { .hide-m { display: none; } .show-m { display: block; margin-top: 3px; } }
   .cact { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
   details.lfilt > summary { cursor: pointer; margin: 8px 0 4px; }
@@ -1479,6 +1480,21 @@ details.card[open] > summary { margin-bottom: 10px; }
 .sbl .sbl-big { font-size: 20px; } .sbl .sbl-big b { font-size: 24px; }
 .sbl-be { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; } .sbl-be .sbl-n { font-size: 20px; font-weight: 700; margin: 2px 0 4px; }
 .card.chmgmt { display: flex; flex-direction: column; gap: 8px; padding: 14px 18px; margin: 0; }
+details.card.chmgmt, details.card.cdet, details.card.moreacts { display: block; }
+details.chmgmt > summary, details.cdet > summary, details.moreacts > summary { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; cursor: pointer; list-style: none; min-height: 32px; }
+details.chmgmt > summary::-webkit-details-marker, details.cdet > summary::-webkit-details-marker, details.moreacts > summary::-webkit-details-marker, .mailrow > summary::-webkit-details-marker { display: none; }
+details.chmgmt[open] > .row { margin-top: 10px; }
+details.card.moreacts { padding: 10px 18px; color: var(--text-3); }
+.card.nextcard { padding: 0; overflow: hidden; } .nextcard > .nexttile { margin: 0; }
+.chph { margin-top: 4px; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.chsub .chip.ch-miss { background: var(--open-bg); color: var(--open); cursor: pointer; }
+.mailrow { border-top: 1px solid var(--border); padding: 6px 0; } .mailrow > summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; cursor: pointer; list-style: none; } .mailrow > :not(summary) { margin-top: 4px; }
+.cstick { display: none; } .cstick.on { display: block; position: fixed; z-index: 25; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: 0 6px 16px rgba(16,24,40,.08); padding: 6px 12px; box-sizing: border-box; }
+.cstick .cst1 { align-items: center; gap: 6px; } .cstick .cst1 b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cstick .btn.small { min-height: 36px; } .cjumps { display: flex; gap: 6px; overflow-x: auto; padding-top: 6px; scrollbar-width: none; } .cjumps .chip { flex: none; min-height: 30px; }
+#cNext, #cProc, #cTasks, #cMoney, #cLog, #cDetails, #cDocs { scroll-margin-top: 140px; }
+.ctools .chip { min-height: 36px; } .ctools .ctrow { flex-wrap: wrap; }
+@media (max-width: 767px) { .ctools .ctrow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .ctools .ctrow > .hint { display: none; } .ctools .chip { flex: none; min-height: 40px; } }
 .chmgmt > .row { align-items: flex-end; }
 /* ציר התהליך */
 .card.proc > header h2 { margin: 0; }
@@ -1750,7 +1766,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 /* טקסט חופשי (יומן, הערות, משימות) — קישורים הופכים ללחיצים ונפתחים בלשונית חדשה. max: קיצור בלי לחתוך קישור באמצע */
 const URL_RE = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/g;
 function linkify(t, max) {
-  let s = String(t ?? '');
+  /* דן 18/12: טקסט שהגיע כבר עם ישויות HTML (תקציר מ-Gmail, "ע&quot;י") — מוצג כמירכאות. התצוגה בלבד; esc ממשיך לברוח לכל חלק */
+  let s = String(t ?? '').replace(/&(quot|#39|#34|apos|amp|lt|gt);/g, (_, k) => ({ quot: '"', '#39': "'", '#34': '"', apos: "'", amp: '&', lt: '<', gt: '>' })[k]);
   if (max && s.length > max) { let cut = max; for (const m of s.matchAll(URL_RE)) if (m.index < max && m.index + m[0].length > max) cut = m.index + m[0].length; s = s.slice(0, cut) + (cut < s.length ? '…' : ''); }
   return s.split(URL_RE).map((part, i) => {
     if (i % 2 === 0) return esc(part);
@@ -2585,6 +2602,16 @@ function waApproveCard() {
     keys.map(group).join('') + '</section>';
 }
 document.addEventListener('click', (e) => {
+  const cj = e.target.closest && e.target.closest('[data-cjump],[data-cjumpafter],[data-mailsall],[data-ctoolmore],[data-act="subsEdit"]');
+  if (cj) { /* כרטיס לקוח (דן 18/12): קפיצה לסעיף · "עוד מיילים" · "עוד כלים" · עריכת הגשות מהתמצית — רק תצוגה */
+    const cid = S.view.clientId, jump = (k, focus) => setTimeout(() => { const el = document.getElementById(k); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } const fe = focus && document.getElementById(focus); if (fe) setTimeout(() => fe.focus({ preventScroll: true }), 350); }, 0);
+    if (cj.dataset.cjumpafter) { jump(cj.dataset.cjumpafter); return; } /* data-procview ממשיך לטיפול הרגיל */
+    e.stopPropagation(); e.preventDefault();
+    if (cj.dataset.cjump) return jump(cj.dataset.cjump, cj.dataset.cfocus);
+    if (cj.dataset.mailsall) { S.f.mailsAll = { ...(S.f.mailsAll || {}), [cj.dataset.mailsall]: !(S.f.mailsAll || {})[cj.dataset.mailsall] }; return render(); }
+    if (cj.dataset.ctoolmore) { S.f.ctoolMore = { ...(S.f.ctoolMore || {}), [cj.dataset.ctoolmore]: !(S.f.ctoolMore || {})[cj.dataset.ctoolmore] }; return render(); }
+    S.f.subsOpen = cid; render(); const d = document.querySelector('[data-csec="subs"]'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return;
+  }
   const t = e.target.closest && e.target.closest('[data-waapedit],[data-waapgrp],[data-waapmorek]'); if (!t) return; e.stopPropagation();
   if (t.dataset.waapedit) { const box = document.querySelector('[data-waapbox="' + CSS.escape(t.dataset.waapedit) + '"]'); if (box) { box.hidden = !box.hidden; if (!box.hidden) { const ta = box.querySelector('textarea'); ta && ta.focus(); } } return; }
   if (t.dataset.waapgrp) { const k = t.dataset.waapgrp, many = waApprovePending().length > 20, o = S.f.waApOpen = { ...(S.f.waApOpen || {}) }; o[k] = many ? !o[k] : o[k] === false; return render(); }
@@ -3484,7 +3511,7 @@ function submitToCell(c) {
     '<div class="hint">' + (todo.length ? (named.length ? 'לפי ההנחיות להגשה' : 'לפי ההתאמה ב"הכר את הלקוח"') : 'ממלאים "הנחיות להגשה" בכרטיס או "הכר את הלקוח"') + '</div>';
 }
 /* ── תמצית התיק (דן 21/10): מעל הכרטיס — לאן להגיש, מה הוגש, מה אושר, על איזה סכום, והלקוח בקצרה ── */
-const SUB_TONE = { prep: 'muted', submitted: 'expected', review: 'expected', approved: 'committed', executed: 'actual', declined: 'open' };
+const SUB_TONE = { prep: 'muted', submitted: 'expected', review: 'expected', approved: 'committed', executed: 'actual', declined: 'muted' }; /* דן 18/12 (המלצה 19): נדחה = סגור, לא אדום */
 function caseSummaryCard(c) {
   if ((c.division || 'finance') === 'realestate') return '';
   const x0 = S.intakes.get(c.id) || (c.leadId && S.intakes.get(c.leadId)) || null, x = x0 ? (x0.kind ? x0 : { ...x0, kind: intakeKind(x0, c.id) }) : null, C = x ? intakeCalc(x) : null;
@@ -3502,13 +3529,21 @@ function caseSummaryCard(c) {
     (x.credit || {}).bdi ? 'BDI ' + IK.bdi[x.credit.bdi] : '', x.track ? IK.track[x.track] : '', (x.request || {}).purpose ? IK.purpose[x.request.purpose] : ''].filter(Boolean) : [];
   return '<section class="card" aria-label="תמצית התיק"><header><h2>תמצית התיק</h2>' + (c.phone ? '<span class="hint"><bdi>' + esc(normPhone(c.phone)) + '</bdi></span>' : '') + '</header><div class="csum">' +
     tile('סכום ההגשה', '<div class="big">' + (amount ? plain(amount) : '—') + '</div><div class="hint">' + esc([L.product[c.product] || '', c.feePct ? 'שכ״ט ' + r2(c.feePct * 100) + '%' : c.feeFixed ? 'שכ״ט ' + plain(c.feeFixed) : ''].filter(Boolean).join(' · ')) + '</div>') +
-    tile('הוגש ל־', subLines || '<p class="hint" style="margin:0">עוד לא הוגש</p>') +
+    tile('הוגש ל־', (subLines || '<p class="hint" style="margin:0">עוד לא הוגש</p>') + (S.canClient ? '<button class="xlink" data-act="subsEdit">✎ עריכת הגשות</button>' : '')) +
     tile('אושר', appr.length ? appr.map((s0) => ln(s0.bank, '<span class="pill ' + SUB_TONE[s0.status] + '">' + esc(SUBST[s0.status]) + '</span>', s0.amount ? plain(s0.amount) : '')).join('') +
       ((pr) => pr.managerName || pr.managerPhone ? '<div class="hint">מנהל התיק' + (pr.fund ? ' ב' + esc(pr.fund) : '') + ': <b>' + esc(pr.managerName || '') + '</b>' + (pr.managerPhone ? ' · <a href="tel:' + esc(normPhone(pr.managerPhone)) + '" dir="ltr">' + esc(normPhone(pr.managerPhone)) + '</a>' : '') + '</div>' : '')((c.proc || {}).principle || {}) : '<p class="hint" style="margin:0">עוד אין אישור</p>') +
-    tile('צריך להגיש ל־', todo.length ? todo.map((b) => ln(b, '', '')).join('') + '<div class="hint">' + (named.length ? 'לפי ההנחיות להגשה' : 'לפי ההתאמה ב"הכר את הלקוח"') + '</div>' : '<p class="hint" style="margin:0">' + (guide ? esc(guide.slice(0, 120)) : 'אין עדיין הנחיות להגשה') + '</p>') +
+    tile('צריך להגיש ל־', (todo.length ? todo.map((b) => ln(b, '', '')).join('') + '<div class="hint">' + (named.length ? 'לפי ההנחיות להגשה' : 'לפי ההתאמה ב"הכר את הלקוח"') + '</div>' : '<p class="hint" style="margin:0">' + (guide ? esc(guide.slice(0, 120)) : 'אין עדיין הנחיות להגשה') + '</p>') + (S.canTask && procIdx(c, 'docs') >= 0 ? '<button class="xlink" data-procview="docs" data-cjumpafter="cProc">📄 בקשת מסמכים</button>' : '')) +
     tile('הלקוח בקצרה', brief.length ? '<p style="margin:0">' + brief.map(esc).join(' · ') + '</p>' : '<p class="hint" style="margin:0">"הכר את הלקוח" עוד לא מולא</p>') +
-    tile('הנכס המשועבד', pl ? '<p style="margin:0">' + (pl.isHome ? '<span class="pill ' + (pl.isHome === 'yes' ? 'committed' : 'expected') + '">' + (pl.isHome === 'yes' ? 'גר בנכס' : 'לא גר בנכס') + '</span> ' : '<span class="pill open">לא סומן</span> ') + esc(pl.address || '') + '</p>' + (pl.isHome === 'no' && pl.home ? '<div class="hint">כתובת המגורים: ' + esc(pl.home) + '</div>' : '') : '<p style="margin:0"><span class="pill open">לא סומן</span> <button class="xlink" data-intake="' + esc(c.id) + '">לסמן ב"הכר את הלקוח"</button></p>') +
+    (['private', 'car'].includes(procType(c)) ? '' /* דן 18/12: בהלוואה מהירה / רכב אין נכס משועבד ואין "הכר את הלקוח" — לא מציגים "לא סומן" באדום */ : tile('הנכס המשועבד', pl ? '<p style="margin:0">' + (pl.isHome ? '<span class="pill ' + (pl.isHome === 'yes' ? 'committed' : 'expected') + '">' + (pl.isHome === 'yes' ? 'גר בנכס' : 'לא גר בנכס') + '</span> ' : '<span class="pill open">לא סומן</span> ') + esc(pl.address || '') + '</p>' + (pl.isHome === 'no' && pl.home ? '<div class="hint">כתובת המגורים: ' + esc(pl.home) + '</div>' : '') : '<p style="margin:0"><span class="pill open">לא סומן</span> <button class="xlink" data-intake="' + esc(c.id) + '">לסמן ב"הכר את הלקוח"</button></p>')) +
     '</div></section>';
+}
+/* כרטיס לקוח אחרי ציור (דן 18/12): שורת השלבים גוללת לשלב הנוכחי (בלי לגלול את העמוד) · הסרגל המהיר מופיע כשהכותרת יוצאת מהמסך */
+function clientAfter() {
+  document.querySelectorAll('main .psteps').forEach((p) => { const cur = p.querySelector('.pstep.cur'); if (!cur || p.scrollWidth <= p.clientWidth + 2) return; const pr = p.getBoundingClientRect(), cr = cur.getBoundingClientRect(); p.scrollLeft += (cr.left + cr.width / 2) - (pr.left + pr.width / 2); });
+  const h = document.querySelector('main .chead'), bar = document.getElementById('cstick'), m = document.querySelector('main'); if (clientAfter.io) clientAfter.io.disconnect(); if (!h || !bar || !m || !window.IntersectionObserver) return;
+  const place = () => { const top = (document.querySelector('header.top') || { getBoundingClientRect: () => ({ bottom: 0 }) }).getBoundingClientRect().bottom, r = h.getBoundingClientRect(); bar.style.top = Math.max(0, top) + 'px'; bar.style.left = r.left + 'px'; bar.style.width = r.width + 'px'; };
+  clientAfter.io = new IntersectionObserver(([e]) => { const on = !e.isIntersecting && e.boundingClientRect.top < 0; if (on) place(); bar.classList.toggle('on', on); });
+  clientAfter.io.observe(h);
 }
 function vClient(id) {
   const c = S.clients.get(id);
@@ -3529,15 +3564,23 @@ function vClient(id) {
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
           (c.tags || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button aria-label="הסר תגית" data-untag="' + esc(t) + '">×</button>' : '') + '</span>').join('') +
         (w ? '<button class="btn small ghost" data-act="addTag">+ תגית</button>' : '') +
-        '</div>' + (st0 ? '<div class="chm hint">' + esc(st0[ci0][1]) + ' · שלב ' + (ci0 + 1) + ' מתוך ' + st0.length + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>' : '') + '</div>' +
+        '</div>' + (st0 ? '<div class="chm hint">' + esc(st0[ci0][1]) + ' · שלב ' + (ci0 + 1) + ' מתוך ' + st0.length + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>' : '') +
+        /* דן 18/12 (המלצות 9–10): הטלפון מתחת לשם · בלי טלפון — שבב "חסר טלפון" שפותח את העריכה */
+        (c.phone ? '<div class="chph"><bdi dir="ltr">' + esc(normPhone(c.phone)) + '</bdi></div>' : w ? '<div class="chsub"><button class="chip ch-miss" data-act="editClient">חסר טלפון — הוסף</button></div>' : '') + '</div>' +
       '<div class="chacts">' + (wa0 ? '<button class="btn wa" data-wacli="' + esc(c.id) + '" title="הודעה ללקוח — נוסח מוכן או חופשי, עריכה, שליחה ורישום בכרטיס">' + IC('wa') + 'וואטסאפ</button>' : '') + (c.phone ? '<a class="btn call chcall" href="tel:' + esc(normPhone(c.phone)) + '">' + IC('call') + 'חיוג</a>' + vcBtn(c.phone, true, 'client:' + c.id) : '') +
         (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w && procType(c) !== 'private' /* דן 17/12: בהלוואה מהירה אין "הכר את הלקוח" — רק הפרטים */ ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
       (st0 ? '<div class="chprog" aria-hidden="true">' + st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('') + '</div>' : '') +
-      '</section>' + caseSummaryCard(c) + '<section class="card chmgmt" aria-label="ניהול התיק">' + '<div class="row">' + (S.canTask ? '<button class="btn ' + ((fileOf(c.id) || {}).needsDan ? 'danger' : 'ghost') + '" data-needsdan="' + esc(c.id) + '">' + ((fileOf(c.id) || {}).needsDan ? (S.isDan ? '✓ אישרתי' : 'ממתין לאישור דן ✕') : 'לאישור דן') + '</button>' : '') +
+      '</section>' + (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>במדף</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '');
+  /* דן 18/12 (המלצה 3 בסקירת כרטיס הלקוח): "ניהול התיק" מקופל, מתחת למשימות ולכסף — בשורת הסיכום: אחראי · אישור · שלב · סטטוס · מקור. אותם שדות, אותם data-*. */
+  const fo0 = fileOf(c.id) || {}, cs0 = closeSrcOf(c);
+  const needsDanBtn = S.canTask ? '<button class="btn ' + (fo0.needsDan ? 'danger' : 'ghost') + '" data-needsdan="' + esc(c.id) + '">' + (fo0.needsDan ? (S.isDan ? '✓ אישרתי' : 'ממתין לאישור דן ✕') : 'לאישור דן') + '</button>' : '';
+  const needsDanTop = S.canTask && fo0.needsDan ? '<div class="notice warn" style="margin-top:8px"><b>ממתין לאישור דן</b><span class="grow"></span>' + needsDanBtn + '</div>' : '';
+  const mgmt = '<details class="card chmgmt" aria-label="ניהול התיק" data-mgmtopen="' + esc(c.id) + '"' + ((S.f.mgmtOpen || {})[c.id] ? ' open' : '') + '><summary><b>ניהול התיק</b>' + respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + esc(cStageLbl(c) || '') + '</span><span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span>' +
+      (c.division === 'realestate' ? '' : !cs0 ? '<span class="pill open">חסר מקור</span>' : '<span class="hint">נסגר דרך ' + esc(CLOSE_SRC[cs0.kind] || '') + '</span>') + '<span class="hint grow" style="text-align:end">שינוי ▾</span></summary>' +
+      '<div class="row">' + (fo0.needsDan ? '' : needsDanBtn) +
         (w ? sel('cResp', 'אחראי', [['', 'בלי אחראי'], ...(() => { const es = respEntries(c.division || 'finance'); return c.resp && !es.some(([k]) => k === c.resp) ? [...es, [c.resp, L.resp[c.resp] || c.resp]] : es; })()], c.resp || '') + sel('cApproval', 'אישור', Object.entries(L.approval), c.approval || 'pending') + sel('cStage', 'שלב', STAGE_ORDER.filter((k) => !isShortCase(c) || SHORT_STAGE_LBL[k]).map((k) => [k, cStageLbl(c, k)]), c.stage) +
-        sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (S.isOwner && ['won', 'lost', 'cancelled', 'rejected'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (cStageLbl(c) || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + (w && c.division !== 'realestate' ? wiseBtn('client', c) : '') + '</div></div>' +
-      (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>במדף</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '') +
-      closeSrcRow(c) + clientPins(c) + ((c.history || []).length ? '<div class="hint" style="margin-top:6px">עסקה ' + (c.caseNo || 1) + ' של הלקוח · קודמות: ' + c.history.map((h) => 'עסקה ' + h.no + ' — ' + esc(L.status[h.status] || h.status) + (h.closedAt ? ' ' + dLabel(h.closedAt) : '') + (S.isOwner ? ' · נגבה ' + plain(h.collected) : '')).join(' | ') + '</div>' : '') + '</section>';
+        sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (S.isOwner && ['won', 'lost', 'cancelled', 'rejected'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (cStageLbl(c) || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + (w && c.division !== 'realestate' ? wiseBtn('client', c) : '') + '</div>' +
+      closeSrcRow(c) + ((c.history || []).length ? '<div class="hint" style="margin-top:6px">עסקה ' + (c.caseNo || 1) + ' של הלקוח · קודמות: ' + c.history.map((h) => 'עסקה ' + h.no + ' — ' + esc(L.status[h.status] || h.status) + (h.closedAt ? ' ' + dLabel(h.closedAt) : '') + (S.isOwner ? ' · נגבה ' + plain(h.collected) : '')).join(' | ') + '</div>' : '') + '</details>';
   const nextTile = '<div class="nexttile">' + IC('arrow') + '<div class="grow"><small>הצעד הבא</small>' +
       (w ? '<div class="row"><input class="f grow" id="naText" placeholder="מה צריך לקרות עכשיו כדי לסיים את התיק?" value="' + esc(c.nextAction && c.nextAction.text || '') + '" aria-label="הצעד הבא">' +
            '<input class="f" type="date" id="naDate" value="' + esc(c.nextAction && c.nextAction.date || '') + '" aria-label="תאריך"><button class="btn primary" data-act="saveNext">שמור</button></div>'
@@ -3553,18 +3596,23 @@ function vClient(id) {
       '<div class="seg pconf" role="group" aria-label="כמה לבנות">' + Object.entries(PAY_CONF).map(([k, v]) => '<button type="button" data-payconfset="' + esc(c.id) + '|' + k + '" aria-pressed="' + (c.payConf === k) + '"' + (w ? '' : ' disabled') + '>' + (k === 'low' ? 'לא לבנות' : v) + '</button>').join('') + '</div>' +
       '<select class="f sr" tabindex="-1" aria-hidden="true" data-payconf="' + esc(c.id) + '"' + (w ? '' : ' disabled') + '><option value="">—</option>' + Object.entries(PAY_CONF).map(([k, v]) => '<option value="' + k + '"' + (c.payConf === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +
       '<small class="hint">' + (c.expectedPayDate && payExpAmt(c) ? 'בתזרים: ' + plain(payExpAmt(c)) + ' ב-' + dLabel(c.expectedPayDate) + (payConfOf(c) === 'low' ? ' — לא נספר (לא לבנות)' : '') : 'ממלאים תאריך — ונכנס לתזרים') + '</small></div>';
-  const tiles = !S.isOwner ? '' : '<div class="mtiles">' +
+  const tiles = !S.isOwner ? '' : '<div class="mtiles" id="cMoney">' +
       mt('wallet', 'שכר טרחה', money(m.fee), '<small>הוצאות ישירות ' + plain(m.direct) + '</small>') +
-      mt('check', 'נגבה', money(m.collected, { tone: 'actual' }), '<small>' + (m.open > 0 ? 'עוד ' + plain(m.open) + ' לא נגבה' : m.writeOff ? 'התיק נסגר עם פער של ' + plain(m.writeOff) + (w ? ' <button class="btn small ghost" data-unsettle="' + esc(c.id) + '">פתח מחדש</button>' : '') : 'אין יתרה פתוחה') + (fullCollOk(c, m) ? ' <button class="btn small" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</small>', 't-actual') +
+      mt('check', 'נגבה', money(m.collected, { tone: m.collected > 0 ? 'actual' : 'muted' }), '<small>' + (m.open > 0 ? 'עוד ' + plain(m.open) + ' לא נגבה' : m.writeOff ? 'התיק נסגר עם פער של ' + plain(m.writeOff) + (w ? ' <button class="btn small ghost" data-unsettle="' + esc(c.id) + '">פתח מחדש</button>' : '') : 'אין יתרה פתוחה') + (fullCollOk(c, m) ? ' <button class="btn small" data-settle="' + esc(c.id) + '" title="אישור דן: התיק נסגר ועובר ל&quot;הסתיימו&quot; — גם אם לא נגבה הכל">✓ אישור גבייה מלאה</button>' : '') + '</small>', m.collected > 0 ? 't-actual' : '') +
       mt('clock', 'פתוח לגביה', money(m.open, { tone: m.open ? 'expected' : 'muted' }), m.shelf > 0 ? '<small class="hint" id="shelfMoney">במדף — ' + plain(m.shelf) + ' לא נספרים בגבייה הפתוחה ולא בתזרים (חוזרים כשהתיק חוזר לטיפול)</small>' : payWhen, 't-expected wide') +
       mt('trend', 'תרומה נטו', money(m.net, { tone: m.net < 0 ? 'open' : 'committed' }), '<small>אחרי הוצאות ישירות</small>', 't-net') + '</div>';
   /* דן, 21/10: "תמיד יופיעו משימות פתוחות ללקוח במסך גדול יותר" — לרוחב, מתחת לציר */
-  const tasksCard = '<section class="card ctasks"><header><h2>משימות פתוחות על התיק</h2>' + (ctasks.length ? '<span class="pill expected">' + ctasks.length + '</span>' : '') + '</header>' +
+  const tasksCard = '<section class="card ctasks" id="cTasks"><header><h2>משימות פתוחות על התיק</h2>' + (ctasks.length ? '<span class="pill expected">' + ctasks.length + '</span>' : '') + '</header>' +
           (!ctasks.length ? '<p class="empty">אין משימות פתוחות על התיק.</p>' : '') +
           (ctasks.length ? '' + ctasks.map((t) => '<div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><label class="check grow" style="margin:0"><input type="checkbox" data-taskdone="' + esc(t.id) + '"' + (S.canTask ? '' : ' disabled') + '><span class="grow">' + esc(t.title) + '</span></label>' + respChip(taskResp(t)) +
             '<span class="hint' + (t.due && t.due < today() ? ' m open' : '') + '">' + dLabel(t.due) + '</span>' + tmrBtn(t) + (S.canTask ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</div>').join('') : '') +
           (S.canTask ? '<div class="row" style="margin-top:8px"><button class="btn small" data-act="newTask">+ משימה לתיק</button><button class="btn small" data-act="newTicket">+ פניית שירות</button></div>' : '') + '</section>';
-  return head + fundCard(c, w) + procCard(c, nextTile) + tasksCard + tiles + clientTools(c, w) +
+  /* דן 18/12 (המלצה 1): סרגל פעולות שמופיע כשהכותרת יוצאת מהמסך — אותם data-* כמו בכותרת, וקפיצה לסעיף */
+  const jumps = [['cNext', 'צעד הבא'], [c.division === 'realestate' ? '' : 'cProc', 'תהליך'], ['cTasks', 'משימות'], [S.isOwner ? 'cMoney' : '', 'כסף'], ['cLog', 'יומן'], ['cDetails', 'פרטים'], [S.isOwner ? 'cDocs' : '', 'מסמכים']].filter(([k]) => k);
+  const stick = '<div class="cstick" id="cstick" aria-label="פעולות מהירות"><div class="row cst1"><b class="grow">' + esc(c.name) + '</b>' + (wa0 ? '<button class="btn small wa" data-wacli="' + esc(c.id) + '" aria-label="וואטסאפ">' + IC('wa') + '</button>' : '') + (c.phone ? '<a class="btn small call" href="tel:' + esc(normPhone(c.phone)) + '" aria-label="חיוג">' + IC('call') + '</a>' : '') +
+      (S.canTask ? '<button class="btn small" data-cjump="cLog" data-cfocus="noteText">📝 יומן</button><button class="btn small" data-act="newTask">+ משימה</button>' : '') + '</div>' +
+      '<nav class="cjumps">' + jumps.map(([k, t]) => '<button type="button" class="chip" data-cjump="' + k + '">' + t + '</button>').join('') + '</nav></div>';
+  return head + clientPins(c) + needsDanTop + '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>' + caseSummaryCard(c) + fundCard(c, w) + procCard(c) + tasksCard + tiles + mgmt + clientTools(c, w) +
     '<div class="grid2">' +
       '<div style="display:flex;flex-direction:column;gap:16px">' +
 
@@ -3586,14 +3634,15 @@ function vClient(id) {
             '<tr><td class="num">' + dLabel(t.date) + '</td><td><span class="pill ' + (t.nature === 'income' ? 'actual' : 'muted') + '">' + L.nature[t.nature] + '</span></td><td class="wide">' + esc(t.description || t.category || '') + '</td><td>' + money(t.net, { cents: true, tone: t.nature === 'income' ? 'actual' : '' }) + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-txtask="' + esc(t.id) + '" title="משימה לדן על התנועה הזו" aria-label="משימה לדן על התנועה">📌</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
             : '<p class="empty">אין תנועות</p>') + '</section>') +
         (tix.length ? '<section class="card"><header><h2>פניות שירות</h2></header>' + tix.map((x) => '<div class="check"><span class="grow">' + esc(x.subject) + '</span><span class="pill ' + (x.status === 'closed' ? 'actual' : 'expected') + '">' + L.ticket[x.status] + '</span></div>').join('') + '</section>' : '') +
-        '<section class="card"><header><h2>יומן</h2></header>' +
+        '<section class="card" id="cLog"><header><h2>יומן</h2></header>' +
           (S.canTask ? '<div class="row" style="margin-bottom:10px"><textarea class="f" id="noteText" rows="2" placeholder="שיחה, פגישה, מסמך שהתקבל…" aria-label="הערה"></textarea><button class="btn primary" data-act="addNote">הוסף ליומן</button></div>' : '') +
           /* דן, 21/10: "יומן לקוח ניתן לצמצם" — 5 האחרונים, השאר בלחיצה */
           ((c.log || []).length ? '<ul class="log">' + c.log.slice(0, S.f.logAll === c.id ? 60 : 5).map((e) => '<li><time>' + dLabel(dayOf(e.at)) + '</time><span class="' + (e.auto ? 'auto' : '') + '">' + linkify(e.text) + (e.by ? ' <span class="hint">· ' + esc(nameOf(e.by)) + '</span>' : '') + '</span></li>').join('') + '</ul>'
             : '<p class="empty">היומן ריק.</p>') + ((c.log || []).length > 5 ? '<button class="btn small ghost" data-logall="' + (S.f.logAll === c.id ? '' : esc(c.id)) + '">' + (S.f.logAll === c.id ? 'צמצם' : 'כל היומן (' + Math.min(60, c.log.length) + ')') + '</button>' : '') + '</section>' +
-        (S.canTask ? '<div class="row"><button class="btn small danger ghost" data-act="archiveClient">' + (canApproveDel(c.division || 'finance') ? 'מחק / העבר לארכיון' : 'בקש מחיקה — לאישור ' + delApprover(c.division || 'finance')) + '</button>' + (delPending('clients', c.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') + '</div>' : '') +
       '</div>' +
-    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + mailsCard(c) + signCard(c) + docsCard(c) + '</div>' : S.canTask ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + (c.phone ? waCard(c.phone, 'client:' + c.id) : '') + callsCard('clientId', c.id) + mailsCard(c) + '</div>' : ''); /* דן 3/12: השיחות (תיאור, סיכום, הקלטה) בכרטיס הלקוח גם לניסים ולצוות */ /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
+    '</div>' + (S.isOwner ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + waCard(c.phone, 'client:' + c.id) + callsCard('clientId', c.id) + mailsCard(c) + signCard(c) + docsCard(c) + '</div>' : S.canTask ? '<div style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' + (c.phone ? waCard(c.phone, 'client:' + c.id) : '') + callsCard('clientId', c.id) + mailsCard(c) + '</div>' : '') +
+    /* דן 18/12 (המלצה 8): מחיקה / ארכיון — בתחתית הכרטיס, בתוך "פעולות נוספות", רחוק מהיומן. אותו כפתור ואותו קוד אישור */
+    (S.canTask ? '<details class="card moreacts"><summary>⋯ פעולות נוספות' + (delPending('clients', c.id) ? ' <span class="pill expected">ממתין לאישור מחיקה</span>' : '') + '</summary><div class="row" style="margin-top:8px"><button class="btn small ghost" data-act="archiveClient">🗄 ' + (canApproveDel(c.division || 'finance') ? 'מחק / העבר לארכיון' : 'בקש מחיקה — לאישור ' + delApprover(c.division || 'finance')) + '</button></div></details>' : '') + stick; /* הסרגל המהיר בסוף ה-DOM (fixed) — כדי שהכפתורים המקוריים יישארו הראשונים · דן 3/12: השיחות (תיאור, סיכום, הקלטה) בכרטיס הלקוח גם לניסים ולצוות */ /* מסמכי הלקוח בתחתית — המשימות מעליהם (דן, 11/10) */
 }
 /* ══ מוכנות להגשה — פונקציה טהורה (דן 22/11: "מוכנות להגשה להוסיף", כמו ב-WISE) ══
    inp = {poa:[{label,ok}], data:[{label,ok}], pti (0..1|null), ltv (0..1|null), ltvMax, regs:[{label,ok}], docs:[{label,ok}]}
@@ -3643,6 +3692,7 @@ function readyCard(c) {
       '<div style="width:200px;text-align:center">' + ring(M.pct, true) + '<p class="hint" style="margin:4px 0">מוכן ל' + (mode === 'full' ? 'הגשה עם מסמכים' : 'הגשה דיגיטלית') + '</p>' + (M.pct < 100 ? '<p><b>עוד ' + (100 - M.pct) + '% עד תיק מוכן</b></p>' : '<p class="pill actual">התיק מוכן</p>') +
         (nx && mode === 'digital' ? '<div class="notice info" style="display:block;text-align:start"><span class="hint">הצעד הבא</span><br><b>' + esc(nx.label) + '</b><br><span class="t-actual">+' + nx.gain + '% למדד המוכנות</span></div>' : '') + '</div></div></section>';
 }
+document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.mgmtopen) S.f.mgmtOpen = { ...(S.f.mgmtOpen || {}), [d.dataset.mgmtopen]: d.open }; }, true);
 document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.readyopen) S.f.readyOpen = { ...(S.f.readyOpen || {}), [d.dataset.readyopen]: d.open }; }, true);
 /* "ההגשות שלי לבנקים" — תמונת מצב ללקוח (דן 22/11, כמו ב-WISE) — להדפסה / PDF */
 function mySubsHtml(c) {
@@ -3681,8 +3731,12 @@ function clientTools(c, w) {
     fin && { k: 'submit', t: '📋 הגשה לגוף', body: () => submitCard(c) },
     { k: 'mail', t: 'מיילים וקבצים', body: () => mailCard(c) },
   ].filter(Boolean), sel = T.find((x0) => x0.k === cur);
-  return '<section class="card ctools"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><b style="margin-inline-end:6px">ניתוחים וכלים</b>' +
-    T.map((x0) => '<button type="button" class="chip' + (x0.k === cur ? ' on' : '') + '" aria-pressed="' + (x0.k === cur) + '" data-ctool="' + esc(c.id) + '|' + x0.k + '">' + x0.t + (x0.n ? ' <span class="hint">' + x0.n + '</span>' : '') + '</button>').join('') +
+  /* דן 18/12 (המלצה 11): בהלוואה מהירה / רכב — כלי המשכנתא (שווי, מוכנות, ההגשות שלי, שמאים, תוכנית לקרן) מאחורי "עוד כלים ▸", בלחיצה אחת */
+  const MORE = ['private', 'car'].includes(procType(c)) ? new Set(['val', 'ready', 'mysubs', 'appr', 'plan']) : new Set(), moreOn = (S.f.ctoolMore || {})[c.id] || MORE.has(cur);
+  const T1 = T.filter((x0) => moreOn || !MORE.has(x0.k)), nMore = T.filter((x0) => MORE.has(x0.k)).length;
+  return '<section class="card ctools"><div class="row ctrow" style="gap:6px;align-items:center"><b style="margin-inline-end:6px">ניתוחים וכלים</b>' +
+    T1.map((x0) => '<button type="button" class="chip' + (x0.k === cur ? ' on' : '') + '" aria-pressed="' + (x0.k === cur) + '" data-ctool="' + esc(c.id) + '|' + x0.k + '">' + x0.t + (x0.n ? ' <span class="hint">' + x0.n + '</span>' : '') + '</button>').join('') +
+    (nMore ? '<button type="button" class="chip" data-ctoolmore="' + esc(c.id) + '">' + (moreOn ? '◂ פחות' : 'עוד כלים ▸') + '</button>' : '') +
     '<span class="hint grow" style="text-align:end">' + (sel ? 'לחיצה נוספת סוגרת' : 'בוחרים — והכלי נפתח כאן') + '</span></div></section>' + (sel ? sel.body() : '');
 }
 /* ══ סדר הגשה לכל גוף (דן 09/11: "שהמערכת תדע לעבוד לפי תהליך ההגשה של כל גוף — פלט שאפשר להעתיק ולהדביק לפי הסדר") ══
@@ -7387,7 +7441,7 @@ function docsCard(c) {
       (w && S.mcp && st && st.files ? '<div class="row" style="align-items:center;margin-top:8px"><span class="hint">העלאה ישירה לדרייב:</span><select class="f small" id="docUpCat" aria-label="קטגוריה להעלאה">' + DOC_CATS.map(([k, l]) => '<option value="' + k + '">' + l + '</option>').join('') + '</select><label class="btn small" style="cursor:pointer">בחר קבצים<input type="file" multiple hidden data-docup="@pick"></label></div>' : '')
     : '<div class="row" style="align-items:center;margin-bottom:6px"><b class="grow">' + catLabel(cur) + '</b>' + (cnt(cur) ? '<button class="btn small ghost" data-docview="' + cur + '">הצג את כולם יחד</button>' : '') + upl(cur) + '</div>' + (cnt(cur) ? '<div class="dgrid">' + files.filter((f) => f.cat === cur).map((f) => docTile(f, w, sel)).join('') + '</div>' : '<p class="empty">אין מסמכים בקטגוריה הזו.</p>');
   if (st && st.files) setTimeout(thumbsKick, 30);
-  return '<section class="card docs"><header><h2>מסמכי לקוח</h2>' + (st && st.files ? '<span class="pill muted">' + files.length + '</span>' : '') + '<span class="grow"></span>' +
+  return '<section class="card docs" id="cDocs"><header><h2>מסמכי לקוח</h2>' + (st && st.files ? '<span class="pill muted">' + files.length + '</span>' : '') + '<span class="grow"></span>' +
       (c.driveFolder ? '<a class="btn small ghost" href="' + folderUrl(c.driveFolder) + '" target="_blank" rel="noopener">דרייב ↗</a>' : '') + (on ? '<button class="btn small ghost" data-act="docsReload">' + (st && st.loading ? 'טוען…' : 'רענן') + '</button>' : (S.mcp && w ? '<button class="btn small" data-act="mkFolder">פתח תיקייה בדרייב</button>' : '')) +
       (w ? '<button class="btn small ghost" data-act="docsLinkFolder" title="תיקייה קיימת בדרייב עם מסמכים של הלקוח">+ תיקייה קיימת</button>' : '') +
       (w && window.__harelServer ? '<button class="btn small" data-ctool="' + esc(c.id) + '|pdfedit" title="עריכת PDF: טקסט קיים, OCR לסרוקים, ✓, חתימה, מחיקה">✏️ עורך PDF</button>' : '') + '</header>' +
@@ -8775,7 +8829,7 @@ function waDocNote(m) { const d = m && m.doc; if (!d) return '';
 /* הבוט: מה Claude חושב שזה — הצעה בלבד, מאשרים בכרטיס הלקוח */
 const waAiNote = (ai) => ai && ai.label ? '<div class="hint">✨ נראה כמו: ' + esc(ai.label) + (ai.itemLabel ? ' ← "' + esc(ai.itemLabel) + '"' : '') + (ai.approved ? ' · אושר' : ai.rejected ? ' · נדחה' : ' · הצעה') + '</div>' : '';
 function waCompose(phone, ref) {
-  if (!S.waSt || !S.waSt.enabled) return '<p class="hint" style="margin:6px 0 0">' + (S.waSt && S.waSt.enabled === false ? 'וואטסאפ עוד לא מחובר בשרת — docs/WHATSAPP.md (5 משתנים ב-Vercel).' : 'טוען…') + '</p>';
+  if (!S.waSt || !S.waSt.enabled) return '<p class="hint" style="margin:6px 0 0">' + (S.waSt && S.waSt.enabled === false ? 'וואטסאפ עוד לא מחובר בשרת.' : 'טוען…') + '</p>';
   const ch = waChatOf(phone), open = waOpenWin(ch), k = esc(waPhone(phone) + '|' + (ref || ''));
   if (open) return '<div class="row" style="gap:6px;align-items:flex-end;margin-top:8px"><textarea class="f grow" rows="2" id="waTxt" data-wak="' + k + '" placeholder="הודעה…" aria-label="הודעה"></textarea><button class="btn primary" data-wasend="' + k + '">שלח</button></div><p class="hint" style="margin:2px 0 0">' + (waGreen() ? 'נשלח מהוואטסאפ של העסק (Green-API) — דרך תיבת היוצא.' : 'אפשר לכתוב חופשי עוד ' + waLeft(ch) + ' (24 שעות מההודעה האחרונה של הלקוח). אחרי — רק תבנית.') + '</p>';
   waTplLoad(); const T = (S.waTpl && S.waTpl.templates) || [], sel = (S.f.waTpl || {})[waPhone(phone)] || '', t = T.find((x) => x.name + '|' + x.lang === sel);
@@ -9398,14 +9452,16 @@ function mailsCard(x) {
   const st = M.filter((m) => m.dir === 'in' && m.update).slice(0, 3), P = { lender: ['committed', '🏦 גוף'], other: ['muted', 'על הלקוח'], client: ['actual', 'מהלקוח'], us: ['muted', 'נשלח'] };
   return '<section class="card" id="clientMails"><header><h2>מיילים</h2><span class="pill muted">' + M.length + '</span><span class="hint">מ-Gmail — נרשם לבד, עם סיכום של Claude (הצעה)</span></header>' +
     (st.length ? '<div class="notice info" style="display:block;margin:0 0 8px"><b>איפה הדברים עומדים — לפי המיילים:</b>' + st.map((m) => '<div>' + dLabel(dayOf(m.at)) + ' · ' + esc(m.update) + '</div>').join('') + '</div>' : '') +
-    M.slice(0, 15).map((m) => { const p = P[m.party] || P.client;
-      return '<div style="border-top:1px solid var(--border);padding:6px 0"><div class="row" style="align-items:center;gap:6px;flex-wrap:wrap"><span class="num hint">' + dLabel(dayOf(m.at)) + ' ' + hm(m.at) + '</span>' +
-        '<span class="pill ' + p[0] + '">' + (m.dir === 'out' ? '↗ נשלח' : '↙ ' + p[1]) + '</span><b class="grow" style="overflow-wrap:anywhere"><bdi>' + esc(m.subject || '(בלי נושא)') + '</bdi></b>' +
-        '<a class="hint" href="' + esc(m.url) + '" target="_blank" rel="noopener">פתח ב-Gmail ↗</a></div>' +
-        '<div class="hint" style="overflow-wrap:anywhere"><span dir="ltr">' + esc(m.dir === 'out' ? m.to : m.from) + '</span></div>' +
+    /* דן 18/12 (המלצה 5 בסקירת כרטיס הלקוח): שורה לכל מייל (תאריך · תג · נושא · מה זה אומר); הסיכום, "לעשות" והקבצים — בלחיצה. 3 מוצגים, השאר ב"עוד" */
+    M.slice(0, (S.f.mailsAll || {})[x.id] ? 15 : 3).map((m) => { const p = P[m.party] || P.client;
+      return '<details class="mailrow"><summary><span class="num hint">' + dLabel(dayOf(m.at)) + ' ' + hm(m.at) + '</span>' +
+        '<span class="pill ' + p[0] + '">' + (m.dir === 'out' ? '↗ נשלח' : '↙ ' + p[1]) + '</span><b class="grow" style="overflow-wrap:anywhere"><bdi>' + esc(m.subject || '(בלי נושא)') + '</bdi>' + (m.update ? ' <span class="hint">· ' + esc(m.update) + '</span>' : '') + '</b>' +
+        (m.files && m.files.length ? '<span class="hint">📎 ' + m.files.length + '</span>' : '') + '</summary>' +
+        '<div class="row" style="gap:8px;align-items:center"><span class="hint grow" style="overflow-wrap:anywhere"><span dir="ltr">' + esc(m.dir === 'out' ? m.to : m.from) + '</span></span><a class="hint" href="' + esc(m.url) + '" target="_blank" rel="noopener">פתח ב-Gmail ↗</a></div>' +
         (m.summary ? '<div style="white-space:pre-wrap">🤖 ' + esc(m.summary) + '</div>' : m.snippet ? '<div class="hint">' + esc(m.snippet) + '</div>' : '') +
         (m.update ? '<div class="hint">מה זה אומר על התיק: <b>' + esc(m.update) + '</b></div>' : '') + (m.actions && m.actions.length ? '<div class="hint">לעשות: ' + m.actions.map(esc).join(' · ') + '</div>' : '') +
-        (m.files && m.files.length ? '<div class="hint">📎 ' + m.files.map(fileBidi).join(', ') + ' — בתיקייה ← מהמייל</div>' : '') + '</div>'; }).join('') + '</section>';
+        (m.files && m.files.length ? '<div class="hint">📎 ' + m.files.map(fileBidi).join(', ') + ' — בתיקייה ← מהמייל</div>' : '') + '</details>'; }).join('') +
+    (M.length > 3 ? '<button class="btn small ghost" data-mailsall="' + esc(x.id) + '">' + ((S.f.mailsAll || {})[x.id] ? 'צמצם' : 'עוד ' + (Math.min(15, M.length) - 3) + ' מיילים') + '</button>' : '') + '</section>';
 }
 function callsCard(k, id) {
   const L2 = callsOf(k, id), rec = L2.filter((c) => c.record).length, ai = L2.filter((c) => c.aiSummary || c.aiTitle).length;
@@ -9414,7 +9470,7 @@ function callsCard(k, id) {
     if (S.isDan && S.vcStatus === undefined) setTimeout(vcStatusLoad, 0); const V = S.vcStatus;
     return '<section class="card" id="clientCalls"><header><h2>שיחות והקלטות</h2><span class="pill muted">0</span></header><p class="hint" style="margin:0">' +
       (ph.length ? 'אין עדיין שיחות מהמרכזייה עם ' + ph.map((p) => '<span class="num" dir="ltr">' + esc(p) + '</span>').join(' / ') + '. כל שיחה שמסתיימת בוויאסנטר נרשמת כאן לבד — עם ההקלטה והסיכום.' : 'אין טלפון בכרטיס — אי אפשר לשייך שיחות. להוסיף טלפון ללקוח.') +
-      (S.isDan && V && V.ok ? '<br>' + (V.cdr && V.cdr.last ? 'שיחה אחרונה מהמרכזייה הגיעה ' + dLabel(dayOf(V.cdr.last)) + ' ' + hm(V.cdr.last) + '.' : '<b style="color:var(--open)">מהמרכזייה עוד לא הגיעה אף שיחה — החיבור לא הוגדר בוויאסנטר.</b> <button class="xlink" data-go="settings">הגדרות ← מרכזייה</button>') : '') + '</p></section>'; }
+      (S.isDan && V && V.ok ? '<br>' + (V.cdr && V.cdr.last ? 'שיחה אחרונה מהמרכזייה הגיעה ' + dLabel(dayOf(V.cdr.last)) + ' ' + hm(V.cdr.last) + '.' : 'מהמרכזייה עוד לא הגיעה אף שיחה — החיבור לא הוגדר בוויאסנטר. <button class="xlink" data-go="settings">הגדרות ← מרכזייה</button>') : '') + '</p></section>'; }
   return '<section class="card" id="clientCalls"><header><h2>שיחות והקלטות</h2><span class="pill muted">' + L2.length + '</span><span class="hint">מהמרכזייה — נרשם לבד' + (L2.length ? ' · ' + rec + ' עם הקלטה · ' + ai + ' עם סיכום AI' : '') + '</span></header><div class="scroll"><table><tbody>' + L2.slice(0, 30).map((c) => vcRow(c, false)).join('') + '</tbody></table></div>' +
     (!rec ? '<p class="hint" style="margin:6px 0 0">אף שיחה לא הגיעה עם הקלטה — בוויאסנטר צריך שהקלטת השיחות פעילה ושהקישור להקלטה נשלח ב-CDR. ' + (S.isDan ? '<button class="xlink" data-go="settings">הגדרות ← מרכזייה</button>' : '') + '</p>' : '') + '</section>';
 }
@@ -10003,7 +10059,7 @@ function procCard(c, extra = '') {
     return '<button class="pstep ' + state + (s[0] === view ? ' sel' : '') + '" data-procview="' + s[0] + '" title="' + esc(s[1]) + '"><i>' + (i < ci ? '✓' : i + 1) + '</i><span>' + esc(s[1]) + '</span>' + (hist[s[0]] && hist[s[0]].start ? '<small>' + dLabel(dayOf(hist[s[0]].start)).slice(0, 5) + '</small>' : '') + '</button>'; };
   const typeSel = w ? '<select class="f" data-proctype aria-label="סוג תהליך" style="font-size:12px;padding:2px 6px">' + Object.entries(PROC).map(([k, v]) => '<option value="' + k + '"' + (k === procType(c) ? ' selected' : '') + '>' + v.label + '</option>').join('') + '</select>' : '<span class="pill muted">' + PROC[procType(c)].label + '</span>';
   const vs = st.find((s) => s[0] === view), vi = procIdx(c, view);
-  return '<section class="card proc"><header><h2>ציר התהליך</h2>' + typeSel + '<span class="hint">שלב ' + (ci + 1) + ' מתוך ' + st.length + ': <b>' + esc(st[ci][1]) + '</b>' + (hist[cur] && hist[cur].start ? ' · מאז ' + dLabel(dayOf(hist[cur].start)) : '') + '</span></header>' +
+  return '<section class="card proc" id="cProc"><header><h2>ציר התהליך</h2>' + typeSel + '<span class="hint">שלב ' + (ci + 1) + ' מתוך ' + st.length + ': <b>' + esc(st[ci][1]) + '</b>' + (hist[cur] && hist[cur].start ? ' · מאז ' + dLabel(dayOf(hist[cur].start)) : '') + '</span></header>' +
     '<div class="psteps">' + st.map(chip).join('') + '</div>' +
     '<div class="ppanel"><div class="row" style="align-items:center;gap:6px"><span class="grow"></span>' + scanBtn('proc', view) + '</div>' + scanList(c, view) + '<h3 class="sec">' + esc(vs[1]) + (procOwner(c, view) ? ' <span class="rchip r-' + procOwner(c, view) + '">' + L.resp[procOwner(c, view)] + '</span>' : '') + (vi < ci ? ' <span class="pill actual">הושלם' + (hist[view] && hist[view].done ? ' ' + dLabel(dayOf(hist[view].done)) : '') + '</span>' : vi > ci ? ' <span class="pill muted">עוד לא הגיע</span>' : '') + '</h3>' +
       procPanel(c, view, w) +
@@ -10426,7 +10482,8 @@ function procPanel(c, k, w) {
           '<span class="hint grow">מסמנים "למשימה" רק במה שצריך עכשיו — השאר נכנס מתי שנכון בציר. משימה ל' + esc(L.resp[procOwner(c, 'conds')] || 'הדס') + ', עם מנהל התיק בגוף · סימון ✓ בהתניה סוגר את המשימה, ולהפך</span></div>'; })() : '') +
       (w ? '<div class="row" style="margin-top:8px"><label class="btn small">סרוק אישור עקרוני (PDF / תמונה)<input type="file" id="condScan" accept="application/pdf,image/*" hidden></label><span class="hint" id="condScanSt"></span></div><div id="condSug"></div>' : ''); }
     case 'securities': return '<h3 class="sec">הבטחונות הנדרשים</h3>' + plist(c, 'sec', p.sec || [], 'בטוחה (שעבוד דירה, ערב, משכון…)', w) + lawyerForm(c, w) + apprForm(c, w);
-    case 'appraisal': return apprForm(c, w) + lawyerForm(c, w);
+    case 'appraisal': { const lw = p.lawyer || {}; /* דן 18/12 (המלצה 7): עו״ד שעוד לא מולא — מקופל בשורה אחת, השדות בלחיצה */
+      return apprForm(c, w) + (lw.name || lw.office || lw.phone || lw.email ? lawyerForm(c, w) : '<details class="lawdet"><summary><b>עו״ד מטפל</b> <span class="hint">— לא מולא</span></summary>' + lawyerForm(c, w) + '</details>'); }
     case 'insurance': { const ins = (who) => '<div class="row" style="align-items:flex-end">' + psel(c, 'ins.' + who + '.via', who === 'life' ? 'ביטוח חיים — אצל מי' : 'ביטוח מבנה — אצל מי', [['client', 'המבטח של הלקוח'], ['supplier', 'ספק שלנו — שאילתה']]) + pf(c, 'ins.' + who + '.company', 'חברה') + psel(c, 'ins.' + who + '.status', 'מצב', [['open', 'פתוח'], ['sent', 'נשלח לקרן'], ['ok', 'אושר בקרן']]) + '</div>';
       return ins('life') + ins('prop') + (w ? '<div class="row"><button class="btn small" data-act="insQuery">פתח שאילתה לספק ביטוח</button></div>' : ''); }
     case 'execution': return '<div class="row">' + pf(c, 'exec.date', 'תאריך ביצוע', 'date') + pf(c, 'exec.amount', 'סכום שבוצע', 'number', 'step="1000"') + '</div>' + parea(c, 'exec.note', 'הערות');
@@ -13687,7 +13744,8 @@ function privCard(c) {
 }
 function detailsCard(c) {
   const f = fileOf(c.id) || {};
-  return '<section class="card"><header><h2>כל הפרטים</h2><span class="grow"></span>' + (S.canClient ? '<button class="btn small" data-act="editClient">עריכת כל השדות</button>' : '') + '</header><div class="scroll"><table><tbody>' +
+  /* דן 18/12 (המלצה 15): מקופל — בשורת הסיכום סכום · שכ״ט · תשלום צפוי · מקור; הטבלה המלאה בלחיצה */
+  return '<details class="card cdet" id="cDetails"><summary><b>כל הפרטים</b><span class="hint">' + esc([S.isOwner && c.baseAmount ? 'בקשה ' + plain(c.baseAmount) : '', S.isOwner && n(c.fee) ? 'שכ״ט ' + plain(c.fee) : '', c.expectedPayDate ? 'תשלום צפוי ' + dLabel(c.expectedPayDate) : '', c.source ? 'מקור: ' + c.source : ''].filter(Boolean).join(' · ')) + '</span></summary><div class="row" style="justify-content:flex-end;margin:6px 0">' + (S.canClient ? '<button class="btn small" data-act="editClient">עריכת כל השדות</button>' : '') + '</div><div class="scroll"><table><tbody>' +
     detail('סטטוס אישור', approvalPill(c) + (c.approvalText && !L.approval[c.approval] ? ' ' + esc(c.approvalText) : '')) + detail('אחראי', respChip(c.resp)) +
     ((c.history || []).map((h) => detail('עסקה ' + h.no + ' (קודמת)', esc([L.product[h.product] || h.service || '', L.status[h.status] || h.status, h.closedAt ? 'נסגרה ' + dLabel(h.closedAt) : '', S.isOwner ? 'שכ״ט ' + plain(h.fee) + ' · נגבה ' + plain(h.collected) : '', h.lenders && h.lenders.length ? h.lenders.join(', ') : '', h.note || ''].filter(Boolean).join(' · ')))).join('')) +
     detail('תהליך', esc(c.service || L.product[c.product] || '—')) + detail('מיקום בתהליך', esc(cStageLbl(c) || '—')) + goalsRows(c) +
@@ -13707,7 +13765,7 @@ function detailsCard(c) {
     (c.dealType ? detail('סוג עסקה', esc(DEAL_TYPE[c.dealType] || c.dealType)) : '') +
     (c.prop && Object.values(c.prop).some((v) => v !== null && v !== '') ? detail('הנכס', esc([c.prop.address, c.prop.gush ? 'גוש ' + c.prop.gush : '', c.prop.helka ? 'חלקה ' + c.prop.helka : '', c.prop.sub ? 'תת ' + c.prop.sub : '', c.prop.rooms ? c.prop.rooms + ' חד׳' : '', c.prop.floor ? 'קומה ' + c.prop.floor : '', c.prop.appraisalDate ? 'שמאות ' + dLabel(c.prop.appraisalDate) : ''].filter(Boolean).join(' · ')) + (c.prop.value ? ' · ' + money(c.prop.value, { tone: 'muted' }) : '')) : '') +
     detail('מקור הגעה', esc(c.source || '—')) + (c.sheetNote ? detail('הערה מהטבלה', esc(c.sheetNote)) : '') + (c.notes ? detail('הערות', esc(c.notes)) : '') +
-    (f.status ? detail('תיק מנוהל', esc(f.status) + (f.detail ? ' · ' + esc(f.detail) : '')) : '') + '</tbody></table></div></section>';
+    (f.status ? detail('תיק מנוהל', esc(f.status) + (f.detail ? ' · ' + esc(f.detail) : '')) : '') + '</tbody></table></div></details>';
 }
 
 /* ── Gmail: חיפוש, קריאה ותיוג ─────────────────────────────────────────── */
@@ -17280,6 +17338,7 @@ function render() {
     if (Math.abs(window.scrollY - y0) > 1) window.scrollTo(0, y0);
   }
   setTimeout(attGateMaybe, 0);
+  if (S.view.tab === 'client') setTimeout(clientAfter, 0);
   if (S.isDan && S.settings.ldrAuto) setTimeout(() => { ldrAutoTick().catch(() => {}); }, 3000);
   if (((S.settings.waNa && S.settings.waNa.on) || (S.settings.waFu && S.settings.waFu.on)) && S.isOwner) setTimeout(naAutoTick, 4000);
   if (S.isOwner && window.__harelServer) setTimeout(eodSnapTick, 6000);
