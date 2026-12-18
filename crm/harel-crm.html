@@ -1937,12 +1937,32 @@ function accrualMonth(m, A, ctx) {
     const want = vatOf(c.gross, c.vatIncl === true), have = r2((ctx.txs || []).filter((t) => exp(t) && !t.accrualId && t.category === c.category).reduce((a, t) => a + Math.abs(n(t.net)), 0)), gap = r2(want - have);
     if (gap > 0.5) items.push({ id: c.id + ':' + m, recur: c.id, label: c.label + (have ? ' — השלמה (נרשמו ' + fmt0.format(have) + ' מתוך ' + fmt0.format(want) + ')' : ''), kind: 'fixed', net: gap, status: 'open' });
   }
+  /* דן 18/12: "הוצאות — שלא נפספס שום דבר בטעות". הוצאה קבועה (הגדרות ← הוצאות קבועות) שהגיע מועדה ולא נרשם לה תשלום באותו חודש — נוכית כהתחייבות */
+  for (const f of (ctx.fixed ? ctx.fixed(m) : [])) items.push({ id: f.id, label: f.label, kind: 'fixed', net: f.net, status: 'open', fixedDue: true, ...(f.own ? { own: true } : {}) });
   const live1 = new Set((A.items || []).filter((x) => !x.deletedAt).map((x) => x.id));
   const back = r2((ctx.txs || []).filter((t) => t.nature === 'expense' && t.accrualId && live1.has(t.accrualId) && String(t.date).slice(0, 7) === m && t.deductible !== false).reduce((a, t) => a + Math.abs(n(t.net)), 0));
   return { items, total: r2(items.reduce((a, i) => a + i.net, 0)), back };
 }
 /* ══ סוף התחייבויות — פונקציות טהורות ══ */
-const accrualCtx = () => ({ vat: n(S.settings.vatRate || 0.18), nowMonth: today().slice(0, 7), txs: live(S.transactions).filter((t) => (t.division || 'finance') === 'finance'),
+/* הוצאות קבועות של הר-אל פתרונות שהגיע מועדן בחודש m ואין להן תשלום רשום (לפי הקטגוריה, ובלי קטגוריה — לפי השם). מ-settings.fixedAccrueFrom (ברירת מחדל 12/2026 —
+   מאז ניסים "שותף מלא בכל שקל שיוצא"; ההוצאות הקבועות עברו מהנדל״ן לפתרונות). הלוואה = על דן ויונס בלבד (own) */
+const monthsRange = (a, b) => { const out = []; for (let x = a; x <= b && out.length < 240; x = addMonth(x + '-01').slice(0, 7)) out.push(x); return out; };
+function fixedDue(m) {
+  const from0 = S.settings.fixedAccrueFrom || '2026-12', now = today(), nowM = now.slice(0, 7); if (m < from0 || m > nowM) return [];
+  const tx = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && t.nature === 'expense' && !t.clientId && String(t.date).slice(0, 7) === m);
+  const out = [];
+  for (const e of live(S.expenses)) {
+    if ((e.division || 'finance') !== 'finance' || e.active === false || !e.from || e.from > m || (e.to && e.to < m)) continue;
+    if (m === nowM && Number(e.day || 1) > Number(now.slice(8, 10))) continue; /* עוד לא הגיע המועד החודש */
+    const want = r2(n(e.net != null && e.net !== '' ? e.net : e.amount)); if (!(want > 0)) continue;
+    const cat = String(e.category || '').trim(), nm = String(e.name || '').trim();
+    const have = r2(tx.filter((t) => cat ? String(t.category || '').trim() === cat : nm && String((t.counterparty || '') + ' ' + (t.description || '')).includes(nm)).reduce((a, t) => a + Math.abs(n(t.net)), 0));
+    const gap = r2(want - have); if (gap <= 0.5) continue;
+    out.push({ id: 'fx:' + e.id + ':' + m, month: m, label: (nm || cat) + ' — קבועה, עוד לא נרשם תשלום' + (have ? ' (נרשמו ' + fmt0.format(have) + ' מתוך ' + fmt0.format(want) + ')' : ''), net: gap, own: ownersOnlyCats().includes(cat) });
+  }
+  return out;
+}
+const accrualCtx = () => ({ vat: n(S.settings.vatRate || 0.18), nowMonth: today().slice(0, 7), fixed: fixedDue, txs: live(S.transactions).filter((t) => (t.division || 'finance') === 'finance'),
   payEntered: (emp, m) => { const e = payAllEmployees().find((k) => k.key === emp), doc = S.payroll.get(m + '__' + emp); return (S.settings.nissimPayScreen === true && !!e && !!doc && !doc.deletedAt && payCalc(e, doc).total > 0) || live(S.transactions).some((t) => t.nature === 'expense' && !t.clientId && t.deductible && t.category === 'שכר' && String(t.date).slice(0, 7) === m && (t.division || 'finance') === 'finance'); } });
 const accrualsOf = () => S.settings.accruals || { items: [], recur: [] };
 /* ══ חלוקת הר-אל פתרונות לפי חודש — פונקציות טהורות (דן 22/11: "מתחילת החודש הבא ניסים 33% ברווח, מחודש 12 ואילך, בלי רטרו;
@@ -2020,8 +2040,10 @@ function nissimCard() {
     if (mode === 'dan_first') { if (loss) { pool = r2(pool - base); share = 0; } else { recovered = Math.min(pool, base); pool = r2(pool - recovered); share = r2((base - recovered) * p); } }
     else share = loss && mode === 'harel_absorbs' ? 0 : r2(base * p);
     const adv = r2(live(S.transactions).filter((t) => t.nature === 'advance' && String(t.date).slice(0, 7) === r.month).reduce((a, t) => a + Math.abs(n(t.gross || t.net)), 0));
-    const opening = bal; bal = r2(opening + adv - share);
-    return { ...r, accrued: acc.total, accBack: acc.back, accItems: acc.items, profitAcc, share, recovered: r2(recovered), pool, reserve, released, splitBase: base, own, harel: r2(base - share - own), adv, opening, closing: bal, transfer: Math.max(0, -bal) };
+    /* 📍 "ישרנו קו" בנקודת התחשבנות: ההפרש שוויתרו עליו מאפס את הלוח באותו חודש */
+    const squared = r2(nisPoints().filter((x) => x.squared != null && String(x.upTo).slice(0, 7) === r.month).reduce((a, x) => a + n(x.squared), 0));
+    const opening = bal; bal = r2(opening + adv - share + squared);
+    return { ...r, squared, accrued: acc.total, accBack: acc.back, accItems: acc.items, profitAcc, share, recovered: r2(recovered), pool, reserve, released, splitBase: base, own, harel: r2(base - share - own), adv, opening, closing: bal, transfer: Math.max(0, -bal) };
   });
 }
 
@@ -14393,7 +14415,7 @@ function vSettle() {
     '<section class="card" id="settleDrillCard"><header><h2>' + esc({ owe: 'כסף שאני חייב להוציא', back: 'מקדמות לניסים — יצא וצריך לחזור', dist: 'מקדמות החודש מול חלקו של ניסים', vat: 'מע״מ ' + vatPeriod(m).label + ' (דו-חודשי) — תקבולים, והוצאות שמחכות לחשבונית' }[drill] || sec.title) + '</h2><span class="pill muted">' + ((drill === 'pending' ? D.pending.length : (src || []).length) + ((tplRows + oweRows).match(/<tr>/g) || []).length) + '</span><span class="grow"></span>' + settleAddBtns(drill, m) + '</header>' +
       (tplRows + oweRows + drillRows ? '<div class="scroll"><table><tbody>' + tplRows + oweRows + drillRows + '</tbody></table></div>' : '<p class="empty">אין שורות</p>') + '</section></div>' +
     '<section class="card"><header><h2>כל החודשים</h2></header><div class="scroll"><table><thead><tr><th>חודש</th><th>הכנסות</th><th>קבועות</th><th>ישירות</th><th>רווח לחלוקה</th><th>חלקו</th><th>מקדמות</th><th>יתרה</th><th>להעביר</th></tr></thead><tbody>' +
-      card.map((x) => '<tr class="clickable" data-sm="' + x.month + '"><td>' + mLabel(x.month) + '</td><td>' + money(x.income, { tone: 'actual' }) + '</td><td>' + money(-x.fixed) + '</td><td>' + money(-x.direct) + '</td><td>' + money(x.distributable, { tone: x.distributable < 0 ? 'open' : 'committed' }) + '</td><td>' + money(x.share, { tone: 'committed' }) + '</td><td>' + money(x.adv, { tone: 'muted' }) + '</td><td><b>' + money(x.closing, { tone: x.closing > 0 ? 'expected' : 'committed' }) + '</b></td><td>' + (x.transfer ? money(x.transfer, { tone: 'open' }) : '') + '</td></tr>').join('') +
+      card.map((x) => '<tr class="clickable" data-sm="' + x.month + '"><td>' + mLabel(x.month) + '</td><td>' + money(x.income, { tone: 'actual' }) + '</td><td>' + money(-x.fixed) + '</td><td>' + money(-x.direct) + '</td><td>' + money(x.distributable, { tone: x.distributable < 0 ? 'open' : 'committed' }) + '</td><td>' + money(x.share, { tone: 'committed' }) + '</td><td>' + money(x.adv, { tone: 'muted' }) + '</td><td><b>' + money(x.closing, { tone: x.closing > 0 ? 'expected' : 'committed' }) + '</b>' + (x.squared ? '<div class="hint" title="נקודת התחשבנות — ההפרש שוויתרו עליו">📍 ישרנו קו ' + plain(x.squared) + '</div>' : '') + '</td><td>' + (x.transfer ? money(x.transfer, { tone: 'open' }) : '') + '</td></tr>').join('') +
     '</tbody></table></div>' + (card.some((x) => x.distributable < 0) ? '<p class="hint" style="margin-top:8px">בחודש הפסד ' + ({ harel_absorbs: 'הר-אל סופגת את ההפסד', dan_first: 'דן מממן את ההפסד והוא חוזר אליו מהרווחים הבאים' }[S.settings.lossSharing] || 'ניסים נושא בחלקו') + ' — ניתן לשנות בהגדרות.</p>' : '') + '</section>' +
     reSection();
 }
@@ -14887,7 +14909,9 @@ function nisSince(from, to, opening, o) { /* from — לא כולל (היום ש
   const own = tx.filter(isOwnersOnlyTx);
   const adv = tx.filter((t) => t.nature === 'advance' && !t.settleId);
   const A = accrualsOf(), ms = [...new Set(tx.map((t) => String(t.date).slice(0, 7)).concat([String(to).slice(0, 7)]))];
-  const acc = (A.items || []).filter((i) => !i.deletedAt && !i.paidTxId && !i.own && i.month && (!from || i.month > String(from).slice(0, 7)) && i.month <= String(to).slice(0, 7));
+  const inM = (m) => (!from || m > String(from).slice(0, 7)) && m <= String(to).slice(0, 7);
+  const acc = (A.items || []).filter((i) => !i.deletedAt && !i.paidTxId && !i.own && i.month && inM(i.month))
+    .concat(monthsRange(from ? addMonth(String(from).slice(0, 7) + '-01').slice(0, 7) : (S.settings.fixedAccrueFrom || '2026-12'), String(to).slice(0, 7)).flatMap(fixedDue).filter((f) => !f.own).map((f) => ({ ...f, amount: f.net, vatIncl: false })));
   const accNet = (i) => r2(i.vatIncl ? n(i.amount) / (1 + VATR()) : n(i.amount));
   const pct = (d) => nisPct(String(d).slice(0, 7)), abs = (t) => Math.abs(n(t.net));
   const S_ = (L) => r2(L.reduce((a, t) => a + abs(t), 0)), Sh = (L, sg) => L.reduce((a, t) => a + sg * abs(t) * pct(t.date), 0);
@@ -15037,10 +15061,12 @@ function ledgerData() {
       if (!d.fee && got > 0) flags.push('שכ״ט 0 עם גבייה');
       const srt = [...inc].sort((a, b) => String(a.date).localeCompare(b.date));
       srt.forEach((t, i) => { const o = srt.find((q, j) => j < i && Math.abs(n(q.net) - n(t.net)) < 1 && Math.abs(daysBetween(String(q.date).slice(0, 10), String(t.date).slice(0, 10))) <= 45); if (o) flags.push('אותו סכום פעמיים: ' + plain(n(t.net)) + ' (' + dLabel(o.date) + ', ' + dLabel(t.date) + ')'); });
-      const open = ['lost', 'cancelled', 'rejected'].includes(d.status) || d.hist ? 0 : Math.max(0, r2(d.fee - got));
+      /* דן 18/12: "מדף לא רלוונטי לחישוב — רק פוטנציאל; ההוצאות כן רלוונטיות תמיד" */
+      const rest = Math.max(0, r2(d.fee - got)), pot = !d.hist && d.status === 'hold' ? rest : 0;
+      const open = ['lost', 'cancelled', 'rejected', 'hold'].includes(d.status) || d.hist ? 0 : rest;
       if (!d.hist && c.status === 'won' && open > 0 && !c.settledAt) flags.push('הסתיים ועוד פתוח ' + plain(open));
       if (!inc.length && !exp.length && !d.fee) return;
-      rows.push({ c, no: d.no, hist: d.hist, status: d.hist ? (d.status || '') : c.status, stage: d.hist ? '' : c.stage, fee: d.fee, got, dir, open, flags, inc, exp });
+      rows.push({ c, no: d.no, hist: d.hist, status: d.hist ? (d.status || '') : c.status, stage: d.hist ? '' : c.stage, fee: d.fee, got, dir, open, pot, flags, inc, exp });
     });
   }
   const orphan = tx.filter((t) => t.clientId && t.nature === 'income' && !liveC.has(t.clientId)), noClient = tx.filter((t) => t.nature === 'income' && !t.clientId && !t.splitDecided);
@@ -15048,7 +15074,7 @@ function ledgerData() {
   const sumGot = r2(rows.reduce((a, r) => a + r.got, 0) - live(S.clients).reduce((a, c) => a + (liveC.has(c.id) ? n(c.paidBefore) : 0), 0)), sumOrphan = r2(orphan.reduce((a, t) => a + n(t.net), 0));
   rows.sort((a, b) => (b.flags.length - a.flags.length) || String(a.c.name).localeCompare(String(b.c.name), 'he') || a.no - b.no);
   return { rows, orphan, noClient, totInc, sumGot, sumOrphan, ok: Math.abs(totInc - sumGot - sumOrphan) < 1,
-    fee: r2(rows.reduce((a, r) => a + r.fee, 0)), got: r2(rows.reduce((a, r) => a + r.got, 0)), dir: r2(rows.reduce((a, r) => a + r.dir, 0)), open: r2(rows.reduce((a, r) => a + r.open, 0)) };
+    fee: r2(rows.reduce((a, r) => a + r.fee, 0)), got: r2(rows.reduce((a, r) => a + r.got, 0)), dir: r2(rows.reduce((a, r) => a + r.dir, 0)), open: r2(rows.reduce((a, r) => a + r.open, 0)), pot: r2(rows.reduce((a, r) => a + r.pot, 0)) };
 }
 function ledgerCard() {
   if (!S.isOwner || isInvest() || S.division === 'realestate') return '';
@@ -15056,13 +15082,13 @@ function ledgerCard() {
   const row = (r) => '<details style="border-top:1px solid var(--border);padding:5px 0"><summary class="row" style="gap:6px;flex-wrap:wrap;cursor:pointer;align-items:center">' +
     '<button class="xlink" data-client="' + esc(r.c.id) + '"><bdi>' + esc(r.c.name || '') + '</bdi></button>' + (r.hist || (r.c.caseNo || 1) > 1 ? '<span class="pill muted">עסקה ' + r.no + (r.hist ? ' (קודמת)' : '') + '</span>' : '') +
     '<span class="pill ' + (r.status === 'won' ? 'actual' : ['cancelled', 'lost', 'rejected'].includes(r.status) ? 'muted' : 'expected') + '">' + esc(L.status[r.status] || r.status || '') + '</span><span class="grow"></span>' +
-    '<span class="hint">שכ״ט</span>' + money(r.fee) + '<span class="hint">נגבה</span>' + money(r.got) + '<span class="hint">הוצאות</span>' + money(-r.dir) + (r.open ? '<span class="hint">פתוח</span>' + money(r.open) : '') + '</summary>' +
+    '<span class="hint">שכ״ט</span>' + money(r.fee) + '<span class="hint">נגבה</span>' + money(r.got) + '<span class="hint">הוצאות</span>' + money(-r.dir) + (r.open ? '<span class="hint">פתוח</span>' + money(r.open) : '') + (r.pot ? '<span class="hint">פוטנציאל (מדף)</span>' + money(r.pot, { tone: 'muted' }) : '') + '</summary>' +
     (r.flags.length ? '<p style="margin:4px 0;color:var(--open)">⚠ ' + r.flags.map(esc).join(' · ') + '</p>' : '') +
     '<div class="scroll"><table><tbody>' + [...r.inc, ...r.exp].sort((a, b) => String(a.date).localeCompare(b.date)).map((t) => '<tr><td class="num">' + dLabel(t.date) + '</td><td>' + (t.nature === 'income' ? 'תקבול' : 'הוצאה') + (t.confirmed === false || (t.nature === 'income' && !t.confirmed) ? ' <span class="hint">ממתין</span>' : '') + '</td><td class="wide"><bdi>' + esc(t.description || t.counterparty || t.category || '') + '</bdi></td><td>' + money(n(t.net)) + '</td><td><button class="btn small ghost" data-edittx="' + esc(t.id) + '">פתח</button></td></tr>').join('') + '</tbody></table></div></details>';
   return '<section class="card" id="ledgerCard"><header><h2>📚 כל הלקוחות — שכ״ט, גבייה והוצאות</h2><span class="pill ' + (D.ok ? 'actual' : 'open') + '">' + (D.ok ? '✓ מתאים לשקל' : '⚠ לא מתאים') + '</span>' + (fl.length ? '<span class="pill open">' + fl.length + ' לבדיקה</span>' : '') + '<span class="grow"></span>' +
       '<label class="check" style="border:0"><input type="checkbox" class="cb" data-ledgerall' + (showAll ? ' checked' : '') + '><span>כל הלקוחות (' + D.rows.length + ')</span></label></header>' +
     '<p class="hint" style="margin:-4px 0 8px">כולל לקוחות שהסתיימו, בוטלו, במדף, ועסקאות קודמות באותו כרטיס. "נגבה" — מהתקבולים עצמם. בדיקה: כל התקבולים מלקוחות (' + plain(D.totInc) + ') = נגבה בטבלה (' + plain(D.sumGot) + ')' + (D.sumOrphan ? ' + על כרטיס שנמחק (' + plain(D.sumOrphan) + ')' : '') + '.</p>' +
-    '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><span class="chip">שכ״ט ' + plain(D.fee) + '</span><span class="chip">נגבה ' + plain(D.got) + '</span><span class="chip">הוצאות ישירות ' + plain(D.dir) + '</span><span class="chip">פתוח לגבייה ' + plain(D.open) + '</span></div>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><span class="chip">שכ״ט ' + plain(D.fee) + '</span><span class="chip">נגבה ' + plain(D.got) + '</span><span class="chip">הוצאות ישירות ' + plain(D.dir) + '</span><span class="chip">פתוח לגבייה ' + plain(D.open) + '</span>' + (D.pot ? '<span class="chip" title="לקוחות במדף — לא בחישוב, רק פוטנציאל. ההוצאות שלהם כן נוכות">מדף — פוטנציאל ' + plain(D.pot) + '</span>' : '') + '</div>' +
     (D.orphan.length ? '<p style="color:var(--open);margin:4px 0">⚠ ' + D.orphan.length + ' תקבולים רשומים על כרטיס שנמחק / אוחד: ' + D.orphan.map((t) => dLabel(t.date) + ' ' + plain(n(t.net)) + ' <button class="btn small ghost" data-edittx="' + esc(t.id) + '">שייך</button>').join(' · ') + '</p>' : '') +
     (D.noClient.length ? '<p class="hint" style="margin:4px 0">' + D.noClient.length + ' תקבולים בלי כרטיס לקוח (' + plain(D.noClient.reduce((a, t) => a + n(t.net), 0)) + ') — ב"ההחלטות שלי".</p>' : '') +
     (list.length ? list.map(row).join('') : '<p class="empty">אין מה לבדוק — כל הלקוחות תואמים.</p>') + '</section>';
