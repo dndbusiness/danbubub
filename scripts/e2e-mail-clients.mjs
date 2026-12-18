@@ -29,6 +29,8 @@ try {
   await page.waitForFunction(([C, Ld]) => S.clients.has(C) && S.leads.has(Ld), [C, Ld])
   step('כרטיס הלקוח ← מיילים')
   await page.evaluate((C) => go('client', C), C); await page.waitForSelector('#clientMails', { timeout: 20000 })
+  assert((await page.locator('#clientMails details.mailrow[open]').count()) === 0, 'כל מייל בשורה אחת — הפירוט בלחיצה (דן 18/12)')
+  await page.$$eval('#clientMails details.mailrow', (ds) => ds.forEach((d) => { d.open = true }))
   const t = await page.locator('#clientMails').innerText()
   assert(/איפה הדברים עומדים — לפי המיילים/.test(t) && t.includes('אושר עקרונית בבנק') && t.includes('התקבלו תלושים'), 'למעלה: איפה הדברים עומדים (העדכונים האחרונים)')
   assert(t.includes('🏦 גוף') && t.includes('הבנק אישר עקרונית 900,000') && t.includes('לעשות: לתאם שמאי · לשלוח ללקוח'), 'עדכון מהגוף: סיכום + מה לעשות')
