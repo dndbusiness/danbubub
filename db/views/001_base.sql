@@ -108,6 +108,8 @@ select * from v_tx_allocated where parent_id is null;
  * "ברירת מחדל: החודש שבו נכנס התקבול הראשון. ניתן לדריסה ידנית."
  * NULL כאן = תיק בלי חודש; אם יש בו כסף, זה חריג שחוסם סגירה (§3.3).
  */
+/* דן 18/12: התקבול הראשון בצירוף אחד (לא תת-שאילתה לכל שורה) — בכרטיס ניסים התת-שאילתה רצה לכל זוג
+   תנועה × תיק, והדוח השבועי / ההתראות / היומן עברו 60 שנ׳. אותן עמודות, אותה תוצאה. */
 create or replace view v_deal_month as
 select
   d.id as deal_id,
@@ -116,17 +118,19 @@ select
   d.fee_agreed_net,
   coalesce(
     d.month_attributed,
-    to_char(
-      (select min(t.date_cash)
-       from transactions t
-       where t.deal_id = d.id
-         and t.nature = 'income'
-         and t.certainty = 'actual'
-         and t.deleted_at is null),
-      'YYYY-MM')
+    to_char(fi.first_cash, 'YYYY-MM')
   ) as month_attributed,
   d.month_attributed is not null as month_is_manual
 from deals d
+left join (
+  select t.deal_id, min(t.date_cash) as first_cash
+  from transactions t
+  where t.deal_id is not null
+    and t.nature = 'income'
+    and t.certainty = 'actual'
+    and t.deleted_at is null
+  group by t.deal_id
+) fi on fi.deal_id = d.id
 where d.deleted_at is null;
 
 /*

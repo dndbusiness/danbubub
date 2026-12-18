@@ -28,6 +28,7 @@ import { waOfficeJob } from '@/lib/jobs/wa-office'
 import { waEodJob } from '@/lib/jobs/wa-eod'
 import { docReviewJob } from '@/lib/jobs/doc-review'
 import { mailClientsJob } from '@/lib/jobs/mail-clients'
+import { viewsApplyJob } from '@/lib/jobs/views-apply'
 import { syncSelftestJob } from '@/lib/jobs/sync-selftest'
 import { waSyncJob } from '@/lib/jobs/wa-sync'
 
@@ -87,6 +88,8 @@ const JOBS = {
   /** דן 17/12 (הנחיות שחזור, שלב 1): כל התנועות בשרת + ההיסטוריה — במייל לדן בלבד; בלוג רק ספירות. ידני */
   fin_dump_mail: (d: string) => finDumpJob(d),
   sync_selftest: () => syncSelftestJob(Number(process.env.SYNC_SELFTEST_BYTES) || undefined),
+  /** 18/12: v_deal_month מהיר (כרטיס ניסים עבר 60 שנ׳). ידני, create or replace בלבד */
+  views_apply: (d: string) => viewsApplyJob(d),
 } as const
 
 /**
