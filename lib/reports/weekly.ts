@@ -11,6 +11,7 @@ import { sql } from '@/lib/db'
 import { addDays, addMonths, monthOf, weekStart } from '@/lib/rules/period'
 import { formatMoney } from '@/lib/ui/format'
 import { bankAccount, latestAnchor, loadCashflow } from '@/lib/queries/cashflow'
+import { crmWeekly } from '@/lib/rules/crm-weekly'
 
 export type Audience = 'dan' | 'nissim' | 'aviv'
 
@@ -20,6 +21,8 @@ export interface WeeklyReportData {
   audience: Audience
   division: 'finance' | 'realestate' | 'all'
   showBank: boolean
+  /** crm = מה-CRM (crm_docs) — אחרי המעבר זה מקור הנתונים; ledger = הטבלאות הישנות (transactions / deals) */
+  source: 'crm' | 'ledger'
   week: { collected: number; out: number; operationalProfit: number; netCashflow: number; balanceStart: number | null; balanceEnd: number | null }
   mtd: { month: string; collected: number; target: number | null; prevSamePoint: number; operational: number; distributable: number; income: number; fixed: number; direct: number }
   nissim: { month: string; distributable: number; share: number; advances: number; estimatedBalance: number } | null
@@ -140,10 +143,23 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
   logTimes('cashflow')
   const ok = cf && !('error' in cf) ? cf : null
 
+  /* דן 18/12 (אושר): אחרי המעבר ה-CRM כותב ל-crm_docs ולא לטבלאות הישנות — הדוח יצא 0 בכל השורות.
+     כשיש נתונים ב-CRM: נגבה, פתוח לגבייה, נחתם ולידים — מה-CRM, באותו חישוב כמו המסכים (lib/rules/crm-weekly.ts). */
+  const crmCount = await sql<{ n: number }[]>`select count(*)::int as n from crm_docs where coll = 'clients' and deleted_at is null`.catch(() => [{ n: 0 }])
+  const fromCrm = Number(crmCount[0]?.n ?? 0) > 0
+  const crm = fromCrm ? await (async () => {
+    const docs = async (coll: string) => (await sql<{ doc_id: string; data: Record<string, unknown> }[]>`
+      select doc_id, data from crm_docs where coll = ${coll} and deleted_at is null and coalesce(data->>'deletedAt', '') = ''`).map((r) => ({ id: r.doc_id, ...r.data }))
+    const clients = await docs('clients'), transactions = await docs('transactions'), leads = await docs('leads')
+    return crmWeekly({ start, end, asOf, division, clients, transactions, leads })
+  })() : null
+  times.crm = Date.now() - t0
+  logTimes('crm')
+
   const op = mtdPnl.find((m) => m.mode === 'operational')
   const dist = mtdPnl.find((m) => m.mode === 'distributable')
-  const collected = Number(weekTx[0]?.collected ?? 0)
-  const out = Number(weekTx[0]?.out ?? 0)
+  const collected = crm ? crm.week.collected : Number(weekTx[0]?.collected ?? 0)
+  const out = crm ? crm.week.out : Number(weekTx[0]?.out ?? 0)
   const leads = leadRows.reduce((a, r) => a + r.leads, 0)
   const signings = leadRows.reduce((a, r) => a + r.signings, 0)
 
@@ -152,27 +168,31 @@ export async function buildWeeklyReport(asOf: string, audience: Audience = 'dan'
   const items = ok?.items ?? []
 
   return {
-    weekStart: start, weekEnd: end, audience, division, showBank,
+    weekStart: start, weekEnd: end, audience, division, showBank, source: crm ? 'crm' : 'ledger',
     week: {
       collected, out, operationalProfit: Math.round((collected - out) * 100) / 100,
       netCashflow: Math.round((collected - out) * 100) / 100,
       balanceStart: anchorStart?.balance ?? null, balanceEnd: anchorEnd?.balance ?? null,
     },
-    mtd: {
+    mtd: crm ? {
+      month, collected: crm.mtd.collected, target: target[0]?.value ?? null, prevSamePoint: crm.mtd.prevSamePoint,
+      /* רווח והפסד מלא (קבועות, לחלוקה) — במסך הכספים ב-CRM; כאן רק מה שמחושב מהתנועות */
+      operational: 0, distributable: 0, income: crm.mtd.collected, fixed: 0, direct: crm.mtd.direct,
+    } : {
       month, collected: Number(op?.income ?? 0), target: target[0]?.value ?? null, prevSamePoint: Number(prevMtd[0]?.collected ?? 0),
       operational: Number(op?.profit ?? 0), distributable: Number(dist?.profit ?? 0),
       income: Number(op?.income ?? 0), fixed: Number(op?.fixed_expenses ?? 0), direct: Number(op?.direct_expenses ?? 0),
     },
-    nissim: audience === 'aviv' || !nissimCard[0] ? null : {
+    nissim: crm || audience === 'aviv' || !nissimCard[0] ? null : {
       month, distributable: nissimCard[0].line4_distributable_profit, share: nissimCard[0].line5_nissim_share,
       advances: Number(advances[0]?.amount ?? 0), estimatedBalance: nissimCard[0].line7_closing_balance,
     },
-    collections: {
+    collections: crm ? crm.collections : {
       committed: coll.reduce((a, r) => a + r.open_committed, 0), expected: coll.reduce((a, r) => a + r.open_expected, 0),
       top: coll.slice(0, 5).map((r) => ({ client: r.client_name, amount: r.open_amount, daysOverdue: r.days_overdue, missing: r.next_missing })),
       movedIn: Number(moved[0]?.moved_in ?? 0), newOpen: Number(moved[0]?.new_open ?? 0), rotted: Number(moved[0]?.rotted ?? 0),
     },
-    pipeline: {
+    pipeline: crm ? crm.pipeline : {
       signedThisWeek: signed[0]?.signed ?? 0, signedAmount: Number(signed[0]?.amount ?? 0), lostThisWeek: signed[0]?.lost ?? 0,
       leads, conversionPct: leads ? Math.round((signings / leads) * 1000) / 10 : 0,
       byChannel: leadRows.map((r) => ({ channel: r.channel, leads: r.leads, signings: r.signings, cost: Number(r.cost) })),
@@ -227,10 +247,14 @@ export function renderWeeklyHtml(r: WeeklyReportData, baseUrl = ''): string {
   sections.push(h2('2. חודש עד כה') + table([
     row([`נגבה ${r.mtd.month}`, M(r.mtd.collected)]),
     row(['מול אותו שלב בחודש הקודם', `${deltaPrev >= 0 ? '+' : ''}${formatMoney(deltaPrev)}`]),
-    ...(r.mtd.target ? [row(['מול היעד החודשי', `${M(r.mtd.target)} · ${mtdPct}%`])] : []),
+    ...(r.mtd.target && r.source !== 'crm' ? [row(['מול היעד החודשי', `${M(r.mtd.target)} · ${mtdPct}%`])] : []),
   ]))
 
-  sections.push(h2('3. רווח והפסד MTD — שתי ההגדרות') + table([
+  if (r.source === 'crm') sections.push(h2('3. רווח והפסד MTD') + table([
+    row(['הכנסות החודש', M(r.mtd.income)]),
+    row(['הוצאות ישירות על תיקים', M(-r.mtd.direct)]),
+  ]) + `<p style="font-size:11px;color:#9CA3AF;margin:2px 0">הדוח מחושב מנתוני ה-CRM. רווח תפעולי מלא, רווח לחלוקה מול היעד, התחשבנות ניסים וחריגים — במסך הכספים ב-CRM</p>`)
+  else sections.push(h2('3. רווח והפסד MTD — שתי ההגדרות') + table([
     row(['הכנסות', M(r.mtd.income)]),
     row(['הוצאות קבועות', M(-r.mtd.fixed)]),
     row(['הוצאות ישירות', M(-r.mtd.direct)]),
@@ -248,8 +272,9 @@ export function renderWeeklyHtml(r: WeeklyReportData, baseUrl = ''): string {
   }
 
   sections.push(h2('5. גביה') + table([
-    row(['פתוח ודאי', M(r.collections.committed)]),
-    row(['פתוח פוטנציאלי', M(r.collections.expected)]),
+    row([r.source === 'crm' ? 'פתוח לגבייה — אחרי אישור' : 'פתוח ודאי', M(r.collections.committed)]),
+    row([r.source === 'crm' ? 'פתוח לגבייה — לפני אישור' : 'פתוח פוטנציאלי', M(r.collections.expected)]),
+    ...(r.source === 'crm' ? [row(['<b>סה״כ פתוח לגבייה</b>', `<b>${M(r.collections.committed + r.collections.expected)}</b>`])] : []),
     row(['נגבה השבוע', M(r.collections.movedIn)]),
     row(['נפתח השבוע', M(r.collections.newOpen)]),
     row(['תיקים נרקבים', String(r.collections.rotted)]),
@@ -263,7 +288,7 @@ export function renderWeeklyHtml(r: WeeklyReportData, baseUrl = ''): string {
     row(['לידים השבוע', String(r.pipeline.leads)]),
     row(['יחס המרה', `${r.pipeline.conversionPct}%`]),
   ]) + (r.pipeline.byChannel.length
-    ? table(r.pipeline.byChannel.map((c) => row([esc(c.channel), `${c.leads} לידים · ${c.signings} חתימות · ${formatMoney(c.cost)}`])))
+    ? table(r.pipeline.byChannel.map((c) => row([esc(c.channel), `${c.leads} לידים · ${c.signings} חתימות${r.source === 'crm' ? '' : ` · ${formatMoney(c.cost)}`}`])))
     : empty('אין נתוני לידים לשבוע (ייבוא WISE — שלב 8)')))
 
   if (r.cashflow) {
@@ -284,7 +309,7 @@ export function renderWeeklyHtml(r: WeeklyReportData, baseUrl = ''): string {
     ex.fixedNotDebited.length ? row(['הוצאות קבועות שלא ירדו', esc(ex.fixedNotDebited.join(', '))]) : '',
     ...ex.budgetOverruns.map((b) => row([`חריגת תקציב — ${esc(b.name)}`, M(-b.over)])),
   ].filter(Boolean)
-  sections.push(h2('8. חריגים') + (exRows.length ? table(exRows) : empty('אין חריגים ✓')))
+  if (r.source !== 'crm') sections.push(h2('8. חריגים') + (exRows.length ? table(exRows) : empty('אין חריגים ✓')))
 
   sections.push(h2('9. לשבוע הבא') +
     (r.nextWeek.charges.length ? `<p style="font-size:12px;margin:2px 0"><b>חיובים גדולים</b></p>` + table(r.nextWeek.charges.map((c) => row([`${d(c.date)} · ${esc(c.label)}`, M(c.amount)]))) : empty('אין חיובים גדולים')) +
