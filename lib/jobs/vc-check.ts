@@ -5,7 +5,8 @@
  */
 import { sql } from '@/lib/db'
 import { crmSettings } from '@/lib/crm/auth'
-import { repMap } from '@/lib/rules/voicenter'
+import { matchExtensions, repMap } from '@/lib/rules/voicenter'
+import { writeDoc } from '@/lib/crm/store'
 import { parseCdr } from '@/lib/rules/voicenter-cdr'
 import { repKeyOf } from '@/lib/crm/voicenter'
 import { webhookSecrets } from '@/lib/crm/voicenter-http'
@@ -67,5 +68,66 @@ export async function vcCheckJob() {
       last14: { parsed, matched, unmatched: parsed - matched - noRep, noRep, distinctUnmatchedIds: unmatchedIds.size, withExt, c2c, withUserVar, types, dirs },
       users: per, pbx,
     } }
+  })
+}
+
+/** השלוחות בחשבון (GetExtensions) — אותו פענוח כמו /api/voicenter/extensions */
+export async function pbxExtensions(code: string): Promise<{ ext: string; name: string }[]> {
+  const r = await fetch('https://monitor.voicenter.co.il/Comet/api/GetExtensions?code=' + encodeURIComponent(code), { signal: AbortSignal.timeout(10000) })
+  const j = await r.json().catch(() => null) as unknown
+  const arr = Array.isArray(j) ? j : j && typeof j === 'object' ? (Object.values(j as Doc).find(Array.isArray) as unknown[] | undefined) ?? [] : []
+  const pick = (o: Doc, re: RegExp) => { const k = Object.keys(o).find((x) => re.test(x)); return k ? String(o[k] ?? '') : '' }
+  return arr.filter((x): x is Doc => !!x && typeof x === 'object')
+    .map((o) => ({ ext: pick(o, /^(sip|extension|ext|username|user)$/i) || pick(o, /sip|exten/i), name: pick(o, /name/i) })).filter((x) => x.ext)
+}
+
+/**
+ * vc_ext_sync — ידני (דן 21/12): שלוחה לכל משתמש (וגם לדן) לפי השם בשלוחות של המרכזייה — רק כשההתאמה חד-ערכית
+ * ורק למי שאין לו שלוחה. נרשם ביומן הכתיבה (by dan, via job:vc_ext_sync). הפלט: מי קיבל שלוחה (מפתח בלבד, בלי המזהה).
+ */
+export async function vcExtSyncJob() {
+  return runJob('vc_ext_sync', async () => {
+    const code = process.env.VOICENTER_CODE
+    if (!code) return { rowsTouched: 0, detail: { error: 'no_code' } }
+    const st = (await crmSettings()) as Doc
+    const users = ((st.users as Doc[] | undefined) ?? [])
+    const pbx = await pbxExtensions(code)
+    const cand = [
+      { key: 'dan', names: ['דן', 'dan'], ext: String(st.ownerExt ?? '') },
+      ...users.filter((u) => !u.deletedAt).map((u) => ({ key: String(u.resp || norm(u.username)), names: [String(u.label ?? ''), String(u.username ?? '')], ext: String(u.ext ?? '') })),
+    ]
+    const m = matchExtensions(pbx, cand)
+    const set = Object.keys(m)
+    if (!set.length) return { rowsTouched: 0, detail: { pbx: pbx.length, set: [], noMatch: cand.filter((c) => !c.ext.trim()).map((c) => c.key) } }
+    const nextUsers = users.map((u) => { const k = String(u.resp || norm(u.username)); return m[k] && !String(u.ext ?? '').trim() ? { ...u, ext: m[k] } : u })
+    await writeDoc('settings/main', 'update', { users: nextUsers, ...(m.dan && !String(st.ownerExt ?? '').trim() ? { ownerExt: m.dan } : {}) }, { by: 'dan', via: 'job:vc_ext_sync' })
+    return { rowsTouched: set.length, detail: { pbx: pbx.length, set, noMatch: cand.filter((c) => !c.ext.trim() && !m[c.key]).map((c) => c.key) } }
+  })
+}
+
+/**
+ * vc_cdr_check — ידני (דן 21/12): האם אפשר למשוך את היסטוריית השיחות מוויאסנטר בעצמנו (CDR API), בלי הכתובת ב-CPanel.
+ * לא שומר כלום. הפלט: קוד השגיאה של וויאסנטר, כמה שיחות ב-7 ימים, ושמות השדות (בלי ערכים).
+ */
+export async function vcCdrCheckJob() {
+  return runJob('vc_cdr_check', async () => {
+    const code = process.env.VOICENTER_CODE
+    if (!code) return { rowsTouched: 0, detail: { error: 'no_code' } }
+    const iso = (d: Date) => d.toISOString().slice(0, 19)
+    const to = new Date(), from = new Date(to.getTime() - 7 * 864e5)
+    const out: Doc = {}
+    for (const url of ['https://api.voicenter.com/hub/cdr/', 'https://api1.voicenter.co.il/hub/cdr/']) {
+      try {
+        const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20000),
+          body: JSON.stringify({ code, fromdate: iso(from), todate: iso(to), format: 'JSON', fields: ['IvrUniqueID', 'Date', 'Type', 'DialStatus', 'Duration', 'RepresentativeName', 'Extension', 'RecordURL'] }) })
+        const t = await r.text()
+        let j: Doc | null = null
+        try { j = JSON.parse(t) as Doc } catch { /* */ }
+        const list = j ? (Object.values(j).find(Array.isArray) as Doc[] | undefined) ?? [] : []
+        out[url.includes('api1') ? 'api1' : 'api'] = { http: r.status, err: j ? (j.ERROR_NUMBER ?? j.ErrorCode ?? j.error_number ?? null) : 'not_json', errText: j ? String(j.ERROR_DESCRIPTION ?? j.ErrorDescription ?? '').slice(0, 120) : t.slice(0, 80).replace(/[0-9a-f]{20,}/gi, '…'),
+          n: list.length, keys: list[0] ? Object.keys(list[0]).slice(0, 30) : j ? Object.keys(j).slice(0, 12) : [] }
+      } catch (e) { out[url.includes('api1') ? 'api1' : 'api'] = { error: (e as Error).message.slice(0, 120) } }
+    }
+    return { rowsTouched: 0, detail: out }
   })
 }
