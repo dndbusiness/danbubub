@@ -19,6 +19,7 @@ import { accountantPayrollSendJob, payrollReminderJob } from '@/lib/jobs/payroll
 import { coldBackupJob, reportsToDriveJob } from '@/lib/jobs/backup'
 import { dataRepairJob } from '@/lib/jobs/data-repair'
 import { ramiAutoJob, ramiCheckJob, ramiNoAnswerJob } from '@/lib/jobs/rami'
+import { vcCheckJob } from '@/lib/jobs/vc-check'
 import { ramiLeadsJob } from '@/lib/jobs/rami-leads'
 import { finGapsJob } from '@/lib/jobs/fin-gaps'
 import { finDumpJob } from '@/lib/jobs/fin-dump'
@@ -87,6 +88,7 @@ const JOBS = {
   rami_check: (d: string) => ramiCheckJob(d),
   rami_na: (d: string) => ramiNoAnswerJob(d),
   rami_auto: () => ramiAutoJob(),
+  vc_check: () => vcCheckJob(),
   /** דן 17/12: הכספים ב-13/11, 24/11, 1/12 מול היום — ספירות בלבד. ידני */
   fin_gap_scan: (d: string) => finGapsJob(d),
   /** דן 17/12 (הנחיות שחזור, שלב 1): כל התנועות בשרת + ההיסטוריה — במייל לדן בלבד; בלוג רק ספירות. ידני */

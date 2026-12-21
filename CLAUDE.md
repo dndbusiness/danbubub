@@ -200,6 +200,7 @@ WORKBOOK=<הקובץ.xlsx> node scripts/e2e-workbook.mjs   # ייבוא הקוב
 node scripts/jobs.mjs alerts_eval   # ג'וב מחלק ג' דרך POST /api/jobs/<name> (JOBS_SECRET ב-.env.local); 26 ג'ובים: day_close, alerts_eval, daily_summary, anchor_reminder, gmail_scan, drive_intake_scan,
 #                                   calendar_sync, weekly_report, pnl_draft, pnl_final, accountant_pack, deal_decay, db_backup, greeninvoice_import, wise_import, payroll_reminder, accountant_payroll_send, reports_to_drive, cold_backup, attendance_watch, wa_warm, wa_sync, wa_office, doc_review, mail_clients, wa_eod
 #                                   + db_backup_ensure (כל 15 דק׳, דן 17/12: מריץ את db_backup אם מ-03:00 עוד לא נשמר היום עותק בדרייב / במייל — lib/rules/backup-due.ts)
+#                                   + vc_check (ידני, דן 21/12: מה מגיע מוויאסנטר, שלוחות בחשבון, למי מוגדרת שלוחה, שיחות שלא שויכו — ספירות)
 #                                   + רמי (דן 21/12): rami_check (ידני — מצב המשתמש + כמה יעברו, ספירות) · rami_na (ידני — "אין מענה" של ניסים 7+ ימים → רמי) · rami_auto (כל 15 דק׳ + בכניסה מה-API — ליד עד 100K → רמי)
 #                                   + ידני בלבד (דן 17/12): data_scan (סופר מה שהמערכת הורידה לבד) · data_repair (מחזיר — רק מוסיף, לא מוחק) · rami_leads_scan / rami_leads (100 לידים של אפטר יו עד 100K מתחילת החודש → רמי, מהחדש לישן)
 # גוגל (ב.1): GOOGLE_CLIENT_ID/SECRET + SECRETS_KEY ב-.env.local → /settings → "חבר את גוגל"
