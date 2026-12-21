@@ -60,3 +60,25 @@ export function click2callOk(status: number, text: string): { ok: boolean; messa
   if (code != null && Number(code) !== 0 && Number(code) !== 1) return { ok: false, message: 'קוד שגיאה מהמרכזייה: ' + code }
   return { ok: true, message: '' }
 }
+
+/**
+ * שיוך שלוחות מהמרכזייה לפי שם (דן 21/12: "סנכרון מלא מול המרכזייה"). רק מילה שלמה זהה (דן ≠ דניאל),
+ * רק כשההתאמה חד-ערכית לשני הכיוונים, ורק למי שאין לו שלוחה — לא דורס שלוחה שהוזנה ידנית.
+ */
+export function matchExtensions(pbx: { ext: string; name: string }[], users: { key: string; names: string[]; ext?: string }[]): Record<string, string> {
+  const words = (s: string) => String(s ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2)
+  const taken = new Set(users.map((u) => String(u.ext ?? '').trim()).filter(Boolean))
+  const P = pbx.filter((p) => p.ext && !taken.has(p.ext)).map((p) => ({ ext: p.ext, w: new Set(words(p.name)) }))
+  const U = users.map((u) => ({ key: u.key, has: !!String(u.ext ?? '').trim(), w: new Set(u.names.flatMap(words)) }))
+  const hits = (u: { w: Set<string> }, p: { w: Set<string> }) => [...u.w].some((x) => p.w.has(x))
+  const out: Record<string, string> = {}
+  for (const u of U) {
+    if (u.has) continue
+    const ps = P.filter((p) => hits(u, p))
+    const p0 = ps[0]
+    if (ps.length !== 1 || !p0) continue
+    if (U.filter((v) => hits(v, p0)).length !== 1) continue
+    out[u.key] = p0.ext
+  }
+  return out
+}
