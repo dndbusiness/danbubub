@@ -107,6 +107,8 @@ export interface EnvelopeInput {
   notes?: string | null
   /** מי שלח (לתיעוד) */
   sentBy?: string | null
+  /** מפתח המשתמש ששלח — מהכניסה בשרת, לא מהדף (דן 21/12: "רמי רואה רק את הטפסים שהוא שלח") */
+  sentByKey?: string | null
 }
 /** emailStatus — מה קרה למייל אחרי ניסיון השליחה המיידי: sent / pending (ממתין, למשל גוגל לא מחובר) / failed / null (אין מייל) */
 export interface SignerLink { id: string; label: string; url: string; email: string | null; phone: string | null; emailQueued: boolean; requireOtp: boolean; emailStatus?: 'sent' | 'pending' | 'failed' | null; emailError?: string | null }
@@ -209,6 +211,7 @@ function signerFields(input: EnvelopeInput, s: SignerInput, i: number, pdf: { fi
   if (s.verifyId && pre.idNumber) out['@verifyId'] = true
   if (notes) out['@notes'] = notes
   if (stampId) out['@stamp'] = stampId
+  if (input.sentByKey) out['@sentBy'] = input.sentByKey
   out['@events'] = [signEvent('sent', now, { detail: [input.sentBy ? 'ע"י ' + input.sentBy : '', cleanEmail(s.email) ? 'מייל ' + cleanEmail(s.email) : '', cleanPhone(s.phone) ? 'טלפון ' + cleanPhone(s.phone) : ''].filter(Boolean).join(' · ') || null })]
   return out
 }
@@ -320,6 +323,25 @@ export async function listEnvelopes(opts: { client?: string | null; state?: stri
       and (${opts.state ?? null}::text is null or state = ${opts.state ?? null})
       and (${opts.division ?? null}::text is null or division = ${opts.division ?? null})
     order by coalesce(last_activity, created_at) desc
+    limit ${Math.min(Math.max(opts.limit ?? 200, 1), 1000)}`
+}
+/**
+ * דן 21/12: עובד מרכז (רמי) רואה ב"מה נשלח" רק את מה שהוא שלח ואת מה שנשלח אליו לחתימה — לא של כולם.
+ * שלח = @sentBy (מהכניסה), ובמסמכים מלפני כן — "ע\"י <השם>" בתיעוד השליחה. קיבל = חותם עם הנייד שלו.
+ */
+export async function listEnvelopesOf(who: { key: string; names: string[]; phone: string | null }, opts: { state?: string | null; division?: string | null; limit?: number } = {}): Promise<OverviewRow[]> {
+  const names = who.names.map((n) => n.trim()).filter((n) => n.length >= 2).map((n) => '%ע"י ' + n.replace(/[%_\\]/g, '') + '%')
+  const phone = String(who.phone ?? '').replace(/\D/g, '').replace(/^972/, '0')
+  return sql<OverviewRow[]>`
+    select o.* from v_sign_overview o
+    where (${opts.state ?? null}::text is null or o.state = ${opts.state ?? null})
+      and (${opts.division ?? null}::text is null or o.division = ${opts.division ?? null})
+      and exists (select 1 from sign_requests r where r.envelope_id = o.id and r.deleted_at is null and (
+        r.fields->>'@sentBy' = ${who.key}
+        or (${names.length > 0} and r.fields->>'@sentBy' is null and jsonb_typeof(r.fields->'@events') = 'array'
+            and exists (select 1 from jsonb_array_elements(r.fields->'@events') ev where ev->>'detail' like any(${names.length ? names : ['-']}::text[])))
+        or (${phone}::text <> '' and regexp_replace(regexp_replace(coalesce(r.send_phone, ''), '[^0-9]', '', 'g'), '^972', '0') = ${phone})))
+    order by coalesce(o.last_activity, o.created_at) desc
     limit ${Math.min(Math.max(opts.limit ?? 200, 1), 1000)}`
 }
 export async function envelopeCounts(division?: string | null): Promise<Record<string, number>> {
