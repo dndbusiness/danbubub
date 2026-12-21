@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createEnvelope, envelopeCounts, listEnvelopes } from '@/lib/sign/store'
+import { createEnvelope, envelopeCounts, listEnvelopes, listEnvelopesOf } from '@/lib/sign/store'
+import { crmSettings, effectiveSession, type CrmSession } from '@/lib/crm/auth'
+import { sql } from '@/lib/db'
 import { cleanField, fieldsForSigners, signersNeeded, type PdfField } from '@/lib/rules/sign-pdf'
 import { bundleTemplates, getTemplate, templateKey } from '@/lib/sign/templates'
 import { readStoredFile, storeFile } from '@/lib/files'
@@ -47,6 +49,15 @@ const Create = z.object({
   sentBy: z.string().max(80).nullish(),
 })
 
+/** מי המשתמש לצורך "מה שלחתי / מה קיבלתי": המפתח, השמות שבהם נרשם כשולח, והנייד שלו */
+async function signWhoOf(s: CrmSession): Promise<{ key: string; names: string[]; phone: string | null }> {
+  const st = await crmSettings() as { users?: { username?: string; resp?: string; label?: string; phone?: string }[] }
+  const u = (st.users ?? []).find((x) => (x.resp || String(x.username ?? '').trim().toLowerCase()) === s.k)
+  const team = await sql<{ label: string | null; name: string | null }[]>`select data->>'label' as label, data->>'name' as name from crm_docs where coll = 'team' and deleted_at is null and data->>'resp' = ${s.k}`.catch(() => [])
+  const names = [...new Set([s.l, u?.label, ...team.flatMap((t) => [t.label, t.name])].map((x) => String(x ?? '').trim()).filter(Boolean))]
+  return { key: s.k, names, phone: u?.phone ?? null }
+}
+
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams
   const client = sp.get('client')
@@ -56,6 +67,15 @@ export async function GET(req: Request) {
   }
   if (sp.get('all')) {
     const division = ['finance', 'realestate'].includes(sp.get('division') ?? '') ? sp.get('division') : null
+    /* דן 21/12: עובד מרכז רואה רק מה שהוא שלח ומה שנשלח אליו — המונים מאותה רשימה */
+    const s = await effectiveSession(req)
+    if (s && s.r === 'center') {
+      const who = await signWhoOf(s)
+      const envelopes = await listEnvelopesOf(who, { division, limit: 500 })
+      const counts: Record<string, number> = {}
+      for (const e of envelopes) counts[e.state] = (counts[e.state] ?? 0) + 1
+      return NextResponse.json({ envelopes: sp.get('state') ? envelopes.filter((e) => e.state === sp.get('state')) : envelopes, counts, mine: true })
+    }
     const [envelopes, counts] = await Promise.all([listEnvelopes({ state: sp.get('state') || null, division, limit: 500 }), envelopeCounts(division)])
     return NextResponse.json({ envelopes, counts })
   }
@@ -87,7 +107,8 @@ export async function POST(req: Request) {
   } else if (!d.template) return NextResponse.json({ code: 'invalid_argument', message: 'חסר נוסח או מסמך PDF' }, { status: 400 })
   // טופס לשני לווים ולקוח עם לווה אחד — השדות של הלווה שלא נשלח לו נשארים ריקים
   if (pdf && signers.length < signersNeeded(pdf.fields)) pdf = { ...pdf, fields: fieldsForSigners(pdf.fields, signers.length) }
-  const r = await createEnvelope({ ...d, template: d.template ?? '', templateKey: templateKeyV, pdf,
+  const sess = await effectiveSession(req)
+  const r = await createEnvelope({ ...d, sentByKey: sess?.k ?? null, template: d.template ?? '', templateKey: templateKeyV, pdf,
     signers: requireOtp ? signers.map((s) => ({ ...s, requireOtp: s.requireOtp ?? true })) : signers }, new Date(), new URL(req.url).origin)
   if ('error' in r) return NextResponse.json({ code: r.missing.length ? 'missing_fields' : 'invalid_argument', message: r.error, missing: r.missing }, { status: 422 })
   return NextResponse.json(r)
