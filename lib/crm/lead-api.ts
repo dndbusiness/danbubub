@@ -11,6 +11,7 @@ import { crmSettings } from '@/lib/crm/auth'
 import { apiKeyHash, keyOk, leadFromPayload, phoneVariants, type LeadConn } from '@/lib/crm/inbound'
 import { assetsLabel, intakeFromLead, KIND_CTYPE } from '@/lib/rules/lead-classify'
 import { supplierFields, supplierMayMoveStage, undumpBody, type SupplierFields } from '@/lib/rules/lead-supplier'
+import { autoRepPick, repKey } from '@/lib/rules/lead-pick'
 
 type Doc = Record<string, unknown>
 export interface ConnRec extends LeadConn { hash: string; prefix: string; active: boolean; createdAt: string; createdBy: string; count: number; lastAt: string | null; lastLead: string | null; deletedAt?: string | null }
@@ -135,6 +136,13 @@ export async function ingestLead(body: Doc, conn: ConnRec | null, now = new Date
   }
   const [ex] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'leads' and doc_id = ${r.id}`
   if (ex) return { ok: true, id: r.id, duplicate: true }
+  /* דן 21/12: "כל מה שנכנס ורוצה הלוואה עד 100K — אוטומטית לרמי בשיוך" (אותו כלל כמו הג'וב rami_auto, lib/rules/lead-pick.ts) */
+  const rep = repKey(s as never), repU = ((s.users as Doc[] | undefined) ?? []).find((u) => rep && String(u.resp || String(u.username ?? '').trim().toLowerCase()) === rep)
+  if (rep && !(s.ramiAuto as Doc | undefined)?.off && autoRepPick([{ ...r.doc, id: r.id }], new Map(ik ? [[r.id, ik.intake as Doc]] : []), { to: rep, max: Number(repU?.leadMax) || 100000, since: '' }).length) {
+    const max = Number(repU?.leadMax) || 100000, at = now.toISOString()
+    r.doc.respPrev = r.doc.resp ?? null; r.doc.resp = rep; r.doc.repAutoAt = at; r.doc.assignedAt = at
+    r.doc.log = [...(Array.isArray(r.doc.log) ? r.doc.log as Doc[] : []), { at, by: 'system', who: 'שיוך', auto: true, text: '↪ שויך לרמי אוטומטית (ביקש עד ' + max.toLocaleString('he-IL') + ' ₪)' }]
+  }
   await writeDoc('leads/' + r.id, 'set', r.doc)
   if (ik && (ik.paths.length || ik.freeText || ik.interests.length)) {
     const [has] = await sql<{ doc_id: string }[]>`select doc_id from crm_docs where coll = 'intakes' and doc_id = ${r.id}`
