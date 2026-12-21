@@ -58,3 +58,31 @@ export function repKey(st: { users?: Doc[] }, name = 'רמי', username = 'rami'
   const u = (st.users ?? []).find((x) => x && !x.deletedAt && (String(x.username ?? '').trim().toLowerCase() === username || new RegExp('^' + name + '(\\s|$)').test(String(x.label ?? '').trim())))
   return u ? String(u.resp || String(u.username ?? '').trim().toLowerCase()) : null
 }
+
+/* ── דן 21/12: "להזין לרמי את כל הלידים 'אין מענה' הרבה זמן של ניסים · כל מה שנכנס ורוצה פחות מ-100K — אוטומטית לרמי" ── */
+const NA_STAGES = ['noanswer', 'fin_noanswer_week']
+const dayIso = (v: unknown) => String(v ?? '').slice(0, 10)
+/** הפעולה האחרונה של אדם בליד: רשומת יומן שלא אוטומטית, אחרת שינוי השלב, אחרת יצירה */
+export function lastHumanAct(l: Doc): string {
+  const log = Array.isArray(l.log) ? (l.log as Doc[]) : []
+  const h = log.filter((e) => e && !e.auto && e.by !== 'system' && e.by !== 'api' && e.by !== 'whatsapp').map((e) => String(e.at ?? '')).filter(Boolean).sort().pop()
+  return dayIso(h || l.stageAt || l.createdAt)
+}
+const baseOpen = (l: Doc) => !l.deletedAt && !l.dupOf && l.division !== 'realestate'
+
+/** "אין מענה" של from, בלי פעולה של אדם לפחות idleDays — מהישן לחדש (הוותיקים קודם) */
+export function noAnswerPick(leads: Doc[], o: { from: string; to: string; asOf: string; idleDays: number }): Doc[] {
+  const t = new Date(o.asOf + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - o.idleDays)
+  const cut = t.toISOString().slice(0, 10)
+  return leads.filter((l) => baseOpen(l) && l.resp === o.from && l.resp !== o.to && NA_STAGES.includes(String(l.stage ?? '')) && lastHumanAct(l) <= cut)
+    .sort((a, b) => lastHumanAct(a).localeCompare(lastHumanAct(b)))
+}
+
+/** שיוך אוטומטי לנציג: ליד חדש (חדש / אין מענה) שביקש סכום ידוע עד max, נכנס מ-since, אף אדם לא שייך אותו ידנית,
+    ולא נבדק כבר (rep.auto). מכל הספקים — "כל מה שנכנס" */
+export function autoRepPick(leads: Doc[], intakes: Map<string, Doc>, o: { to: string; max: number; since: string }): Doc[] {
+  return leads.filter((l) => baseOpen(l) && l.resp !== o.to && ['new', 'noanswer'].includes(String(l.stage || 'new')) && !l.assignedBy && !l.repAutoAt
+      && String(l.createdAt ?? '') >= o.since)
+    .filter((l) => { const a = leadAmount(l, intakes.get(String(l.id)) ?? (l.clientId ? intakes.get(String(l.clientId)) : null)); return a != null && a > 0 && a <= o.max })
+    .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))
+}
