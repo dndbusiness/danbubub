@@ -23,6 +23,13 @@ export async function GET(req: Request) {
       const lk = sanitizeSettings({ lock: (await crmSettings()).lock } as never) as { lock?: unknown }
       return NextResponse.json({ changes: lk.lock ? [{ coll: 'settings', id: 'main', seq: 0, data: { lock: lk.lock } }] : [], seq: after, more: false, session: null })
     }
+    /* דן 22/12 ("לרמי לא נפתחת המערכת"): עוגיית הכניסה פגה ועוגיית שער המשרד נשארה — בלי כניסה אין מה לקרוא חוץ מההגדרות
+       (canRead). קודם זה עבר על כל המסד בדפים של 2.5MB רק כדי לזרוק הכל, ומסך הכניסה לא עלה ("לא נטען אחרי 20 שנ׳").
+       עכשיו — ההגדרות בלבד, מיד; seq לא מתקדם (אחרי הכניסה הדף נטען מחדש ומקבל הכל) */
+    if (!s) {
+      if (after > 0) return NextResponse.json({ changes: [], seq: after, more: false, session: null })
+      return NextResponse.json({ changes: [{ coll: 'settings', id: 'main', seq: 0, data: sanitizeSettings(await crmSettings() as never) }], seq: 0, more: false, session: null })
+    }
     /* דן 17/12: "סנכרון מלא שכלום לא מתפספס" — כמה מסמכים יש בכל אוסף (מה שהתפקיד רואה), כדי שהדף ישווה ויטען מחדש אם חסר */
     if (url.searchParams.get('counts') === '1' && s) {
       const st0 = s.r !== 'owner' ? await crmSettings() : null, perms0 = sessionPerms(s, st0)
