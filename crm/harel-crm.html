@@ -7522,7 +7522,72 @@ function pdfEdit(o) {
 /* מסך "עורך PDF" בתפריט (דן 31/10: "לא מוצא") — קובץ מהמחשב, או PDF מתיקיית לקוח בדרייב */
 /* 🧾 כלי רו״ח — מסך נפרד (דן 22/12: "כל הכלים … בלחצן נפרד ולא בתוך כרטיס לקוח כמו עורך PDF · כניסה — רק אני"):
    דוחות רו״ח · התאמה לבנק · מחשבונים. הלקוח שנבחר = S.view.clientId, כך שהכרטיסים והפעולות שלהם עובדים כמו קודם. גם השרת: רק דן */
-const ACCT_TOOLS = [['cpa', '📊 דוחות רו״ח'], ['recon', '🏦 התאמה לבנק'], ['calc', '🧮 מחשבונים']];
+const ACCT_TOOLS = [['cpa', '📊 דוחות רו״ח'], ['pay', '👥 שכר'], ['recon', '🏦 התאמה לבנק'], ['calc', '🧮 מחשבונים']];
+/* 👥 שכר ללקוח (דן 22/12: "תוכנה לחשב שכר" — כלי עבודה פנימי; הדיווח הרשמי במערכות רשות המסים / ב"ל): מעסיק → עובדים → הרצה חודשית → תלושים + 102.
+   הנתונים בשרת בלבד (cpaPayroll / cpaPayslips — לא בסנכרון). */
+const payS = (c) => { S.pay = S.pay || {}; return S.pay[c.id] = S.pay[c.id] || { month: (() => { const d = new Date(); d.setMonth(d.getMonth() - 1); return String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); })(), vars: {} }; };
+async function payLoad(c, month) {
+  const P = payS(c); P.loading = true;
+  try {
+    const r = await fetch('/api/crm/cpa-payroll?client=' + encodeURIComponent(c.id)); const j = await r.json().catch(() => ({}));
+    if (!r.ok) { P.msg = j.message || 'לא נטען'; } else { P.data = j; }
+    if (month || P.month) { const m = month || P.month, r2 = await fetch('/api/crm/cpa-payroll?client=' + encodeURIComponent(c.id) + '&month=' + encodeURIComponent(m)); const j2 = await r2.json().catch(() => ({})); P.run = r2.ok ? j2 : null; }
+  } catch { P.msg = 'אין חיבור לשרת'; }
+  P.loading = false; render();
+}
+async function payPost(c, body) {
+  const P = payS(c); P.msg = 'שומר…'; render();
+  try {
+    const r = await fetch('/api/crm/cpa-payroll', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clientId: c.id, ...body }) }); const j = await r.json().catch(() => ({}));
+    P.msg = r.ok ? (body.action === 'run' ? '✓ הורצו ' + j.made + ' תלושים' + (j.locked ? ' · ' + j.locked + ' מאושרים לא נדרסו' : '') + (j.skipped && j.skipped.length ? ' · דולגו: ' + j.skipped.join(', ') : '') : body.action === 'approve' ? '✓ החודש אושר — התלושים נעולים' : body.action === 'reopen' ? 'החודש נפתח מחדש' : '✓ נשמר') : '⚠ ' + (j.message || 'לא נשמר');
+    if (r.ok && body.action === 'employee') P.edit = null;
+    await payLoad(c);
+    return r.ok;
+  } catch { P.msg = '⚠ אין חיבור לשרת'; render(); return false; }
+}
+const payLinesTxt = (a) => (a || []).map((l) => [l.code || '', l.label, l.amount, l.taxValue || '', l.qty || '', l.rate || ''].join(' ; ').replace(/( ; )+$/, '')).join('\n');
+const payDedTxt = (a) => (a || []).map((d) => d.label + ' ; ' + d.amount).join('\n');
+const payLines = (t) => cpaCols(t).map((a) => (a.length >= 3 ? { code: a[0], label: a[1], amount: cpaN(a[2]), taxValue: a[3] || '', qty: a[4] || '', rate: a[5] || '' } : { label: a[0], amount: cpaN(a[1]) })).filter((l) => l.label);
+const payDeds = (t) => cpaCols(t).map((a) => ({ label: a[0], amount: cpaN(a[1]) })).filter((d) => d.label);
+function payCard(c) {
+  const P = payS(c);
+  if (!P.data && !P.loading && !P.msg) setTimeout(() => payLoad(c), 30);
+  if (!P.data) return '<section class="card"><header><h2>👥 שכר</h2></header><p class="hint">' + esc(P.msg || 'טוען…') + '</p></section>';
+  const D = P.data, E = D.employer || {}, emps = D.employees || [], active = emps.filter((e) => e.active !== false), n = (v) => (v == null || v === '' ? '' : Number(v).toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const f = (id, label, val, attr = '') => '<label class="fl">' + label + '<input class="f" id="' + id + '" value="' + esc(val == null ? '' : String(val)) + '"' + attr + '></label>';
+  const ed = P.edit, emp = ed && ed !== 'new' ? emps.find((e) => e.id === ed) || {} : {};
+  const run = P.run && P.run.month === P.month ? P.run : null, R = run && run.r102, approved = run && run.slips.length && run.slips.every((s) => s.status === 'approved');
+  return '<section class="card"><header><h2>👥 שכר — ' + esc(c.name || '') + '</h2><span class="grow"></span><span class="hint">כלי עבודה · הדיווח הרשמי (102 / 126 / 106) — במערכות רשות המסים וב״ל</span></header>' +
+    (P.msg ? '<p class="hint" role="status">' + esc(P.msg) + '</p>' : '') +
+    '<details' + (E.name ? '' : ' open') + '><summary><b>המעסיק</b> ' + (E.name ? esc(E.name) + ' · תיק ניכויים ' + esc(E.deductionsFile || '') : '<span class="pill red">לא הוגדר</span>') + '</summary><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">' +
+      f('payErName', 'שם המעסיק', E.name || c.name) + f('payErCid', 'ח.פ / ע.מ', E.companyId) + f('payErDed', 'תיק ניכויים', E.deductionsFile, ' inputmode="numeric"') + f('payErBl', 'תיק ב״ל', E.blFile) + f('payErAddr', 'כתובת', E.address) +
+      '<button class="btn small primary" data-act="paySaveEr">שמור</button></div></details>' +
+    '<h3 style="margin:12px 0 6px">עובדים (' + active.length + ')</h3>' +
+    (emps.length ? '<div class="tablewrap" style="overflow-x:auto;max-width:100%"><table class="tbl"><thead><tr><th>שם</th><th>ת״ז</th><th>תחילת עבודה</th><th>רכיבים קבועים</th><th></th></tr></thead><tbody>' + emps.map((e) => '<tr' + (e.active === false ? ' style="opacity:.55"' : '') + '><td>' + esc(e.name) + (e.active === false ? ' <span class="pill">לא פעיל</span>' : '') + '</td><td>' + esc(e.idNumber) + '</td><td>' + esc(e.startDate || '') + '</td><td>' + esc((e.fixed || []).map((l) => l.label + ' ' + n(l.amount || l.taxValue)).join(' · ')) + '</td><td><button class="btn small" data-payedit="' + esc(e.id) + '">✎</button></td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אין עובדים עדיין.</p>') +
+    (ed ? '<div class="card" style="margin-top:8px;background:var(--surface-2)"><b>' + (ed === 'new' ? 'עובד חדש' : 'עריכת ' + esc(emp.name || '')) + '</b><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">' +
+        f('payEName', 'שם', emp.name) + f('payEId', 'ת״ז', emp.idNumber, ' inputmode="numeric"') + f('payENum', 'מספר עובד', emp.number) + f('payEStart', 'תחילת עבודה', emp.startDate, ' type="date"') + f('payEPct', 'חלקיות משרה %', emp.jobPct == null ? 100 : emp.jobPct) + f('payEPts', 'נקודות זיכוי', emp.creditPoints == null ? 2.25 : emp.creditPoints) +
+        f('payEDept', 'מחלקה', emp.department) + f('payEBank', 'בנק / חשבון', emp.bank) + f('payEAddr', 'כתובת', emp.address) + f('payEMar', 'מצב משפחתי', emp.maritalStatus) + f('payEBasis', 'בסיס השכר', emp.salaryBasis || 'חודשי') + f('payEHpd', 'שעות ליום', emp.hoursPerDay) + '</div>' +
+        '<label class="fl" style="margin-top:6px">רכיבים קבועים בכל חודש — סמל ; תאור ; סכום ; שווי למס<textarea class="f" id="payEFixed" rows="3" placeholder="001 ; משכורת ; 12000&#10;046 ; שווי רכב ; 0 ; 2500">' + esc(payLinesTxt(emp.fixed)) + '</textarea></label>' +
+        '<div class="row" style="gap:8px;flex-wrap:wrap"><label class="fl" style="flex:1;min-width:200px">ניכוי עובד לקופות — שם ; סכום<textarea class="f" id="payEFunds" rows="2">' + esc(payDedTxt(emp.pensionFunds)) + '</textarea></label><label class="fl" style="flex:1;min-width:200px">ניכויי רשות — שם ; סכום<textarea class="f" id="payEVol" rows="2">' + esc(payDedTxt(emp.voluntary)) + '</textarea></label></div>' +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">' + f('payEErP', 'גמל / פנסיה מעסיק', emp.employerPension) + f('payEErS', 'פיצויים מעסיק', emp.employerSeverance) + f('payEErH', 'קרן השתלמות מעסיק', emp.employerHishtalmut) + f('payEIns', 'שכר מבוטח', emp.insuredSalary) +
+        f('payEVacA', 'צבירת חופשה לחודש', emp.vacationAccrual) + f('payEVacO', 'יתרת חופשה בפתיחה', emp.vacationOpening) + f('payESickO', 'יתרת מחלה בפתיחה', emp.sickOpening) +
+        '<label class="row" style="gap:4px;align-items:center"><input type="checkbox" id="payEAct"' + (emp.active === false ? '' : ' checked') + '> פעיל</label></div>' +
+        '<div class="row" style="gap:6px;margin-top:8px"><button class="btn small primary" data-act="paySaveEmp">שמור עובד</button><button class="btn small" data-act="payCancel">ביטול</button></div></div>' : '<button class="btn small" style="margin-top:6px" data-payedit="new">+ עובד</button>') +
+    '<h3 style="margin:14px 0 6px">הרצת שכר</h3><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap">' + f('payMonth', 'חודש (MM/YYYY)', P.month) + '<button class="btn small" data-act="payMonthGo">הצג</button>' +
+      ((D.months || []).length ? '<span class="hint">הורצו: ' + D.months.slice(0, 6).map((m) => '<button type="button" class="chip' + (m.month === P.month ? ' on' : '') + '" data-paymonth="' + esc(m.month) + '">' + esc(m.month) + (m.approved ? ' ✓' : '') + '</button>').join(' ') + '</span>' : '') + '</div>' +
+    (active.length ? '<div class="tablewrap" style="overflow-x:auto;max-width:100%" style="margin-top:6px"><table class="tbl"><thead><tr><th>עובד</th><th>ימי עבודה</th><th>שעות</th><th>שעות היעדרות</th><th>חופשה (ימים)</th><th>מחלה (ימים)</th><th>רכיבים לחודש הזה — סמל ; תאור ; סכום</th><th>דלג</th></tr></thead><tbody>' +
+      active.map((e) => { const v = P.vars[e.id] || {}, i = (k, w = 60) => '<input class="f" style="width:' + w + 'px" data-payvar="' + esc(e.id + '|' + k) + '" value="' + esc(v[k] == null ? '' : String(v[k])) + '">';
+        return '<tr><td>' + esc(e.name) + '</td><td>' + i('workDays') + '</td><td>' + i('workHours') + '</td><td>' + i('absenceHours') + '</td><td>' + i('vacationUsed') + '</td><td>' + i('sickUsed') + '</td><td><input class="f" style="min-width:220px" placeholder="050 ; שעות נוספות ; 800" data-payvar="' + esc(e.id + '|extraTxt') + '" value="' + esc(v.extraTxt || '') + '"></td><td><input type="checkbox" data-payvar="' + esc(e.id + '|skip') + '"' + (v.skip ? ' checked' : '') + '></td></tr>'; }).join('') +
+      '</tbody></table></div><div class="row" style="gap:6px;margin-top:8px"><button class="btn primary" data-act="payRun"' + (approved ? ' disabled title="החודש אושר — פתח מחדש כדי להריץ"' : '') + '>▶ הרץ שכר ל-' + esc(P.month) + '</button></div>' : '<p class="hint">הוסף עובדים כדי להריץ שכר.</p>') +
+    (run && run.slips.length ? '<h3 style="margin:14px 0 6px">תלושים ל-' + esc(run.month) + (approved ? ' <span class="pill green">מאושר</span>' : ' <span class="pill orange">טיוטה</span>') + '</h3><div class="tablewrap" style="overflow-x:auto;max-width:100%"><table class="tbl"><thead><tr><th>עובד</th><th>ברוטו</th><th>מס הכנסה</th><th>ב״ל + בריאות</th><th>ניכויים</th><th>נטו</th><th></th></tr></thead><tbody>' +
+      run.slips.map((s) => '<tr><td>' + esc(s.name) + (s.calc.cumulative ? ' <span class="hint">מצטבר</span>' : '') + '</td><td>' + n(s.calc.gross) + '</td><td>' + n(s.calc.incomeTax) + '</td><td>' + n(s.calc.bl + s.calc.health) + '</td><td>' + n(s.calc.mandatory + s.calc.voluntary) + '</td><td><b>' + n(s.calc.net) + '</b></td><td><button class="btn small" data-payslip="' + esc(s.empId) + '">👁 תלוש</button></td></tr>').join('') +
+      '<tr style="font-weight:600"><td>סה״כ</td><td>' + n(run.slips.reduce((a, s) => a + s.calc.gross, 0)) + '</td><td>' + n(R.incomeTax) + '</td><td>' + n(R.blEmployee + R.healthEmployee) + '</td><td></td><td>' + n(run.slips.reduce((a, s) => a + s.calc.net, 0)) + '</td><td></td></tr></tbody></table></div>' +
+      '<div class="card" style="margin-top:8px;background:var(--surface-2)"><b>לדיווח 102 — ' + esc(run.month) + '</b><div class="row" style="gap:16px;flex-wrap:wrap;margin-top:6px">' +
+        [['עובדים', R.employees, 1], ['הכנסה חייבת', R.taxable], ['מס הכנסה לתשלום', R.incomeTax], ['שכר לב״ל', R.blBase], ['ב״ל עובד', R.blEmployee], ['בריאות עובד', R.healthEmployee], ['ב״ל מעסיק', R.blEmployer], ['ב״ל + בריאות לתשלום', R.blTotal]].map(([k, v, raw]) => '<div><div class="hint">' + k + '</div><b>' + (raw ? v : n(v)) + '</b></div>').join('') +
+        '</div><p class="hint" style="margin-bottom:0">הסכומים לדיווח — הדיווח והתשלום עצמם באתר רשות המסים / ב״ל.</p></div>' +
+      '<div class="row" style="gap:6px;margin-top:8px">' + (approved ? '<button class="btn small" data-act="payReopen">פתח מחדש</button>' : '<button class="btn small primary" data-act="payApprove">✓ אשר את החודש (נעילה)</button>') + '</div>' : '') +
+    '</section>';
+}
 function vAcct() {
   if (!S.isDan) return '<h1>כלי רו״ח</h1><p class="hint">רק דן.</p>';
   if (!window.__harelServer) return '<h1>כלי רו״ח</h1><p class="hint">הכלים עובדים במערכת בשרת.</p>';
@@ -7533,7 +7598,7 @@ function vAcct() {
       cl.map((x) => '<option value="' + esc(x.id) + '"' + (c && x.id === c.id ? ' selected' : '') + '>' + esc(x.name || '') + (['done', 'cancelled', 'lost', 'rejected'].includes(x.status) ? ' (' + (x.status === 'done' ? 'הסתיים' : 'סגור') + ')' : '') + '</option>').join('') + '</select></label>' +
       '<button class="btn small" data-act="newClient">+ לקוח חדש</button>' + (c ? '<button class="btn small" data-client="' + esc(c.id) + '">לכרטיס הלקוח ↗</button>' : '') + '</div>' +
       '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">' + ACCT_TOOLS.map(([k, t]) => '<button type="button" class="chip' + (k === tool ? ' on' : '') + '" aria-pressed="' + (k === tool) + '" data-accttool="' + k + '">' + t + '</button>').join('') + '</div></section>' +
-    (!c ? '<p class="empty">בחר לקוח כדי להתחיל.</p>' : tool === 'recon' ? reconCard(c) : tool === 'calc' ? fcCard(c) : cpaPnlCard(c));
+    (!c ? '<p class="empty">בחר לקוח כדי להתחיל.</p>' : tool === 'recon' ? reconCard(c) : tool === 'calc' ? fcCard(c) : tool === 'pay' ? payCard(c) : cpaPnlCard(c));
 }
 function vPdfEdit() {
   if (!formsOk()) return '<h1>עורך PDF</h1><p class="hint">עורך ה-PDF עובד במערכת בשרת.</p>';
@@ -7547,6 +7612,9 @@ function vPdfEdit() {
     (cid ? pdfEditCard(S.clients.get(cid)) : '');
 }
 document.addEventListener('change', (e) => { if (e.target && e.target.id === 'pxClientSel') { S.f.pxClient = e.target.value; render(); } });
+document.addEventListener('input', (e) => { const t = e.target, k = t && t.dataset && t.dataset.payvar; if (!k) return; const c = S.view.clientId && S.clients.get(S.view.clientId); if (!c) return;
+  const [emp, f] = k.split('|'), P = payS(c), V = (P.vars[emp] = P.vars[emp] || {}); V[f] = t.type === 'checkbox' ? t.checked : f === 'extraTxt' ? t.value : t.value === '' ? undefined : cpaN(t.value); });
+document.addEventListener('change', (e) => { const t = e.target; if (t && t.type === 'checkbox' && t.dataset && t.dataset.payvar) t.dispatchEvent(new Event('input', { bubbles: true })); });
 /* עורך PDF בכרטיס הלקוח (דן 31/10: "איפה מופיע — לא רואה"): כל ה-PDF בתיקיית הלקוח + קובץ מהמחשב */
 function pdfEditCard(c) {
   const st = (S.docRes || {})[c.id]; if (hasDocs(c) && S.mcp && !st) setTimeout(() => docsLoad(c), 60);
@@ -17971,6 +18039,13 @@ document.addEventListener('click', async (e) => {
     if (d.readymode) { const [cid, k] = d.readymode.split('|'); S.f.readyMode = { ...(S.f.readyMode || {}), [cid]: k }; return render(); }
     if (d.acctgo) { if (!S.isDan) return; S.view = { tab: 'acct', clientId: d.acctgo }; try { location.hash = 'acct'; } catch (e) {} render(); return window.scrollTo({ top: 0 }); }
     if (d.accttool) { S.f.acctTool = d.accttool; return render(); }
+    if (d.payedit) { const c = S.view.clientId && S.clients.get(S.view.clientId); if (c) { payS(c).edit = d.payedit; render(); } return; }
+    if (d.paymonth) { const c = S.view.clientId && S.clients.get(S.view.clientId); if (c) { const P = payS(c); P.month = d.paymonth; P.run = null; payLoad(c, d.paymonth); } return; }
+    if (d.payslip) { const c = S.view.clientId && S.clients.get(S.view.clientId); if (!c) return; const P = payS(c), sl = P.run && P.run.slips.find((x) => x.empId === d.payslip); if (!sl) return;
+      const cp = cpaFor(c) || {}; P.msg = 'מכין תלוש…'; render();
+      try { const r = await fetch('/api/crm/cpa-pnl', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'payslip', cpaId: cp.id || null, clientId: c.id, clientName: c.name, division: c.division || 'finance', input: sl.input, preview: true }) });
+        if (r.ok) { window.open(URL.createObjectURL(await r.blob()), '_blank'); P.msg = 'התלוש נפתח בלשונית חדשה (טיוטה). לחתימה — מ"📊 דוחות רו״ח".'; } else { const j = await r.json().catch(() => ({})); P.msg = '⚠ ' + (j.message || (j.problems || []).join(' · ') || 'לא הופק'); }
+      } catch { P.msg = '⚠ אין חיבור לשרת'; } render(); return; }
     if (d.mysubspdf) { const c = S.clients.get(d.mysubspdf); if (c) return mySubsPdf(c); return; }
     if (d.subdashp) { S.f.subDashP = d.subdashp; S.f.subDash = null; return render(); }
     if (d.subdashclose) { S.f.subDash = null; return render(); }
@@ -18170,6 +18245,18 @@ document.addEventListener('click', async (e) => {
           try { const r = await fetch('/api/crm/fin-calc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: st.tab, input: st.v }) }); const j = await r.json().catch(() => ({}));
             st.res[st.tab] = r.ok ? j : { error: j.message || 'לא חושב' }; } catch (e) { st.res[st.tab] = { error: 'השרת לא ענה' }; }
           return render(); }
+        case 'paySaveEr': { if (!c) return; const g = (id) => (document.getElementById(id) || {}).value || '';
+          await payPost(c, { action: 'employer', employer: { name: g('payErName'), companyId: g('payErCid'), deductionsFile: g('payErDed'), blFile: g('payErBl'), address: g('payErAddr') } }); return; }
+        case 'paySaveEmp': { if (!c) return; const P = payS(c), g = (id) => (document.getElementById(id) || {}).value || '', nn = (id) => g(id) === '' ? '' : cpaN(g(id));
+          await payPost(c, { action: 'employee', employee: { id: P.edit === 'new' ? undefined : P.edit, active: !!(document.getElementById('payEAct') || {}).checked, name: g('payEName'), idNumber: g('payEId'), number: g('payENum'), startDate: g('payEStart'), jobPct: nn('payEPct'), creditPoints: nn('payEPts'),
+            department: g('payEDept'), bank: g('payEBank'), address: g('payEAddr'), maritalStatus: g('payEMar'), salaryBasis: g('payEBasis'), hoursPerDay: nn('payEHpd'), fixed: payLines(g('payEFixed')), pensionFunds: payDeds(g('payEFunds')), voluntary: payDeds(g('payEVol')),
+            employerPension: nn('payEErP'), employerSeverance: nn('payEErS'), employerHishtalmut: nn('payEErH'), insuredSalary: nn('payEIns'), vacationAccrual: nn('payEVacA'), vacationOpening: nn('payEVacO'), sickOpening: nn('payESickO') } }); return; }
+        case 'payCancel': { if (!c) return; payS(c).edit = null; render(); return; }
+        case 'payMonthGo': { if (!c) return; const P = payS(c); P.month = ((document.getElementById('payMonth') || {}).value || '').trim(); P.run = null; await payLoad(c, P.month); return; }
+        case 'payRun': { if (!c) return; const P = payS(c), vars = {};
+          for (const [k, v] of Object.entries(P.vars)) vars[k] = { ...v, extra: payLines(v.extraTxt || '') };
+          await payPost(c, { action: 'run', month: P.month, vars }); return; }
+        case 'payApprove': case 'payReopen': { if (!c) return; const P = payS(c); if (d.act === 'payApprove' && !confirm('לאשר ולנעול את התלושים של ' + P.month + '?')) return; await payPost(c, { action: d.act === 'payApprove' ? 'approve' : 'reopen', month: P.month }); return; }
         case 'cpaPrev': case 'cpaSend': { if (!c) return; const send = d.act === 'cpaSend';
           const kind = cpaDraft(c).kind, cp = cpaFor(c) || {};
           if (send && !confirm('לשלוח את הדוח לחתימת רו״ח ' + (cp.name || '') + '?')) return;
