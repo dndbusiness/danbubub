@@ -156,7 +156,10 @@ export function sessionPerms(s: CrmSession | null, settings: Settings | null): s
  * (בלי זה מנהל מערכת היה פותח לעצמו את הכספים בקריאה ישירה ל-API.)
  */
 export function guardPerms(incoming: Record<string, unknown>, stored: Settings | null, s: CrmSession): Record<string, unknown> {
-  if (s.r === 'owner' || !Array.isArray(incoming.users)) return incoming
+  if (s.r === 'owner') return incoming
+  /* פרטי רואה החשבון (דן 22/12): רק דן משנה — מי שמשנה את הנייד / המייל שלו היה מקבל את קוד החתימה במקומו */
+  if ('cpa' in incoming) { const { cpa: _c, ...rest } = incoming; incoming = (stored as { cpa?: unknown } | null)?.cpa !== undefined ? { ...rest, cpa: (stored as { cpa?: unknown }).cpa } : rest }
+  if (!Array.isArray(incoming.users)) return incoming
   const old = new Map((stored?.users ?? []).map((u) => [normUser(u.username), u]))
   return { ...incoming, users: (incoming.users as UserRec[]).map((u) => {
     const prev = old.get(normUser(u.username))?.perms ?? {}, perms: Record<string, boolean> = { ...(u.perms ?? {}) }
