@@ -3712,6 +3712,53 @@ async function mySubsPdf(c) { const dlc = await claude.use('downloads').catch(()
   try { await dlc.save({ filename: 'ההגשות-שלי-' + c.name + '.pdf', data: bytes }); } catch (e) { toast('ההורדה בוטלה'); } }
 /* דן, 21/10: "ניתוחים — בלחיצה ייפתחו אפשרויות כמו שמאות, דוח אשראי… מה שלא חייב — תפריט נפתח, כי כרטיס הלקוח עמוס".
    שורת כפתורים אחת; לחיצה פותחת את הכלי מתחתיה (ולחיצה נוספת סוגרת). כלי שאין בו כלום ללקוח הזה — לא מוצג. */
+/* ══ מחשבונים (דן 22/12): שכר ברוטו → נטו · עצמאי · מע״מ · משכנתא (תמהיל, בנק ישראל, הכנסה מוכרת, כושר החזר).
+   החישוב בשרת (lib/rules/fin-calc.ts · /api/crm/fin-calc) — המסך רק מציג, עם פירוק לכל מספר. לא נשמר ולא יוצא החוצה. ══ */
+const FC_TABS = [['salary', 'שכר ברוטו → נטו'], ['self', 'עצמאי — רווח → נטו'], ['vat', 'מע״מ לתקופה'], ['mortgage', 'משכנתא — תמהיל וכושר החזר']];
+const FC_TRACKS = [['prime', 'פריים'], ['fixed_unlinked', 'קבועה לא צמודה'], ['fixed_linked', 'קבועה צמודה'], ['var5_unlinked', 'משתנה כל 5 לא צמודה'], ['var5_linked', 'משתנה כל 5 צמודה']];
+function fcState(c) { const F = (S.fc = S.fc || {}); return (F[c.id] = F[c.id] || { tab: 'salary', v: {}, res: {} }); }
+function fcCard(c) {
+  const st = fcState(c), v = st.v, t = st.tab, r = st.res[t];
+  const m2 = (x) => '<b dir="ltr">' + fmt2.format(Number(x) || 0) + '</b>', m0 = (x) => '<b dir="ltr">' + fmt0.format(Math.round(Number(x) || 0)) + '</b>', pc = (x) => Math.round((Number(x) || 0) * 1000) / 10 + '%';
+  const inp = (k, label, ph = '', attrs = 'dir="ltr" inputmode="decimal"') => '<label class="fl">' + label + '<input class="f" data-fc="' + esc(c.id + '|' + k) + '" value="' + esc(v[k] == null ? '' : v[k]) + '" placeholder="' + esc(ph) + '" ' + attrs + '></label>';
+  const kv = (rows) => '<table class="kv"><tbody>' + rows.filter(Boolean).map(([k, x, sub]) => '<tr><th>' + k + (sub ? '<div class="hint" style="font-weight:400">' + sub + '</div>' : '') + '</th><td>' + x + '</td></tr>').join('') + '</tbody></table>';
+  const br = (lines) => (lines || []).map((l) => fmt0.format(l.from) + '–' + (l.to === Infinity || l.to == null ? '∞' : fmt0.format(l.to)) + ' × ' + Math.round(l.rate * 100) + '% = ' + fmt2.format(l.amount)).join('<br>');
+  const chk = (x) => '<li style="color:' + (x.ok === true ? 'var(--actual)' : x.ok === 'warn' ? 'var(--q-violet)' : 'var(--open)') + '">' + (x.ok === true ? '✓ ' : x.ok === 'warn' ? '⚠ ' : '✕ ') + esc(x.label) + '</li>';
+  let form = '', out = '';
+  if (t === 'salary') {
+    form = inp('gross', 'שכר ברוטו לחודש *', '10000') + inp('benefits', 'שווי הטבות (רכב וכו׳)', '0') + inp('points', 'נקודות זיכוי', '2.25') + inp('pension', 'הפרשת עובד לפנסיה %', '6');
+    if (r && r.r) { const x = r.r; out = kv([['ברוטו', m2(x.gross)], x.taxable !== x.gross && ['הכנסה חייבת (כולל הטבות)', m2(x.taxable)], ['מס לפני זיכויים (חודשי)', m2(x.taxBeforeCredits), 'לפי מדרגות שנתיות:<br>' + br(x.brackets) + '<br>÷ 12 · מדרגה שולית ' + Math.round(x.marginal * 100) + '%'],
+      ['זיכוי נקודות', '−' + m2(x.pointsCredit), x.creditPoints + ' × ' + fmt0.format(242)], ['זיכוי פנסיה', '−' + m2(x.pensionCredit), '35% מההפרשה, עד 7% מהשכר עד התקרה'], ['מס הכנסה', '−' + m2(x.incomeTax)],
+      ['ביטוח לאומי', '−' + m2(x.bl)], ['מס בריאות', '−' + m2(x.health)], ['פנסיה (עובד)', '−' + m2(x.pension)], ['<span style="font-size:15px">נטו</span>', '<span style="font-size:15px">' + m2(x.net) + '</span>'],
+      ['עלות מעביד', m2(x.employer.cost), 'ב״ל מעביד ' + fmt2.format(x.employer.bl) + ' · פנסיה ' + fmt2.format(x.employer.pension) + ' · פיצויים ' + fmt2.format(x.employer.severance)]]); }
+  } else if (t === 'self') {
+    form = inp('profit', 'רווח שנתי לפני מס *', '120000') + inp('points', 'נקודות זיכוי', '2.25') + inp('deductions', 'ניכויים נוספים לשנה (קרן השתלמות, פנסיה)', '0');
+    if (r && r.r) { const x = r.r; out = kv([['רווח שנתי', m2(x.profit)], ['ביטוח לאומי', '−' + m2(x.bl)], ['מס בריאות', '−' + m2(x.health)], ['ניכוי 52% מהביטוח הלאומי', m2(x.blDeduction)], ['הכנסה חייבת', m2(x.taxable)],
+      ['מס לפני זיכויים', m2(x.taxBeforeCredits), br(x.brackets) + '<br>מדרגה שולית ' + Math.round(x.marginal * 100) + '%'], ['זיכוי נקודות', '−' + m2(x.pointsCredit)], ['מס הכנסה', '−' + m2(x.incomeTax)],
+      ['<span style="font-size:15px">נטו לשנה</span>', '<span style="font-size:15px">' + m2(x.net) + '</span>'], ['נטו לחודש', m2(x.monthlyNet)]]); }
+  } else if (t === 'vat') {
+    form = inp('sales', 'עסקאות *', '100000') + inp('purchases', 'תשומות שוטפות', '50000') + inp('equipment', 'תשומות ציוד', '0') +
+      '<label class="check" style="border:0"><input type="checkbox" class="cb" data-fc="' + esc(c.id + '|incl') + '"' + (v.incl ? ' checked' : '') + '><span>הסכומים כוללים מע״מ</span></label>';
+    if (r && r.r) { const x = r.r; out = kv([['שיעור', pc(x.rate)], ['עסקאות לפני מע״מ', m2(x.sales)], ['מע״מ עסקאות', m2(x.out)], ['מע״מ תשומות שוטפות', '−' + m2(x.inOther), fmt2.format(x.purchases) + ' × ' + pc(x.rate)], ['מע״מ תשומות ציוד', '−' + m2(x.inEquip)],
+      ['<span style="font-size:15px">' + (x.payable >= 0 ? 'לתשלום' : 'להחזר') + '</span>', '<span style="font-size:15px">' + m2(Math.abs(x.payable)) + '</span>']]); }
+  } else {
+    form = '<h3 class="sec full">הנכס</h3>' + inp('propertyValue', 'שווי הנכס', '1500000') +
+      '<label class="fl">סוג הרוכש<select class="f" data-fc="' + esc(c.id + '|buyer') + '">' + [['single', 'דירה יחידה (75%)'], ['replace', 'משפר דיור (70%)'], ['investor', 'דירה נוספת (50%)']].map(([k, l]) => '<option value="' + k + '"' + ((v.buyer || 'single') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></label>' +
+      '<h3 class="sec full">הכנסה מוכרת לחודש (נטו) · % שהבנק מכיר</h3>' + inp('incSalary', 'שכר נטו', '') + inp('incSalaryPct', '%', '100') + inp('incSelf', 'עצמאי — ממוצע שנתיים', '') + inp('incSelfPct', '%', '100') + inp('incRent', 'שכירות', '') + inp('incRentPct', '%', '80') + inp('incOther', 'קצבה / פנסיה / אחר', '') + inp('incOtherPct', '%', '100') +
+      inp('otherMonthly', 'החזרי הלוואות קיימות לחודש', '0') +
+      '<h3 class="sec full">תמהיל — סכום · ריבית % · שנים</h3>' + FC_TRACKS.map(([k, l]) => inp(k + '_a', l + ' — סכום', '') + inp(k + '_r', 'ריבית %', '') + inp(k + '_y', 'שנים', '30')).join('') +
+      '<h3 class="sec full">לכושר ההחזר</h3>' + inp('capRate', 'ריבית ממוצעת %', '5') + inp('capYears', 'שנים', '30');
+    if (r && r.mix) { const M = r.mix;
+      out = (M.total ? '<table class="kv"><tbody><tr><th>מסלול</th><td><b>סכום · ריבית · שנים → החזר</b></td></tr>' + M.tracks.map((x) => '<tr><th>' + esc(x.label) + ' <span class="hint">' + pc(x.share) + '</span></th><td dir="ltr">' + fmt0.format(x.amount) + ' · ' + x.ratePct + '% · ' + x.years + ' → <b>' + fmt2.format(x.monthly) + '</b></td></tr>').join('') +
+        '<tr><th>סה״כ הלוואה</th><td>' + m0(M.total) + '</td></tr><tr><th>החזר חודשי ראשון</th><td>' + m2(M.monthly) + '</td></tr><tr><th>סה״כ תשלומים (בלי מדד)</th><td>' + m0(M.totalPaid) + ' <span class="hint">ריבית ' + fmt0.format(M.interest) + '</span></td></tr></tbody></table>' : '<p class="hint">לא הוזן תמהיל.</p>') +
+        (M.checks.length ? '<h3 class="sec">בדיקות בנק ישראל</h3><ul style="margin:0;padding-inline-start:18px">' + M.checks.map(chk).join('') + '</ul>' : '') +
+        '<h3 class="sec">הכנסה מוכרת</h3>' + (r.income.rows.length ? kv(r.income.rows.map((x) => [esc(x.label), m2(x.recognized), fmt2.format(x.monthly) + ' × ' + pc(x.pct)]).concat([['סה״כ מוכרת', m2(r.income.total)]])) : '<p class="hint">לא הוזנו הכנסות.</p>') +
+        (r.income.total ? '<h3 class="sec">כושר החזר</h3>' + kv(r.cap.map((x) => ['ביחס החזר ' + pc(x.pti), m0(x.max), 'החזר אפשרי ' + fmt2.format(x.payment) + ' לחודש → ' + fmt0.format(x.byPti) + (x.byLtv != null ? ' · לפי אחוז מימון ' + fmt0.format(x.byLtv) : '') + (x.limitedBy === 'ltv' ? ' · מוגבל באחוז המימון' : '')])) : ''); }
+  }
+  return '<section class="card"><header><h2>🧮 מחשבונים</h2><span class="hint">מקדמי ' + ((r && r.year) || 2026) + ' — לאישור רו״ח · חישוב בלבד, לא נשמר</span></header>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' + FC_TABS.map(([k, l]) => '<button type="button" class="chip' + (k === t ? ' on' : '') + '" aria-pressed="' + (k === t) + '" data-act="fcTab" data-t="' + k + '">' + l + '</button>').join('') + '</div>' +
+    '<div class="form">' + form + '</div><div class="row" style="gap:8px;margin:8px 0"><button class="btn small primary" data-act="fcRun">חשב</button>' + (r && r.error ? '<span class="hint" style="color:var(--open)">' + esc(r.error) + '</span>' : '') + '</div>' + out + '</section>';
+}
 /* ══ דוח רווח והפסד של רו"ח (דן 22/12) — על נייר המכתבים של רואה החשבון של המשרד, נשלח אליו לחתימה (קוד לנייד שלו + עמוד תיעוד).
    בלי חותמת כתמונה ובלי סימנים של תוכנה / גוף אחר. החישוב והעמוד בשרת: lib/rules/cpa-pnl.ts · /api/crm/cpa-pnl ══ */
 function cpaDraft(c) {
@@ -3759,6 +3806,7 @@ function clientTools(c, w) {
     ai() && { k: 'ai', t: 'ניתוחי Claude', body: ai },
     inst() && { k: 'inst', t: 'פעימות שכ״ט', body: inst },
     fin && { k: 'submit', t: '📋 הגשה לגוף', body: () => submitCard(c) },
+    window.__harelServer && { k: 'fcalc', t: '🧮 מחשבונים', body: () => fcCard(c) },
     window.__harelServer && w && S.canTask && { k: 'cpapnl', t: '📊 רווח והפסד (רו״ח)', body: () => cpaPnlCard(c) },
     { k: 'mail', t: 'מיילים וקבצים', body: () => mailCard(c) },
   ].filter(Boolean), sel = T.find((x0) => x0.k === cur);
@@ -6769,6 +6817,8 @@ function vForms() {
   return head + pick + body;
 }
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'plQ' || !$('plLib') || e.target.closest('#scrim')) return; S.plLib = S.plLib || {}; S.plLib.q = e.target.value; const pos = e.target.selectionStart; $('plLib').innerHTML = pdfLibView(S.plLib, 'lib'); const q = $('plQ'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } });
+document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.fc; if (!k) return; const [cid, f] = k.split('|'), c = S.clients.get(cid); if (c) fcState(c).v[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
+document.addEventListener('change', (e) => { const k = e.target && e.target.dataset && e.target.dataset.fc; if (!k || e.target.tagName !== 'SELECT' && e.target.type !== 'checkbox') return; const [cid, f] = k.split('|'), c = S.clients.get(cid); if (c) fcState(c).v[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
 document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.cpa; if (!k) return; const [cid, f] = k.split('|'), c = S.clients.get(cid); if (c) cpaDraft(c)[f] = e.target.value; });
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'signNotes') return; const sc = signSubject(); if (!sc) return; const f = ((S.signForm = S.signForm || {})[sc.id] = S.signForm[sc.id] || {}); f.notes = e.target.value; f.open = true; });
 document.addEventListener('change', (e) => { if (!e.target || e.target.id !== 'formsSubj') return; if (e.target.value === '__ext') { e.target.value = ''; return extSubjForm(); } S.signForm = S.signForm || {}; go('forms', e.target.value || null); });
@@ -17913,6 +17963,11 @@ document.addEventListener('click', async (e) => {
       switch (d.act) {
         case 'newClient': return formClient(null);
         case 'cpaCopy': return copyText(d.u);
+        case 'fcTab': { if (!c) return; fcState(c).tab = d.t; return render(); }
+        case 'fcRun': { if (!c) return; const st = fcState(c);
+          try { const r = await fetch('/api/crm/fin-calc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: st.tab, input: st.v }) }); const j = await r.json().catch(() => ({}));
+            st.res[st.tab] = r.ok ? j : { error: j.message || 'לא חושב' }; } catch (e) { st.res[st.tab] = { error: 'השרת לא ענה' }; }
+          return render(); }
         case 'cpaPrev': case 'cpaSend': { if (!c) return; const send = d.act === 'cpaSend';
           if (send && !confirm('לשלוח את הדוח לחתימת רו״ח ' + ((S.settings.cpa || {}).name || '') + '?')) return;
           S.cpaRes = S.cpaRes || {}; S.cpaRes[c.id] = { msg: send ? 'שולח…' : 'מכין טיוטה…' }; render();
