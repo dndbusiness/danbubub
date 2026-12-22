@@ -65,3 +65,36 @@ describe('several CPAs', () => {
     expect(h).toContain('10.00 %'); expect(h).toContain('(150)'); expect(h).toContain('-15.00 %'); expect(h).toContain('לשנה שנסתיימה ב')
   })
 })
+
+import { balanceTotals, balanceProblems, balanceHtml, letterProblems, letterHtml, crossCheck, type BalanceInput, type LetterInput } from '@/lib/rules/cpa-reports'
+describe('balance sheet + CPA letter + cross-check (22/12)', () => {
+  const bal: BalanceInput = { businessName: 'עסק', idNumber: '000000018', date: '2025-12-31', audited: false,
+    currentAssets: [{ label: 'מזומנים', amount: 120000 }, { label: 'לקוחות', amount: 85000 }], fixedAssets: [{ label: 'ציוד, נטו', amount: 40000 }],
+    currentLiabilities: [{ label: 'ספקים', amount: 30000 }, { label: 'אשראי', amount: 20000 }], longTermLiabilities: [{ label: 'הלוואות', amount: 60000 }], equity: [{ label: 'הון בעלים', amount: 135000 }] }
+  it('balances to the shekel; unbalanced = explained', () => {
+    expect(balanceTotals(bal)).toMatchObject({ assets: 245000, liabEq: 245000, diff: 0 })
+    expect(balanceProblems(bal, cpa)).toEqual([])
+    expect(balanceProblems({ ...bal, equity: [{ label: 'הון', amount: 100000 }] }, cpa)[0]).toMatch(/לא מאוזן.*35,000/)
+  })
+  it('unaudited is marked; audited = opinion page first, with the signature', () => {
+    const u = balanceHtml(bal, cpa, meta)
+    expect(u).toContain('מאזן (לא מבוקר) ליום 31/12/2025'); expect(u).toContain('לא בוקר ולא נסקר'); expect(u).not.toContain('דוח רואה החשבון המבקר')
+    const a = balanceHtml({ ...bal, audited: true }, cpa, meta)
+    expect(a.indexOf('דוח רואה החשבון המבקר')).toBeLessThan(a.indexOf('נכסים שוטפים'))
+    expect(a.match(/class="sig"/g)?.length).toBe(1); expect(a).toContain('עמוד 2 מתוך 2'); expect(a).not.toMatch(/<img/i)
+  })
+  const let_: LetterInput = { to: 'בנק לדוגמה', businessName: 'עסק', idNumber: '000000018', basis: 'filed', date: '2026-12-22', years: [{ year: 2025, turnover: 374050, profit: 359699 }] }
+  it('letter: fields + text', () => {
+    expect(letterProblems(let_, cpa)).toEqual([])
+    expect(letterProblems({ ...let_, to: '', years: [] }, cpa)).toEqual(expect.arrayContaining(['חסר למי האישור (לכבוד)', 'בין שנה אחת לחמש שנים']))
+    const h = letterHtml(let_, cpa, meta); expect(h).toContain('הדוחות שהוגשו למס הכנסה'); expect(h).toContain('374,050'); expect(h).toContain('לכבוד<br><b>בנק לדוגמה')
+  })
+  it('cross-check: P&L vs VAT vs letter, same client and year', () => {
+    const pnl = { kind: 'pnl' as const, input: { businessName: 'ע', ownerName: 'ב', idNumber: '1', from: '2025-01-01', to: '2025-12-31', revenue: [{ label: 'הכנסות', amount: 374050 }], openingInv: 0, purchases: [], closingInv: 0, expenses: [{ label: 'א', amount: 14351 }] } }
+    const vat = { kind: 'vat' as const, input: { businessName: 'ע', idNumber: '1', year: 2025, freq: 'bimonthly', rows: [{ period: '02/2025', taxable: 200000 }, { period: '04/2025', taxable: 174050 }] } }
+    expect(crossCheck('letter', let_, [pnl, vat])).toEqual([])
+    expect(crossCheck('letter', { ...let_, years: [{ year: 2025, turnover: 500000, profit: 359699 }] }, [pnl, vat])).toHaveLength(2)
+    expect(crossCheck('pnl', pnl.input, [{ ...vat, input: { ...vat.input, rows: [{ period: '02/2025', taxable: 100000 }] } }])[0]).toMatch(/שונות מסה"כ העסקאות/)
+    expect(crossCheck('pnl', pnl.input, [])).toEqual([])
+  })
+})

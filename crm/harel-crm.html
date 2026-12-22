@@ -3764,12 +3764,14 @@ function fcCard(c) {
 function cpaListC() { const st = S.settings || {}, L = (st.cpas || []).filter((x) => x && ((x.name || '').trim() || (x.license || '').trim())).map((x, i) => ({ ...x, id: x.id || 'cpa' + (i + 1) }));
   return L.length ? L : st.cpa && (st.cpa.name || '').trim() ? [{ ...st.cpa, id: st.cpa.id || 'cpa1' }] : []; }
 const cpaFor = (c) => { const L = cpaListC(); return L.find((x) => x.id === c.cpaId) || L[0] || null; };
-const CPA_KINDS = [['pnl', 'רווח והפסד'], ['vat', 'סיכום מע״מ'], ['payslip', 'תלוש שכר']];
+const CPA_KINDS = [['pnl', 'רווח והפסד'], ['balance', 'מאזן'], ['vat', 'סיכום מע״מ (אסנ״א)'], ['letter', 'אישור רו״ח'], ['payslip', 'תלוש שכר']];
 function cpaDraft(c) {
   const D = (S.cpaDraft = S.cpaDraft || {});
   if (!D[c.id]) { const y = new Date().getFullYear() - 1, m = new Date(); m.setDate(1); m.setMonth(m.getMonth() - 1);
     D[c.id] = { kind: 'pnl', pnl: { businessName: '', businessType: 'יחיד', ownerName: c.name || '', idNumber: c.idNumber || '', fileNumber: '', from: y + '-01-01', to: y + '-12-31', revenue: '', openingInv: '', purchases: '', closingInv: '', expenses: '' },
       vat: { businessName: '', idNumber: c.idNumber || '', year: String(y), freq: 'bimonthly', r: {} },
+      bal: { businessName: '', idNumber: c.idNumber || '', ownerName: c.name || '', businessType: 'יחיד', date: y + '-12-31', prevDate: '', currentAssets: '', fixedAssets: '', currentLiabilities: '', longTermLiabilities: '', equity: '', audited: 'no', emphasis: '' },
+      let: { to: '', businessName: '', idNumber: c.idNumber || '', ownerName: c.name || '', businessType: 'יחיד', basis: 'filed', date: new Date().toISOString().slice(0, 10), years: '' },
       ps: { month: String(m.getMonth() + 1).padStart(2, '0') + '/' + m.getFullYear(), employer: { name: '', companyId: '', deductionsFile: '', blFile: '', address: '' },
         employee: { name: c.name || '', idNumber: c.idNumber || '', number: '', address: c.address || '', startDate: '', jobPct: '1', department: '', maritalStatus: '', bank: '' },
         creditPoints: '2.25', workDays: '', workHours: '', payments: '', pensionFunds: '', voluntary: '', employerPension: '', employerHishtalmut: '', vacation: { prev: '', accrued: '', used: '' }, sick: { prev: '', accrued: '', used: '' } } }; }
@@ -3785,6 +3787,9 @@ const cpaPeriods = (d) => (d.freq === 'monthly' ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 function cpaInput(c, kind) {
   const D = cpaDraft(c);
   if (kind === 'vat') { const d = D.vat; return { businessName: d.businessName, idNumber: d.idNumber, year: d.year, freq: d.freq, rows: cpaPeriods(d).map((m) => ({ period: m + '/' + d.year, ...(d.r[m] || {}) })) }; }
+  if (kind === 'balance') { const d = D.bal, bl = (t) => cpaCols(t).map((a) => ({ label: a[0], amount: cpaN(a[1]), prev: a[2] == null || a[2] === '' ? null : cpaN(a[2]) }));
+    return { ...d, audited: d.audited === 'yes', prevDate: d.prevDate || '', currentAssets: bl(d.currentAssets), fixedAssets: bl(d.fixedAssets), currentLiabilities: bl(d.currentLiabilities), longTermLiabilities: bl(d.longTermLiabilities), equity: bl(d.equity) }; }
+  if (kind === 'letter') { const d = D.let; return { ...d, years: cpaCols(d.years).map((a) => ({ year: cpaN(a[0]), turnover: cpaN(a[1]), profit: cpaN(a[2]) })) }; }
   if (kind === 'payslip') { const d = D.ps;
     return { ...d, payments: cpaCols(d.payments).map((a) => a.length >= 3 ? { code: a[0], label: a[1], amount: a[2], taxValue: a[3] || 0 } : { label: a[0], amount: a[1] }), pensionFunds: cpaLines(d.pensionFunds), voluntary: cpaLines(d.voluntary),
       vacation: d.vacation.prev === '' && d.vacation.accrued === '' && d.vacation.used === '' ? undefined : d.vacation, sick: d.sick.prev === '' && d.sick.accrued === '' && d.sick.used === '' ? undefined : d.sick }; }
@@ -3804,6 +3809,22 @@ function cpaPnlCard(c) {
       ta('pnl.revenue', 'הכנסות — שורה לכל סעיף: תיאור ; סכום', 'הכנסות ; 374050') + inp('pnl.openingInv', 'מלאי פתיחה', N) + ta('pnl.purchases', 'קניות — תיאור ; סכום', 'קניות סחורה בארץ ; 60000', 2) + inp('pnl.closingInv', 'מלאי סגירה', N) +
       ta('pnl.expenses', 'הוצאות כלליות — תיאור ; סכום', 'ביטוח ; 1865\nהנהלת חשבונות ; 3500', 8);
     live = '<p class="row" style="gap:14px;flex-wrap:wrap;margin:8px 0">' + [['הכנסות', rev], ['עלות המכר', cogs], ['רווח נקי', net]].map(([t, v]) => '<span>' + t + ': <b dir="ltr">' + fmt0.format(v) + '</b></span>').join('') + '</p>' + (bad ? '<p class="hint" style="color:var(--open)">' + bad + ' שורות בלי סכום תקין (צריך "תיאור ; סכום").</p>' : '');
+  } else if (kind === 'balance') {
+    const i = cpaInput(c, 'balance'), S2 = (a) => a.reduce((s, l) => s + Math.round(l.amount || 0), 0), A = S2(i.currentAssets) + S2(i.fixedAssets), LE = S2(i.currentLiabilities) + S2(i.longTermLiabilities) + S2(i.equity);
+    const ph = 'תיאור ; סכום ; סכום בשנה הקודמת (לא חובה)';
+    form = inp('bal.businessName', 'שם העסק *') + inp('bal.idNumber', 'מספר עוסק / ח״פ *', 'dir="ltr" inputmode="numeric"') + inp('bal.ownerName', 'בעל העסק') + sel('bal.businessType', 'סוג העסק', [['יחיד', 'יחיד'], ['חברה', 'חברה'], ['שותפות', 'שותפות']]) +
+      inp('bal.date', 'תאריך המאזן *', 'type="date"') + inp('bal.prevDate', 'השוואה לתאריך (לא חובה)', 'type="date"') +
+      sel('bal.audited', 'ביקורת', [['no', 'לא מבוקר — נערך על סמך הנתונים'], ['yes', 'מבוקר — רואה החשבון ביקר בפועל']]) +
+      ta('bal.currentAssets', 'נכסים שוטפים — ' + ph, 'מזומנים ושווי מזומנים ; 120000\nלקוחות ; 85000', 3) + ta('bal.fixedAssets', 'רכוש קבוע, נטו', 'ציוד, נטו ; 40000', 2) +
+      ta('bal.currentLiabilities', 'התחייבויות שוטפות', 'ספקים ; 30000\nאשראי בנקאי לזמן קצר ; 20000', 3) + ta('bal.longTermLiabilities', 'התחייבויות לזמן ארוך', 'הלוואות מבנקים ; 60000', 2) +
+      ta('bal.equity', 'הון', 'הון בעלים ; 135000', 2) + (D.bal.audited === 'yes' ? ta('bal.emphasis', 'הפניית תשומת לב / הסתייגות (רואה החשבון, לא חובה)', '', 2) : '');
+    live = '<p class="row" style="gap:14px;flex-wrap:wrap;margin:8px 0">' + [['נכסים', A], ['התחייבויות והון', LE], ['הפרש', A - LE]].map(([t, v]) => '<span' + (t === 'הפרש' && v ? ' style="color:var(--open)"' : '') + '>' + t + ': <b dir="ltr">' + fmt0.format(v) + '</b></span>').join('') + '</p>' +
+      (D.bal.audited === 'yes' ? '<p class="hint" style="color:var(--open)">מבוקר: העמוד הראשון הוא דוח רואה החשבון המבקר בשמו. לסמן רק אם רואה החשבון ביקר בפועל — הוא יקבל את זה כתוב בבקשת החתימה.</p>' : '<p class="hint">יסומן "לא מבוקר" בכותרת.</p>');
+  } else if (kind === 'letter') {
+    form = inp('let.to', 'לכבוד * (בנק / גוף)') + inp('let.businessName', 'שם העסק *') + inp('let.idNumber', 'מספר עוסק / ח״פ *', 'dir="ltr" inputmode="numeric"') + inp('let.ownerName', 'בעל העסק') + sel('let.businessType', 'סוג העסק', [['יחיד', 'יחיד'], ['חברה', 'חברה'], ['שותפות', 'שותפות']]) +
+      sel('let.basis', 'על סמך', [['filed', 'הדוחות שהוגשו למס הכנסה'], ['audited', 'הדוחות הכספיים המבוקרים'], ['books', 'ספרי החשבונות']]) + inp('let.date', 'תאריך *', 'type="date"') +
+      ta('let.years', 'שנה ; מחזור ; רווח לפני מס (עד 5 שנים)', '2025 ; 374050 ; 359699', 4);
+    live = '<p class="hint">המערכת בודקת מול רווח והפסד ודיווחי המע״מ של אותו לקוח, ומה שלא תואם נכתב לרואה החשבון.</p>';
   } else if (kind === 'vat') {
     const d = D.vat;
     form = inp('vat.businessName', 'שם העסק *') + inp('vat.idNumber', 'מספר עוסק *', 'dir="ltr" inputmode="numeric"') + inp('vat.year', 'שנה *', 'dir="ltr" inputmode="numeric"') + sel('vat.freq', 'דיווח', [['bimonthly', 'דו-חודשי'], ['monthly', 'חודשי']]) +
@@ -3827,7 +3848,7 @@ function cpaPnlCard(c) {
     '<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">' + CPA_KINDS.map(([k, l]) => '<button type="button" class="chip' + (k === kind ? ' on' : '') + '" aria-pressed="' + (k === kind) + '" data-act="cpaKind" data-t="' + k + '">' + l + '</button>').join('') + '</div>' +
     '<div class="form">' + form + '</div>' + live +
     '<div class="row" style="gap:8px"><button class="btn small" data-act="cpaPrev">👁 טיוטה (PDF)</button><button class="btn small primary" data-act="cpaSend"' + (ok ? '' : ' disabled') + '>✍️ שלח לחתימת רו״ח</button></div>' +
-    (r ? '<p class="hint" role="status" style="margin-top:8px' + (r.error ? ';color:var(--open)' : '') + '">' + esc(r.error || r.msg || '') + '</p>' + (r.links || []).map((l) => '<p class="row" style="gap:6px"><input class="f" readonly dir="ltr" value="' + esc(l.url) + '" style="flex:1"><button class="btn small" data-act="cpaCopy" data-u="' + esc(l.url) + '">העתק קישור</button></p>').join('') : '') +
+    (r ? '<p class="hint" role="status" style="margin-top:8px' + (r.error ? ';color:var(--open)' : '') + '">' + esc(r.error || r.msg || '') + '</p>' + ((r.checks || []).length ? '<div class="notice warn" style="margin-top:6px"><b>בדיקה צולבת — לא תואם</b><span>' + r.checks.map(esc).join('<br>') + '</span></div>' : '') + (r.links || []).map((l) => '<p class="row" style="gap:6px"><input class="f" readonly dir="ltr" value="' + esc(l.url) + '" style="flex:1"><button class="btn small" data-act="cpaCopy" data-u="' + esc(l.url) + '">העתק קישור</button></p>').join('') : '') +
     '</section>';
 }
 function clientTools(c, w) {
@@ -18020,8 +18041,8 @@ document.addEventListener('click', async (e) => {
           S.cpaRes = S.cpaRes || {}; S.cpaRes[c.id] = { msg: send ? 'שולח…' : 'מכין טיוטה…' }; render();
           try {
             const r = await fetch('/api/crm/cpa-pnl', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, cpaId: cp.id || null, clientId: c.id, clientName: c.name, division: c.division || 'finance', input: cpaInput(c, kind), preview: !send }) });
-            if (!send && r.ok) { const u = URL.createObjectURL(await r.blob()); window.open(u, '_blank'); S.cpaRes[c.id] = { msg: 'הטיוטה נפתחה בלשונית חדשה (בלי חתימה — לא תקפה).' }; }
-            else { const j = await r.json().catch(() => ({})); S.cpaRes[c.id] = r.ok ? { msg: 'נשלח לחתימת רואה החשבון. כשיחתום — הדוח החתום יופיע בחתימות של הכרטיס.' + ((j.warnings || []).length ? ' ' + j.warnings.join(' · ') : ''), links: j.links } : { error: j.message || 'לא נשלח' }; }
+            if (!send && r.ok) { const ck = decodeURIComponent(r.headers.get('x-cross-check') || ''); const u = URL.createObjectURL(await r.blob()); window.open(u, '_blank'); S.cpaRes[c.id] = { msg: 'הטיוטה נפתחה בלשונית חדשה (בלי חתימה — לא תקפה).', checks: ck ? ck.split(' · ') : [] }; }
+            else { const j = await r.json().catch(() => ({})); S.cpaRes[c.id] = r.ok ? { msg: 'נשלח לחתימת רואה החשבון. כשיחתום — הדוח החתום יופיע בחתימות של הכרטיס.' + ((j.warnings || []).length ? ' ' + j.warnings.join(' · ') : ''), links: j.links, checks: j.checks || [] } : { error: j.message || 'לא נשלח' }; }
           } catch (e) { S.cpaRes[c.id] = { error: 'השרת לא ענה' }; }
           return render(); }
         case 'editClient': return formClient(c);
