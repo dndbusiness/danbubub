@@ -24,6 +24,7 @@ const idOk = (s: unknown) => typeof s === 'string' && /^[^/]{1,200}$/.test(s)
 async function gate(req: Request) {
   const s = await effectiveSession(req)
   if (!s) return { err: NextResponse.json({ code: 'unauthenticated', message: 'צריך להיכנס' }, { status: 401 }) }
+  if (s.r !== 'owner') return { err: NextResponse.json({ code: 'permission_denied', message: 'כלי רו״ח — רק דן' }, { status: 403 }) } /* דן 22/12: "כניסה — רק אני" */
   const st = await crmSettings() as Parameters<typeof sessionPerms>[1]
   if (!sessionPerms(s, st).includes('clients')) return { err: NextResponse.json({ code: 'permission_denied', message: 'אין הרשאה לכרטיסי לקוח' }, { status: 403 }) }
   return { s }

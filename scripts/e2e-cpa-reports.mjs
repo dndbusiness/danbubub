@@ -28,7 +28,7 @@ try {
   await page.evaluate(async (id) => { await write('clients/' + id, { id, name: 'לקוח דוחות Test', idNumber: '000000018', division: 'finance', product: 'nonbank_mortgage', status: 'open', stage: 'prospect', tags: [], log: [], createdAt: stamp(), updatedAt: stamp() }) }, CID)
   await page.waitForFunction((x) => S.clients.has(x), CID)
   await page.evaluate((id) => go('client', id), CID)
-  await page.click(`[data-ctool="${CID}|cpapnl"]`); await page.waitForSelector('[data-act="cpaSend"]')
+  await page.click(`[data-acctgo="${CID}"]`); await page.click('[data-accttool="cpa"]'); await page.waitForSelector('[data-act="cpaSend"]')
   assert(await page.isDisabled('[data-act="cpaSend"]') && /אין רואי חשבון במערכת/.test(await main()), 'בלי רואי חשבון — אי אפשר לשלוח')
   // הגדרות: שני רואי חשבון
   await page.evaluate(() => go('settings')); await page.waitForSelector('[data-act="cpaAdd"]')
@@ -40,7 +40,7 @@ try {
   const ids = await page.evaluate(() => S.settings.cpas.map((x) => x.id))
   assert(ids.length === 2 && ids[0] !== ids[1], 'שני רואי חשבון נשמרו, מזהה לכל אחד')
   // הכרטיס: בחירת השני
-  await page.evaluate((id) => go('client', id), CID); await page.waitForTimeout(300); if (!(await page.$(`[data-cpasel="${CID}"]`))) await page.click(`[data-ctool="${CID}|cpapnl"]`); await page.waitForSelector(`[data-cpasel="${CID}"]`)
+  await page.click('#tabs [data-tab="acct"]'); await page.selectOption('#acctClientSel', CID); await page.click('[data-accttool="cpa"]'); await page.waitForSelector(`[data-cpasel="${CID}"]`)
   await page.selectOption(`[data-cpasel="${CID}"]`, ids[1]); await page.waitForFunction(([id, v]) => S.clients.get(id).cpaId === v, [CID, ids[1]])
   assert(true, 'רואה החשבון נשמר בכרטיס הלקוח')
   // רווח והפסד

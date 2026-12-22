@@ -41,7 +41,9 @@ try {
   await page.evaluate(async (id) => { await write('clients/' + id, { id, name: 'ישראל לקוח Test', division: 'finance', product: 'nonbank_mortgage', status: 'open', stage: 'prospect', tags: [], log: [], createdAt: stamp(), updatedAt: stamp() }) }, CID)
   await page.waitForFunction((x) => S.clients.has(x), CID)
   await page.evaluate((id) => go('client', id), CID)
-  await page.click(`[data-ctool="${CID}|recon"]`); await page.waitForSelector('[data-act="rcRun"]')
+  assert(!(await page.$(`[data-ctool="${CID}|recon"]`)) && !(await page.$(`[data-ctool="${CID}|cpapnl"]`)), 'הכלים לא בכרטיס הלקוח — רק "🧾 כלי רו״ח ↗"')
+  await page.click(`[data-acctgo="${CID}"]`); await page.click('[data-accttool="recon"]'); await page.waitForSelector('[data-act="rcRun"]')
+  assert(await page.evaluate(() => !document.querySelector('#tabs [data-tab="acct"]').hidden && S.view.tab === 'acct'), 'מסך נפרד "כלי רו״ח" בתפריט, ללקוח שנבחר')
   assert(await page.isDisabled('[data-act="rcRun"]'), 'בלי דף בנק — אי אפשר להתאים')
   const pick = async (k, file) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-rcpick="${CID}|${k}"]`)]); await page.evaluate(() => render()); await fc.setFiles(file); await page.waitForFunction(([id, k]) => S.rc[id].files[k], [CID, k]) }
   await pick('bank', bankCsv); await pick('sales', salesCsv)
@@ -80,6 +82,11 @@ try {
   assert(!inSync, 'clientRecon לא נשלח בסנכרון לדפדפן')
   const list = await page.evaluate(async (id) => (await (await fetch('/api/crm/client-recon?client=' + id)).json()).recons, CID)
   assert(list.length === 1 && list[0].sum.missing === 0, 'ההתאמה נשמרה וחוזרת מהשרת')
+  // מנהל (לא דן) — המסך מוסתר והשרת דוחה את שלושת הכלים
+  const ctxA = await b.newContext(); await ctxA.addCookies([{ name: 'harel_crm_user', value: cookie('e2e-admin-' + RUN, 'admin', 'מנהל'), url: BASE }])
+  const pA = await ctxA.newPage(); await pA.goto(BASE + '/crm/login').catch(() => {})
+  const stA = await pA.evaluate(async (id) => [(await fetch('/api/crm/client-recon?client=' + id)).status, (await fetch('/api/crm/cpa-pnl', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, (await fetch('/api/crm/fin-calc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status], CID)
+  assert(stA.every((x) => x === 403), 'מנהל שאינו דן: התאמה / דוחות / מחשבונים = 403 (' + stA.join(',') + ')'); await ctxA.close()
   // עובד בלי הרשאת לקוחות
   const ctx2 = await b.newContext(); await ctx2.addCookies([{ name: 'harel_crm_user', value: cookie('e2e-nobody-' + RUN, 'center', 'אורח'), url: BASE }])
   const p2 = await ctx2.newPage(); await p2.goto(BASE + '/crm/login').catch(() => {})
