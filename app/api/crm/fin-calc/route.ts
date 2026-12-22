@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic'
 export async function POST(req: Request) {
   const s = await effectiveSession(req)
   if (!s) return NextResponse.json({ code: 'unauthenticated', message: 'צריך להיכנס' }, { status: 401 })
+  if (s.r !== 'owner') return NextResponse.json({ code: 'permission_denied', message: 'כלי רו״ח — רק דן' }, { status: 403 }) /* דן 22/12: "כניסה — רק אני" */
   if (!sessionPerms(s, await crmSettings()).includes('clients')) return NextResponse.json({ code: 'permission_denied', message: 'אין הרשאה' }, { status: 403 })
   const b = await req.json().catch(() => null) as { kind?: string; input?: Record<string, unknown> } | null
   const i = b?.input ?? {}, n = (k: string) => Number(String(i[k] ?? '').replace(/,/g, '')) || 0

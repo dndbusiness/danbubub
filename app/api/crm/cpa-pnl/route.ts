@@ -72,6 +72,7 @@ function parse(kind: ReportKind, i: Record<string, unknown>): { input: PnlInput 
 export async function POST(req: Request) {
   const s = await effectiveSession(req)
   if (!s) return NextResponse.json({ code: 'unauthenticated', message: 'צריך להיכנס' }, { status: 401 })
+  if (s.r !== 'owner') return NextResponse.json({ code: 'permission_denied', message: 'כלי רו״ח — רק דן' }, { status: 403 }) /* דן 22/12: "כניסה — רק אני" */
   const st = await crmSettings() as { cpa?: Partial<CpaProfile>; cpas?: Partial<CpaProfile>[] } & Parameters<typeof sessionPerms>[1]
   if (!sessionPerms(s, st).includes('clients')) return NextResponse.json({ code: 'permission_denied', message: 'אין הרשאה לכרטיסי לקוח' }, { status: 403 })
   const b = await req.json().catch(() => null) as { kind?: string; clientId?: string; clientName?: string; division?: string; cpaId?: string; input?: Record<string, unknown>; preview?: boolean } | null

@@ -1671,6 +1671,7 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
     <button role="tab" data-tab="wa" hidden>וואטסאפ</button>
     <button role="tab" data-tab="forms" hidden>טפסים</button>
     <button role="tab" data-tab="pdfedit" hidden>עורך PDF</button>
+    <button role="tab" data-tab="acct" hidden>כלי רו״ח</button>
     <span class="navgrp" aria-hidden="true">כסף</span>
     <button role="tab" data-tab="money">כספים</button>
     <button role="tab" data-tab="books">הנהלת חשבונות</button>
@@ -3917,9 +3918,6 @@ function clientTools(c, w) {
     ai() && { k: 'ai', t: 'ניתוחי Claude', body: ai },
     inst() && { k: 'inst', t: 'פעימות שכ״ט', body: inst },
     fin && { k: 'submit', t: '📋 הגשה לגוף', body: () => submitCard(c) },
-    window.__harelServer && { k: 'fcalc', t: '🧮 מחשבונים', body: () => fcCard(c) },
-    window.__harelServer && w && S.canTask && { k: 'cpapnl', t: '📊 דוחות רו״ח', body: () => cpaPnlCard(c) },
-    window.__harelServer && w && S.canTask && { k: 'recon', t: '🏦 התאמה לבנק', body: () => reconCard(c) },
     { k: 'mail', t: 'מיילים וקבצים', body: () => mailCard(c) },
   ].filter(Boolean), sel = T.find((x0) => x0.k === cur);
   /* דן 18/12 (המלצה 11): בהלוואה מהירה / רכב — כלי המשכנתא (שווי, מוכנות, ההגשות שלי, שמאים, תוכנית לקרן) מאחורי "עוד כלים ▸", בלחיצה אחת */
@@ -3928,6 +3926,7 @@ function clientTools(c, w) {
   return '<section class="card ctools"><div class="row ctrow" style="gap:6px;align-items:center"><b style="margin-inline-end:6px">ניתוחים וכלים</b>' +
     T1.map((x0) => '<button type="button" class="chip' + (x0.k === cur ? ' on' : '') + '" aria-pressed="' + (x0.k === cur) + '" data-ctool="' + esc(c.id) + '|' + x0.k + '">' + x0.t + (x0.n ? ' <span class="hint">' + x0.n + '</span>' : '') + '</button>').join('') +
     (nMore ? '<button type="button" class="chip" data-ctoolmore="' + esc(c.id) + '">' + (moreOn ? '◂ פחות' : 'עוד כלים ▸') + '</button>' : '') +
+    (S.isDan && window.__harelServer ? '<button type="button" class="chip" data-acctgo="' + esc(c.id) + '" title="דוחות רו״ח, התאמה לבנק ומחשבונים — במסך נפרד">🧾 כלי רו״ח ↗</button>' : '') +
     '<span class="hint grow" style="text-align:end">' + (sel ? 'לחיצה נוספת סוגרת' : 'בוחרים — והכלי נפתח כאן') + '</span></div></section>' + (sel ? sel.body() : '');
 }
 /* ══ סדר הגשה לכל גוף (דן 09/11: "שהמערכת תדע לעבוד לפי תהליך ההגשה של כל גוף — פלט שאפשר להעתיק ולהדביק לפי הסדר") ══
@@ -6940,6 +6939,7 @@ async function rcPatch(cid, body) { const R = rcSt(cid); R.err = '';
 document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-rcpick]'); if (!b) return;
   let i = document.getElementById('rcFilePick'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = 'rcFilePick'; i.accept = '.csv,.xlsx,.xls'; i.hidden = true; document.body.appendChild(i); }
   S.rcPick = b.dataset.rcpick; i.click(); });
+document.addEventListener('change', (e) => { if (!e.target || e.target.id !== 'acctClientSel') return; S.view = { tab: 'acct', clientId: e.target.value || null }; render(); });
 document.addEventListener('toggle', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rcdet; if (k) rcSt(k).textOpen = e.target.open; }, true);
 document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rctext; if (!k) return; const [cid, f] = k.split('|'); rcSt(cid).text[f] = e.target.value; });
 document.addEventListener('change', async (e) => { const t = e.target, d = t && t.dataset; if (!d) return;
@@ -7465,6 +7465,21 @@ function pdfEdit(o) {
   load();
 }
 /* מסך "עורך PDF" בתפריט (דן 31/10: "לא מוצא") — קובץ מהמחשב, או PDF מתיקיית לקוח בדרייב */
+/* 🧾 כלי רו״ח — מסך נפרד (דן 22/12: "כל הכלים … בלחצן נפרד ולא בתוך כרטיס לקוח כמו עורך PDF · כניסה — רק אני"):
+   דוחות רו״ח · התאמה לבנק · מחשבונים. הלקוח שנבחר = S.view.clientId, כך שהכרטיסים והפעולות שלהם עובדים כמו קודם. גם השרת: רק דן */
+const ACCT_TOOLS = [['cpa', '📊 דוחות רו״ח'], ['recon', '🏦 התאמה לבנק'], ['calc', '🧮 מחשבונים']];
+function vAcct() {
+  if (!S.isDan) return '<h1>כלי רו״ח</h1><p class="hint">רק דן.</p>';
+  if (!window.__harelServer) return '<h1>כלי רו״ח</h1><p class="hint">הכלים עובדים במערכת בשרת.</p>';
+  const cl = live(S.clients).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'he'));
+  const c = S.view.clientId && S.clients.get(S.view.clientId), tool = S.f.acctTool || 'cpa';
+  return '<div class="pghead"><h1>🧾 כלי רו״ח</h1><span class="hint">רק לך · דוחות לחתימת רואה החשבון, התאמה לבנק ומחשבונים — לכל לקוח</span></div>' +
+    '<section class="card"><div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="fl" style="min-width:240px;max-width:360px">לקוח<select class="f" id="acctClientSel"><option value="">— בחר לקוח —</option>' +
+      cl.map((x) => '<option value="' + esc(x.id) + '"' + (c && x.id === c.id ? ' selected' : '') + '>' + esc(x.name || '') + (['done', 'cancelled', 'lost', 'rejected'].includes(x.status) ? ' (' + (x.status === 'done' ? 'הסתיים' : 'סגור') + ')' : '') + '</option>').join('') + '</select></label>' +
+      '<button class="btn small" data-act="newClient">+ לקוח חדש</button>' + (c ? '<button class="btn small" data-client="' + esc(c.id) + '">לכרטיס הלקוח ↗</button>' : '') + '</div>' +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:10px">' + ACCT_TOOLS.map(([k, t]) => '<button type="button" class="chip' + (k === tool ? ' on' : '') + '" aria-pressed="' + (k === tool) + '" data-accttool="' + k + '">' + t + '</button>').join('') + '</div></section>' +
+    (!c ? '<p class="empty">בחר לקוח כדי להתחיל.</p>' : tool === 'recon' ? reconCard(c) : tool === 'calc' ? fcCard(c) : cpaPnlCard(c));
+}
 function vPdfEdit() {
   if (!formsOk()) return '<h1>עורך PDF</h1><p class="hint">עורך ה-PDF עובד במערכת בשרת.</p>';
   const cl = live(S.clients).filter((c) => inDiv(c) && !['cancelled', 'lost', 'rejected'].includes(c.status)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'he'));
@@ -13711,7 +13726,7 @@ function usersCard() {
     '<div class="row" style="margin-top:10px"><button class="btn small primary" type="submit">' + (ed ? 'שמור שינויים' : 'הוסף משתמש') + '</button>' + (ed ? '<button class="btn small ghost" type="button" data-edituser="">ביטול</button>' : '') + '</div>' +
     '<p class="hint">מנהל מערכת ושותף מקבלים את החברות של התפקיד. מוקד רואה רק לידים ומשימות שמשויכים אליו, בחברות שסימנת. ' + (S.role === 'admin_re' ? 'אתה יכול לפתוח משתמשים להר-אל השקעות בלבד.' : '') + '</p></form>';
   return vcExtList() + '<section class="card"><header><h2>משתמשים והרשאות</h2><span class="pill muted">' + shown.length + '</span></header>' + permMatrix(shown) +
-    (S.isDan ? '<div class="row" style="align-items:flex-end;margin:0 0 10px"><label class="fl">המייל של דן להתראות<input class="f" type="email" dir="ltr" id="ownerEmail" value="' + esc(S.settings.ownerEmail || '') + '"></label><label class="fl">הנייד של דן (קוד כניסה)<input class="f" dir="ltr" inputmode="tel" id="ownerPhone" value="' + esc(S.settings.ownerPhone || '') + '" placeholder="050-0000000"></label><label class="check" style="border:0;align-self:center" title="התראות דחופות, פתיחת יום וסגירת יום — כמו המיילים, מהוואטסאפ של העסק לנייד של דן"><input type="checkbox" id="waOwnerOn"' + (S.settings.waOwnerOff ? '' : ' checked') + '> עדכונים לנייד בוואטסאפ</label><label class="fl" style="max-width:150px">השלוחה של דן במרכזייה<input class="f" dir="ltr" id="ownerExt" list="dlVcExt" value="' + esc(S.settings.ownerExt || '') + '" placeholder="מזהה SIP"></label><label class="fl">מייל לקודי כניסה (למי שאין מייל משלו)<input class="f" type="email" dir="ltr" id="loginEmail" value="' + esc(S.settings.loginEmail || '') + '" placeholder="finance@harelinvest.co.il"></label><button class="btn small" data-act="ownerEmailSave">שמור</button></div>' + '<div style="margin:0 0 10px"><b>רואי החשבון</b> <span class="hint">כל לקוח מקבל רואה חשבון בכרטיס (📊 דוחות רו״ח); הדוחות יוצאים על נייר המכתבים שלו ונשלחים אליו לחתימה בקוד ב-SMS. רק דן משנה.</span>' + (S.cpaRows || (cpaListC().length ? cpaListC() : [{}])).map((x, n) => '<div class="row cparow" data-cpaid="' + esc(x.id || '') + '" style="align-items:flex-end;flex-wrap:wrap;margin-top:6px">' + [['name', 'שם', ''], ['license', 'מספר רישיון', 'dir="ltr"'], ['office', 'שם המשרד', ''], ['address', 'כתובת', ''], ['phone', 'נייד (קוד לחתימה)', 'dir="ltr" inputmode="tel"'], ['email', 'מייל', 'dir="ltr" type="email"']].map(([k, t, a]) => '<label class="fl" style="max-width:170px">' + t + '<input class="f" data-cpak="' + k + '" ' + a + ' value="' + esc(x[k] || '') + '"></label>').join('') + '</div>').join('') +
+    (S.isDan ? '<div class="row" style="align-items:flex-end;margin:0 0 10px"><label class="fl">המייל של דן להתראות<input class="f" type="email" dir="ltr" id="ownerEmail" value="' + esc(S.settings.ownerEmail || '') + '"></label><label class="fl">הנייד של דן (קוד כניסה)<input class="f" dir="ltr" inputmode="tel" id="ownerPhone" value="' + esc(S.settings.ownerPhone || '') + '" placeholder="050-0000000"></label><label class="check" style="border:0;align-self:center" title="התראות דחופות, פתיחת יום וסגירת יום — כמו המיילים, מהוואטסאפ של העסק לנייד של דן"><input type="checkbox" id="waOwnerOn"' + (S.settings.waOwnerOff ? '' : ' checked') + '> עדכונים לנייד בוואטסאפ</label><label class="fl" style="max-width:150px">השלוחה של דן במרכזייה<input class="f" dir="ltr" id="ownerExt" list="dlVcExt" value="' + esc(S.settings.ownerExt || '') + '" placeholder="מזהה SIP"></label><label class="fl">מייל לקודי כניסה (למי שאין מייל משלו)<input class="f" type="email" dir="ltr" id="loginEmail" value="' + esc(S.settings.loginEmail || '') + '" placeholder="finance@harelinvest.co.il"></label><button class="btn small" data-act="ownerEmailSave">שמור</button></div>' + '<div style="margin:0 0 10px"><b>רואי החשבון</b> <span class="hint">כל לקוח מקבל רואה חשבון (🧾 כלי רו״ח ← דוחות רו״ח); הדוחות יוצאים על נייר המכתבים שלו ונשלחים אליו לחתימה בקוד ב-SMS. רק דן משנה.</span>' + (S.cpaRows || (cpaListC().length ? cpaListC() : [{}])).map((x, n) => '<div class="row cparow" data-cpaid="' + esc(x.id || '') + '" style="align-items:flex-end;flex-wrap:wrap;margin-top:6px">' + [['name', 'שם', ''], ['license', 'מספר רישיון', 'dir="ltr"'], ['office', 'שם המשרד', ''], ['address', 'כתובת', ''], ['phone', 'נייד (קוד לחתימה)', 'dir="ltr" inputmode="tel"'], ['email', 'מייל', 'dir="ltr" type="email"']].map(([k, t, a]) => '<label class="fl" style="max-width:170px">' + t + '<input class="f" data-cpak="' + k + '" ' + a + ' value="' + esc(x[k] || '') + '"></label>').join('') + '</div>').join('') +
       '<div class="row" style="gap:8px;margin-top:6px"><button class="btn small" data-act="cpaAdd">+ רואה חשבון</button><button class="btn small primary" data-act="cpaSave">שמור</button></div></div>' : '') + '<p class="hint" style="margin:-4px 0 10px">שם משתמש וסיסמה למסך הכניסה, תפקיד וחברות. כדי להיכנס בכלל, כל אחד צריך גם שהדף ישותף איתו מחשבון Claude שלו (תפריט השיתוף) — מנהלי מערכת בהרשאת עריכה. הפרייבט נפתח רק בסיסמה של דן.</p>' +
     (shown.length ? '<div class="tlist">' + shown.map(row).join('') + '</div>' : '<p class="empty">אין משתמשים.</p>') + form + '</section>';
 }
@@ -17519,6 +17534,7 @@ function render() {
   const HIDE = { owner: [], admin: ['private'], admin_re: ['private', 'books'], partner: ['books', 'private', 'settings'], center: [...OWNER_TABS, 'service', 'clients'], team: OWNER_TABS };
   const hideT = S.can ? [...OWNER_TABS, 'day', 'clients', 'leads', 'tasks', 'service'].filter((t) => !S.can(t)) : HIDE[S.role] || OWNER_TABS;
   if (!formsOk()) hideT.push('forms', 'pdfedit');
+  if (!S.isDan || !window.__harelServer) hideT.push('acct'); /* דן 22/12: "כניסה — רק אני" */
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => { b.hidden = hideT.includes(b.dataset.tab); });
   { const lb = document.querySelector('#tabs [data-tab="lenders"]'); if (lb) lb.textContent = screenDiv('lendDiv') === 'realestate' && S.division !== 'all' ? 'יזמים' : S.division === 'all' && DIVS.filter(canSeeDiv).length > 1 ? 'גופים ויזמים' : 'גופים ומימון'; }
   $('divs').hidden = !(S.isOwner || S.isCenter) || (S.allowedDivs || DIVS).length < 2;
@@ -17530,7 +17546,7 @@ function render() {
   if (hideT.includes(S.view.tab) && !(['client', 'intake'].includes(S.view.tab) && S.can('clients')) && !(S.view.tab === 'lead' && S.can('leads'))) S.view.tab = 'day';
   applyBrand();
   document.body.classList.toggle('bn-money', S.can('money')); document.body.classList.toggle('bn-priv', S.can('private'));
-  const V = { day: () => approvalsCard() + myDecisionsCard() + vDay(), home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, service: vService, reports: vReports, settings: vSettings };
+  const V = { day: () => approvalsCard() + myDecisionsCard() + vDay(), home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, acct: vAcct, service: vService, reports: vReports, settings: vSettings };
   const active = document.activeElement && document.activeElement.id, pos = active && document.activeElement.selectionStart;
   const KEEP = ['planNotes', 'planReq', 'planChatUrl'], keep = KEEP.map((id) => $(id) ? [id, $(id).value] : null).filter(Boolean); /* טיוטה שבהקלדה לא נדרסת ברינדור */
   const ikA = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ik, ikV = ikA && document.activeElement.value, ikP = ikA && (() => { try { return document.activeElement.selectionStart; } catch (e) { return null; } })();
@@ -17898,6 +17914,8 @@ document.addEventListener('click', async (e) => {
     if (d.jqskip) { await write('waJourneyQ/' + d.jqskip, { status: 'skipped', skippedAt: stamp(), skippedBy: S.me.id }, 'update'); return toast('דולג'); }
     if (d.waopen) { S.f.waCur = d.waopen; S.f.leadView = 'wa'; return go('leads'); }
     if (d.readymode) { const [cid, k] = d.readymode.split('|'); S.f.readyMode = { ...(S.f.readyMode || {}), [cid]: k }; return render(); }
+    if (d.acctgo) { if (!S.isDan) return; S.view = { tab: 'acct', clientId: d.acctgo }; try { location.hash = 'acct'; } catch (e) {} render(); return window.scrollTo({ top: 0 }); }
+    if (d.accttool) { S.f.acctTool = d.accttool; return render(); }
     if (d.mysubspdf) { const c = S.clients.get(d.mysubspdf); if (c) return mySubsPdf(c); return; }
     if (d.subdashp) { S.f.subDashP = d.subdashp; S.f.subDash = null; return render(); }
     if (d.subdashclose) { S.f.subDash = null; return render(); }
