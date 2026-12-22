@@ -3774,8 +3774,8 @@ function cpaDraft(c) {
       bal: { businessName: '', idNumber: c.idNumber || '', ownerName: c.name || '', businessType: 'יחיד', date: y + '-12-31', prevDate: '', currentAssets: '', fixedAssets: '', currentLiabilities: '', longTermLiabilities: '', equity: '', audited: 'no', emphasis: '' },
       let: { to: '', businessName: '', idNumber: c.idNumber || '', ownerName: c.name || '', businessType: 'יחיד', basis: 'filed', date: new Date().toISOString().slice(0, 10), years: '' },
       ps: { month: String(m.getMonth() + 1).padStart(2, '0') + '/' + m.getFullYear(), employer: { name: '', companyId: '', deductionsFile: '', blFile: '', address: '' },
-        employee: { name: c.name || '', idNumber: c.idNumber || '', number: '', address: c.address || '', startDate: '', jobPct: '1', department: '', maritalStatus: '', bank: '' },
-        creditPoints: '2.25', workDays: '', workHours: '', payments: '', pensionFunds: '', voluntary: '', employerPension: '', employerHishtalmut: '', vacation: { prev: '', accrued: '', used: '' }, sick: { prev: '', accrued: '', used: '' } } }; }
+        employee: { name: c.name || '', idNumber: c.idNumber || '', number: '', address: c.address || '', startDate: '', jobPct: '100', department: '', maritalStatus: '', bank: '' },
+        creditPoints: '2.25', workDays: '', workHours: '', payments: '', pensionFunds: '', voluntary: '', employerPension: '', employerHishtalmut: '', employerSeverance: '', ytdPrev: { gross: '', taxValues: '', incomeTax: '', bl: '', health: '', net: '' }, vacation: { prev: '', accrued: '', used: '' }, sick: { prev: '', accrued: '', used: '' } } }; }
   return D[c.id];
 }
 const cpaGet = (o, path) => path.split('.').reduce((x, k) => (x == null ? x : x[k]), o);
@@ -3828,7 +3828,7 @@ function cpaInput(c, kind) {
     return { ...d, audited: d.audited === 'yes', prevDate: d.prevDate || '', currentAssets: bl(d.currentAssets), fixedAssets: bl(d.fixedAssets), currentLiabilities: bl(d.currentLiabilities), longTermLiabilities: bl(d.longTermLiabilities), equity: bl(d.equity) }; }
   if (kind === 'letter') { const d = D.let; return { ...d, years: cpaCols(d.years).map((a) => ({ year: cpaN(a[0]), turnover: cpaN(a[1]), profit: cpaN(a[2]) })) }; }
   if (kind === 'payslip') { const d = D.ps;
-    return { ...d, payments: cpaCols(d.payments).map((a) => a.length >= 3 ? { code: a[0], label: a[1], amount: a[2], taxValue: a[3] || 0 } : { label: a[0], amount: a[1] }), pensionFunds: cpaLines(d.pensionFunds), voluntary: cpaLines(d.voluntary),
+    return { ...d, payments: cpaCols(d.payments).map((a) => a.length >= 3 ? { code: a[0], label: a[1], amount: a[2], taxValue: a[3] || 0, qty: a[4] || '', rate: a[5] || '' } : { label: a[0], amount: a[1] }), pensionFunds: cpaLines(d.pensionFunds), voluntary: cpaLines(d.voluntary),
       vacation: d.vacation.prev === '' && d.vacation.accrued === '' && d.vacation.used === '' ? undefined : d.vacation, sick: d.sick.prev === '' && d.sick.accrued === '' && d.sick.used === '' ? undefined : d.sick }; }
   const d = D.pnl; return { ...d, revenue: cpaLines(d.revenue), purchases: cpaLines(d.purchases), expenses: cpaLines(d.expenses), openingInv: cpaN(d.openingInv), closingInv: cpaN(d.closingInv) };
 }
@@ -3920,10 +3920,11 @@ function cpaPnlCard(c) {
   } else {
     form = '<h3 class="sec full">המעסיק</h3>' + inp('ps.employer.name', 'שם המעסיק *') + inp('ps.employer.companyId', 'מספר תאגיד / ח״פ', 'dir="ltr"') + inp('ps.employer.deductionsFile', 'תיק ניכויים *', 'dir="ltr" inputmode="numeric"') + inp('ps.employer.blFile', 'תיק ב״ל', 'dir="ltr"') + inp('ps.employer.address', 'כתובת') +
       '<h3 class="sec full">העובד</h3>' + inp('ps.employee.name', 'שם העובד *') + inp('ps.employee.idNumber', 'ת״ז *', 'dir="ltr" inputmode="numeric"') + inp('ps.employee.number', 'מספר עובד', 'dir="ltr"') + inp('ps.employee.address', 'כתובת') +
-      inp('ps.employee.startDate', 'תחילת עבודה', 'type="date"') + inp('ps.employee.jobPct', 'חלקיות משרה', N) + inp('ps.employee.department', 'מחלקה') + inp('ps.employee.maritalStatus', 'מצב משפחתי') + inp('ps.employee.bank', 'בנק / חשבון', 'dir="ltr"') +
+      inp('ps.employee.startDate', 'תחילת עבודה', 'type="date"') + inp('ps.employee.jobPct', 'חלקיות משרה (%)', N) + inp('ps.employee.department', 'מחלקה') + inp('ps.employee.maritalStatus', 'מצב משפחתי') + inp('ps.employee.bank', 'בנק / חשבון', 'dir="ltr"') +
       '<h3 class="sec full">החודש</h3>' + inp('ps.month', 'חודש * (MM/YYYY)', 'dir="ltr"') + inp('ps.creditPoints', 'נקודות זיכוי', N) + inp('ps.workDays', 'ימי עבודה', N) + inp('ps.workHours', 'שעות עבודה', N) +
-      ta('ps.payments', 'רכיבי תשלום — סמל ; תאור ; סכום ; שווי למס', '001 ; משכורת ; 20000\n046 ; שווי רכב ; 0 ; 5510', 5) + ta('ps.pensionFunds', 'ניכויי חובה לקופות (חלק העובד) — שם ; סכום', 'קרן פנסיה ; 1200', 3) + ta('ps.voluntary', 'ניכויי רשות — שם ; סכום', '', 2) +
-      inp('ps.employerPension', 'גמל מעסיק', N) + inp('ps.employerHishtalmut', 'קרה״ש מעסיק', N) +
+      ta('ps.payments', 'רכיבי תשלום — סמל ; תאור ; סכום ; שווי למס ; כמות ; תעריף', '001 ; משכורת ; 20000\n046 ; שווי רכב ; 0 ; 5510\n010 ; שעות נוספות 125% ; 1500 ; 0 ; 12 ; 125', 5) + ta('ps.pensionFunds', 'ניכויי חובה לקופות (חלק העובד) — שם ; סכום', 'קרן פנסיה ; 1200', 3) + ta('ps.voluntary', 'ניכויי רשות — שם ; סכום', '', 2) +
+      inp('ps.employerPension', 'גמל מעסיק', N) + inp('ps.employerHishtalmut', 'קרה״ש מעסיק', N) + inp('ps.employerSeverance', 'פיצויים מעסיק', N) +
+      '<h3 class="sec full">מצטבר מינואר עד החודש הקודם <span class="hint" style="font-weight:400">— ריק = מהתלושים הקודמים של העובד במערכת</span></h3>' + inp('ps.ytdPrev.gross', 'ברוטו', N) + inp('ps.ytdPrev.taxValues', 'שווי למס', N) + inp('ps.ytdPrev.incomeTax', 'מס הכנסה', N) + inp('ps.ytdPrev.bl', 'ביטוח לאומי', N) + inp('ps.ytdPrev.health', 'מס בריאות', N) + inp('ps.ytdPrev.net', 'נטו', N) +
       '<h3 class="sec full">חופשה / מחלה (ימים)</h3>' + inp('ps.vacation.prev', 'חופשה — יתרה קודמת', N) + inp('ps.vacation.accrued', 'צבירה', N) + inp('ps.vacation.used', 'ניצול', N) + inp('ps.sick.prev', 'מחלה — יתרה קודמת', N) + inp('ps.sick.accrued', 'צבירה', N) + inp('ps.sick.used', 'ניצול', N);
     live = '<p class="hint">מס הכנסה, ב״ל ובריאות מחושבים בשרת לפי מדרגות 2026 (חישוב חודשי). הסכומים והנטו בטיוטה.</p>';
   }

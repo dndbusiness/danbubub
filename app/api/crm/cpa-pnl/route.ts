@@ -8,7 +8,7 @@ import { createEnvelope } from '@/lib/sign/store'
 import { sql } from '@/lib/db'
 import {
   balanceHtml, balanceProblems, balanceTotals, crossCheck, letterHtml, letterProblems, LETTER_BASIS, type BalanceInput, type BalLine, type LetterBasis, type LetterInput, type PriorReport,
-  cpaOf, payslipCalc, payslipHtml, payslipProblems, pnlHtml, pnlProblems, pnlTotals, REPORT_LABEL, reportSignFields, vatHtml, vatProblems, vatReport,
+  cpaOf, payslipCalc, payslipHtml, payslipProblems, payslipYtdFrom, type PayslipYtd, pnlHtml, pnlProblems, pnlTotals, REPORT_LABEL, reportSignFields, vatHtml, vatProblems, vatReport,
   type CpaProfile, type PayslipInput, type PnlInput, type PnlLine, type ReportKind, type VatInput,
 } from '@/lib/rules/cpa-reports'
 
@@ -50,13 +50,14 @@ function parse(kind: ReportKind, i: Record<string, unknown>): { input: PnlInput 
     const ded = (a: unknown) => (Array.isArray(a) ? a : []).slice(0, 8).map((d: Record<string, unknown>) => ({ label: str(d.label, 60), amount: amt(d.amount) })).filter((d) => d.label && Number.isFinite(d.amount))
     const bal = (x: unknown) => { const b = o(x); return b.prev === undefined && b.accrued === undefined && b.used === undefined ? undefined : { prev: amt(b.prev) || 0, accrued: amt(b.accrued) || 0, used: amt(b.used) || 0 } }
     const optN = (v: unknown) => (v === '' || v == null || !Number.isFinite(amt(v)) ? undefined : amt(v))
+    const ytdOf = (x: unknown): PayslipYtd | undefined => { const y = o(x), k = ['gross', 'taxValues', 'incomeTax', 'bl', 'health', 'pension', 'net'] as const; if (!k.some((f) => optN(y[f]) !== undefined)) return undefined; const out = { months: optN(y.months) ?? 0 } as PayslipYtd; for (const f of k) out[f] = optN(y[f]) ?? 0; return out }
     const input: PayslipInput = {
       month: str(i.month, 7),
       employer: { name: str(E.name), companyId: str(E.companyId, 12), deductionsFile: str(E.deductionsFile, 12).replace(/\D/g, ''), blFile: str(E.blFile, 14), address: str(E.address) },
       employee: { name: str(W.name), idNumber: str(W.idNumber, 12).replace(/\D/g, ''), number: str(W.number, 10), address: str(W.address), startDate: str(W.startDate, 10), jobPct: optN(W.jobPct), department: str(W.department, 40), maritalStatus: str(W.maritalStatus, 20), bank: str(W.bank, 30) },
       creditPoints: optN(i.creditPoints), workDays: optN(i.workDays), workHours: optN(i.workHours),
-      payments: (Array.isArray(i.payments) ? i.payments : []).slice(0, 20).map((l: Record<string, unknown>) => ({ code: str(l.code, 4), label: str(l.label, 40), amount: amt(l.amount) || 0, taxValue: amt(l.taxValue) || 0 })).filter((l) => l.label),
-      pensionFunds: ded(i.pensionFunds), voluntary: ded(i.voluntary), employerPension: optN(i.employerPension), employerHishtalmut: optN(i.employerHishtalmut), vacation: bal(i.vacation), sick: bal(i.sick),
+      payments: (Array.isArray(i.payments) ? i.payments : []).slice(0, 20).map((l: Record<string, unknown>) => ({ code: str(l.code, 4), label: str(l.label, 40), amount: amt(l.amount) || 0, taxValue: amt(l.taxValue) || 0, qty: optN(l.qty), rate: optN(l.rate) })).filter((l) => l.label),
+      pensionFunds: ded(i.pensionFunds), voluntary: ded(i.voluntary), employerPension: optN(i.employerPension), employerHishtalmut: optN(i.employerHishtalmut), employerSeverance: optN(i.employerSeverance), ytdPrev: ytdOf(i.ytdPrev), vacation: bal(i.vacation), sick: bal(i.sick),
     }
     return { input, problems: (c) => payslipProblems(input, c), html: (c, m) => payslipHtml(input, c, m), title: `תלוש שכר ${input.month} — ${input.employee.name}`, totals: payslipCalc(input) }
   }
@@ -85,6 +86,7 @@ export async function POST(req: Request) {
   const prior = await sql<{ data: { kind: ReportKind; input: unknown; createdAt?: string } }[]>`
     select data from crm_docs where coll = 'cpaReports' and deleted_at is null and data->>'clientId' = ${b.clientId} order by seq desc limit 40`.catch(() => [])
   const checks = crossCheck(kind, parse(kind, b.input).input, prior.map((r) => r.data as PriorReport))
+  if (kind === 'payslip') { const P = R.input as PayslipInput; if (!P.ytdPrev) P.ytdPrev = payslipYtdFrom(prior.map((r) => r.data as PriorReport), P) } /* מצטבר מינואר: מהתלושים הקודמים של אותו עובד */
   if (!b.preview && !str(cpa.phone) && !str(cpa.email)) return NextResponse.json({ code: 'failed_precondition', message: 'חסר נייד או מייל של רואה החשבון — הגדרות ← רואי חשבון' }, { status: 412 })
   const reportId = kind + '-' + randomUUID().slice(0, 8), now = new Date()
   const html = R.html(cpa as CpaProfile, { reportId, preparedBy: s.l || s.k, createdAt: now.toISOString() })

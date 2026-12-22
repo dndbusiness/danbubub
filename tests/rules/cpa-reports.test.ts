@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { vatReport, vatProblems, vatHtml, payslipCalc, payslipProblems, payslipHtml, cpaList, cpaOf, reportSignFields, pnlHtml, type PayslipInput } from '@/lib/rules/cpa-reports'
+import { vatReport, vatProblems, vatHtml, payslipCalc, payslipProblems, payslipHtml, payslipYtdFrom, seniority, cpaList, cpaOf, reportSignFields, pnlHtml, type PayslipInput } from '@/lib/rules/cpa-reports'
 import { guardPerms } from '@/lib/crm/auth'
 
 const cpa = { name: 'רו"ח לדוגמה', license: '12345' }
@@ -40,7 +40,24 @@ describe('payslip', () => {
   })
   it('html: sections and net', () => {
     const h = payslipHtml(p, cpa, meta)
-    for (const t of ['תלוש שכר לחודש 08/2026', 'ניכויי חובה', 'ניכויי רשות', 'נתונים נוספים', 'חשבון חופשה', 'שכר נטו', 'לתשלום']) expect(h).toContain(t)
+    for (const t of ['תלוש שכר', 'לחודש אוגוסט 2026', 'ניכויי חובה', 'ניכויי רשות', 'נתונים נוספים', 'הפרשות מעסיק', 'מצטבר ינואר–אוגוסט 2026', 'חופשה (ימים)', 'שכר נטו', 'נטו לתשלום', 'כמות', 'תעריף', 'ותק']) expect(h).toContain(t)
+    expect(h).not.toContain('class="lh"><div><b>') /* בראש התלוש המעסיק, לא נייר המכתבים של רואה החשבון */
+    expect(h).toContain('הופק ע"י')
+  })
+  it('seniority to the end of the payslip month', () => {
+    expect(seniority('2022-03-01', '11/2026')).toBe('4 שנים ו-9 חודשים')
+    expect(seniority('2026-08-15', '08/2026')).toBe('חודש')
+    expect(seniority('2025-09-01', '08/2026')).toBe('שנה')
+    expect(seniority('', '08/2026')).toBe('')
+  })
+  it('year-to-date from earlier payslips of the same employee (one per month, same year)', () => {
+    const jan = { ...p, month: '01/2026' }, feb = { ...p, month: '02/2026' }, other = { ...p, month: '01/2026', employee: { name: 'x', idNumber: '999999998' } }
+    const y = payslipYtdFrom([{ kind: 'payslip', input: feb }, { kind: 'payslip', input: jan }, { kind: 'payslip', input: jan }, { kind: 'payslip', input: other }, { kind: 'payslip', input: { ...p, month: '09/2026' } }, { kind: 'pnl', input: {} }], p)!
+    expect(y.months).toBe(2)
+    expect(y.gross).toBe(110354)
+    expect(payslipYtdFrom([], p)).toBeUndefined()
+    const h = payslipHtml({ ...p, ytdPrev: y }, cpa, meta)
+    expect(h).toContain('165,531.00') /* ברוטו מצטבר = 3 חודשים */
   })
 })
 
