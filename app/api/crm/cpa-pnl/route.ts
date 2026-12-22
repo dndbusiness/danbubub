@@ -5,62 +5,90 @@ import { writeDoc } from '@/lib/crm/store'
 import { storeFile } from '@/lib/files'
 import { withPdfBrowser, withTimeout } from '@/lib/pdf'
 import { createEnvelope } from '@/lib/sign/store'
-import { cpaSignFields, pnlHtml, pnlProblems, pnlTotals, type CpaProfile, type PnlInput, type PnlLine } from '@/lib/rules/cpa-pnl'
+import {
+  cpaOf, payslipCalc, payslipHtml, payslipProblems, pnlHtml, pnlProblems, pnlTotals, REPORT_LABEL, reportSignFields, vatHtml, vatProblems, vatReport,
+  type CpaProfile, type PayslipInput, type PnlInput, type PnlLine, type ReportKind, type VatInput,
+} from '@/lib/rules/cpa-reports'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 120
 
 /**
- * דוח רווח והפסד של רו"ח (דן 22/12) — POST { clientId, clientName, division, input, preview? }.
- * preview: מחזיר את ה-PDF (טיוטה, בלי חתימה) לצפייה. אחרת: PDF → נשלח לחתימת רואה החשבון (מערכת החתימות, קוד לנייד / מייל שלו)
- * ונרשם ב-cpaReports. רק מי שיש לו את אזור הלקוחות. פרטי רואה החשבון — settings.cpa (דן מזין בהגדרות).
+ * דוחות רו"ח (דן 22/12) — POST { kind: pnl | vat | payslip, clientId, clientName, division, cpaId?, input, preview? }.
+ * preview: ה-PDF בלי חתימה (טיוטה). אחרת: PDF על נייר המכתבים של רואה החשבון של הלקוח → נשלח אליו לחתימה (קוד ב-SMS / מייל)
+ * ונרשם ב-cpaReports. רואי החשבון — settings.cpas (דן מזין בהגדרות; settings.cpa הישן = הראשון).
  */
-const lines = (a: unknown): PnlLine[] => (Array.isArray(a) ? a : []).slice(0, 40).map((l) => ({ label: String((l as PnlLine)?.label ?? '').trim().slice(0, 80), amount: Number((l as PnlLine)?.amount) }))
-  .filter((l) => l.label || l.amount)
+const str = (v: unknown, n = 120) => String(v ?? '').trim().slice(0, n)
+const amt = (v: unknown) => Number(String(v ?? '').replace(/,/g, ''))
+const lines = (a: unknown): PnlLine[] => (Array.isArray(a) ? a : []).slice(0, 40).map((l) => ({ label: str((l as PnlLine)?.label, 80), amount: amt((l as PnlLine)?.amount) })).filter((l) => l.label || l.amount)
+
+function parse(kind: ReportKind, i: Record<string, unknown>): { input: PnlInput | VatInput | PayslipInput; problems: (cpa: Partial<CpaProfile>) => string[]; html: (cpa: CpaProfile, m: { reportId: string; preparedBy: string; createdAt: string }) => string; title: string; totals: unknown } {
+  if (kind === 'vat') {
+    const input: VatInput = { businessName: str(i.businessName), idNumber: str(i.idNumber).replace(/\D/g, '').slice(0, 9), year: Math.trunc(amt(i.year)), freq: i.freq === 'monthly' ? 'monthly' : 'bimonthly',
+      rows: (Array.isArray(i.rows) ? i.rows : []).slice(0, 12).map((r: Record<string, unknown>) => ({ period: str(r.period, 7), taxable: amt(r.taxable) || 0, exempt: amt(r.exempt) || 0, zero: amt(r.zero) || 0, inputEquip: amt(r.inputEquip) || 0, inputOther: amt(r.inputOther) || 0 }))
+        .filter((r) => r.taxable || r.exempt || r.zero || r.inputEquip || r.inputOther) }
+    return { input, problems: (c) => vatProblems(input, c), html: (c, m) => vatHtml(input, c, m), title: `סיכום דיווחי מע״מ ${input.year} — ${input.businessName}`, totals: vatReport(input).total }
+  }
+  if (kind === 'payslip') {
+    const o = (x: unknown) => (x && typeof x === 'object' ? x : {}) as Record<string, unknown>, E = o(i.employer), W = o(i.employee)
+    const ded = (a: unknown) => (Array.isArray(a) ? a : []).slice(0, 8).map((d: Record<string, unknown>) => ({ label: str(d.label, 60), amount: amt(d.amount) })).filter((d) => d.label && Number.isFinite(d.amount))
+    const bal = (x: unknown) => { const b = o(x); return b.prev === undefined && b.accrued === undefined && b.used === undefined ? undefined : { prev: amt(b.prev) || 0, accrued: amt(b.accrued) || 0, used: amt(b.used) || 0 } }
+    const optN = (v: unknown) => (v === '' || v == null || !Number.isFinite(amt(v)) ? undefined : amt(v))
+    const input: PayslipInput = {
+      month: str(i.month, 7),
+      employer: { name: str(E.name), companyId: str(E.companyId, 12), deductionsFile: str(E.deductionsFile, 12).replace(/\D/g, ''), blFile: str(E.blFile, 14), address: str(E.address) },
+      employee: { name: str(W.name), idNumber: str(W.idNumber, 12).replace(/\D/g, ''), number: str(W.number, 10), address: str(W.address), startDate: str(W.startDate, 10), jobPct: optN(W.jobPct), department: str(W.department, 40), maritalStatus: str(W.maritalStatus, 20), bank: str(W.bank, 30) },
+      creditPoints: optN(i.creditPoints), workDays: optN(i.workDays), workHours: optN(i.workHours),
+      payments: (Array.isArray(i.payments) ? i.payments : []).slice(0, 20).map((l: Record<string, unknown>) => ({ code: str(l.code, 4), label: str(l.label, 40), amount: amt(l.amount) || 0, taxValue: amt(l.taxValue) || 0 })).filter((l) => l.label),
+      pensionFunds: ded(i.pensionFunds), voluntary: ded(i.voluntary), employerPension: optN(i.employerPension), employerHishtalmut: optN(i.employerHishtalmut), vacation: bal(i.vacation), sick: bal(i.sick),
+    }
+    return { input, problems: (c) => payslipProblems(input, c), html: (c, m) => payslipHtml(input, c, m), title: `תלוש שכר ${input.month} — ${input.employee.name}`, totals: payslipCalc(input) }
+  }
+  const input: PnlInput = {
+    businessName: str(i.businessName), ownerName: str(i.ownerName), businessType: str(i.businessType, 20) || undefined,
+    idNumber: String(i.idNumber ?? '').replace(/\D/g, '').slice(0, 9), fileNumber: str(i.fileNumber, 30) || undefined,
+    from: String(i.from ?? ''), to: String(i.to ?? ''),
+    revenue: lines(i.revenue), openingInv: amt(i.openingInv) || 0, purchases: lines(i.purchases), closingInv: amt(i.closingInv) || 0, expenses: lines(i.expenses),
+  }
+  return { input, problems: (c) => pnlProblems(input, c), html: (c, m) => pnlHtml(input, c, m), title: `דוח רווח והפסד — ${input.businessName} — ${input.from.slice(0, 7)} עד ${input.to.slice(0, 7)}`, totals: pnlTotals(input) }
+}
 
 export async function POST(req: Request) {
   const s = await effectiveSession(req)
   if (!s) return NextResponse.json({ code: 'unauthenticated', message: 'צריך להיכנס' }, { status: 401 })
-  const st = await crmSettings() as { cpa?: Partial<CpaProfile> } & Parameters<typeof sessionPerms>[1]
+  const st = await crmSettings() as { cpa?: Partial<CpaProfile>; cpas?: Partial<CpaProfile>[] } & Parameters<typeof sessionPerms>[1]
   if (!sessionPerms(s, st).includes('clients')) return NextResponse.json({ code: 'permission_denied', message: 'אין הרשאה לכרטיסי לקוח' }, { status: 403 })
-  const b = await req.json().catch(() => null) as { clientId?: string; clientName?: string; division?: string; input?: Record<string, unknown>; preview?: boolean } | null
+  const b = await req.json().catch(() => null) as { kind?: string; clientId?: string; clientName?: string; division?: string; cpaId?: string; input?: Record<string, unknown>; preview?: boolean } | null
   if (!b?.clientId || !/^[^/]{1,200}$/.test(b.clientId) || !b.input) return NextResponse.json({ code: 'invalid_argument', message: 'בקשה לא תקינה' }, { status: 400 })
-  const i = b.input
-  const input: PnlInput = {
-    businessName: String(i.businessName ?? '').trim().slice(0, 120), ownerName: String(i.ownerName ?? '').trim().slice(0, 120),
-    idNumber: String(i.idNumber ?? '').replace(/\D/g, '').slice(0, 9), fileNumber: String(i.fileNumber ?? '').trim().slice(0, 30) || undefined,
-    from: String(i.from ?? ''), to: String(i.to ?? ''),
-    revenue: lines(i.revenue), openingInv: Number(i.openingInv) || 0, purchases: lines(i.purchases), closingInv: Number(i.closingInv) || 0, expenses: lines(i.expenses),
-  }
-  const cpa = st.cpa ?? {}
-  const problems = pnlProblems(input, cpa)
+  const kind: ReportKind = b.kind === 'vat' || b.kind === 'payslip' ? b.kind : 'pnl'
+  const R = parse(kind, b.input), cpa = cpaOf(st, b.cpaId) ?? {}
+  const problems = R.problems(cpa)
   if (problems.length) return NextResponse.json({ code: 'invalid_argument', message: problems.join(' · '), problems }, { status: 422 })
-  if (!b.preview && !String(cpa.phone ?? '').trim() && !String(cpa.email ?? '').trim()) return NextResponse.json({ code: 'failed_precondition', message: 'חסר נייד או מייל של רואה החשבון — הגדרות ← רואה חשבון' }, { status: 412 })
-  const reportId = 'pnl-' + randomUUID().slice(0, 8), now = new Date()
-  const html = pnlHtml(input, cpa as CpaProfile, { reportId, preparedBy: s.l || s.k, createdAt: now.toISOString() })
+  if (!b.preview && !str(cpa.phone) && !str(cpa.email)) return NextResponse.json({ code: 'failed_precondition', message: 'חסר נייד או מייל של רואה החשבון — הגדרות ← רואי חשבון' }, { status: 412 })
+  const reportId = kind + '-' + randomUUID().slice(0, 8), now = new Date()
+  const html = R.html(cpa as CpaProfile, { reportId, preparedBy: s.l || s.k, createdAt: now.toISOString() })
   let bytes: Buffer
   try {
     bytes = await withPdfBrowser(async (browser) => {
       const ctx = await (await browser()).newContext({ locale: 'he-IL' })
       const page = await ctx.newPage()
       await page.setContent(html, { waitUntil: 'load', timeout: 20_000 })
-      return Buffer.from(await withTimeout(page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true, margin: { top: '0', bottom: '0', left: '0', right: '0' } }), 45_000, 'הפקת ה-PDF'))
+      return Buffer.from(await withTimeout(page.pdf({ printBackground: true, preferCSSPageSize: true, margin: { top: '0', bottom: '0', left: '0', right: '0' } }), 45_000, 'הפקת ה-PDF'))
     })
   } catch (e) {
     return NextResponse.json({ code: 'unavailable', message: 'הפקת ה-PDF נכשלה: ' + (e as Error).message }, { status: 503 })
   }
-  if (b.preview) return new NextResponse(new Uint8Array(bytes), { headers: { 'content-type': 'application/pdf', 'content-disposition': 'inline; filename="pnl-draft.pdf"', 'cache-control': 'no-store' } })
-  const title = `דוח רווח והפסד — ${input.businessName} — ${input.from.slice(0, 7)} עד ${input.to.slice(0, 7)}`.slice(0, 190)
+  if (b.preview) return new NextResponse(new Uint8Array(bytes), { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${kind}-draft.pdf"`, 'cache-control': 'no-store' } })
   const fileId = await storeFile(bytes, reportId + '.pdf', 'application/pdf', 'sign-source')
   const r = await createEnvelope({
-    clientDoc: b.clientId, clientName: String(b.clientName || input.ownerName).slice(0, 200), division: b.division === 'realestate' ? 'realestate' : 'finance',
-    title, template: '', category: 'general', templateKey: 'cpa-pnl', fields: {},
-    pdf: { fileId, fields: cpaSignFields() as never },
-    signers: [{ label: 'רואה החשבון', name: String(cpa.name), email: String(cpa.email ?? '').trim() || null, phone: String(cpa.phone ?? '').trim() || null, requireOtp: true }],
-    notes: 'נא לעבור על הדוח. החתימה מאשרת שהדוח נבדק על ידך.', sentBy: s.l || s.k, sentByKey: s.k,
+    clientDoc: b.clientId, clientName: str(b.clientName, 200) || REPORT_LABEL[kind], division: b.division === 'realestate' ? 'realestate' : 'finance',
+    title: R.title.slice(0, 190), template: '', category: 'general', templateKey: 'cpa-' + kind, fields: {},
+    pdf: { fileId, fields: reportSignFields(kind) as never },
+    signers: [{ label: 'רואה החשבון', name: String(cpa.name), email: str(cpa.email) || null, phone: str(cpa.phone) || null, requireOtp: true }],
+    notes: 'נא לעבור על הדוח. החתימה מאשרת שהדוח נבדק ואושר על ידך.', sentBy: s.l || s.k, sentByKey: s.k,
   }, now, new URL(req.url).origin)
   if ('error' in r) return NextResponse.json({ code: 'invalid_argument', message: r.error }, { status: 422 })
-  await writeDoc('cpaReports/' + reportId, 'set', { clientId: b.clientId, input, totals: pnlTotals(input), envelopeId: r.envelopeId, fileId, status: 'sent', createdAt: now.toISOString(), by: s.k },
-    { by: s.k, via: 'api:cpa-pnl' })
+  await writeDoc('cpaReports/' + reportId, 'set', { kind, clientId: b.clientId, cpaId: cpa.id ?? null, input: R.input, totals: R.totals, envelopeId: r.envelopeId, fileId, status: 'sent', createdAt: now.toISOString(), by: s.k },
+    { by: s.k, via: 'api:cpa-' + kind })
   return NextResponse.json({ ok: true, reportId, envelopeId: r.envelopeId, links: r.links, warnings: r.warnings })
 }

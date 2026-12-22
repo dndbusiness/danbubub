@@ -1,0 +1,67 @@
+import { describe, it, expect } from 'vitest'
+import { vatReport, vatProblems, vatHtml, payslipCalc, payslipProblems, payslipHtml, cpaList, cpaOf, reportSignFields, pnlHtml, type PayslipInput } from '@/lib/rules/cpa-reports'
+import { guardPerms } from '@/lib/crm/auth'
+
+const cpa = { name: 'רו"ח לדוגמה', license: '12345' }
+const meta = { reportId: 'r1', preparedBy: 'דן', createdAt: '2026-12-22T10:00:00Z' }
+
+describe('vat summary', () => {
+  const v = { businessName: 'עסק', idNumber: '000000018', year: 2026, freq: 'bimonthly' as const, rows: [{ period: '04/2026', taxable: 162455, inputOther: 6105 }, { period: '02/2026', taxable: 152352, inputOther: 7483 }] }
+  it('output vat per period, rounded; payable; totals', () => {
+    const r = vatReport(v)
+    expect(r.rows.map((x) => x.period)).toEqual(['02/2026', '04/2026'])
+    expect(r.rows[0]).toMatchObject({ vatOut: 27423, inputTotal: 7483, payable: 19940, salesIncl: 179775 })
+    expect(r.total).toMatchObject({ taxable: 314807, vatOut: 56665, inputTotal: 13588, payable: 43077 })
+  })
+  it('problems: other year, duplicate period', () => {
+    expect(vatProblems(v, cpa)).toEqual([])
+    expect(vatProblems({ ...v, rows: [...v.rows, { period: '02/2025', taxable: 1 }] }, cpa)).toContain('יש תקופה משנה אחרת')
+    expect(vatProblems({ ...v, rows: [...v.rows, { period: '02/2026', taxable: 1 }] }, cpa)).toContain('תקופה מופיעה פעמיים')
+  })
+  it('html: 12 months, landscape, letterhead', () => {
+    const h = vatHtml(v, cpa, meta)
+    expect(h).toContain('A4 landscape'); expect(h).toContain('12/2026'); expect(h).toContain('מ.ר. 12345'); expect(h).not.toMatch(/<img/i)
+  })
+})
+
+describe('payslip', () => {
+  const p: PayslipInput = { month: '08/2026', employer: { name: 'חברה', companyId: '510000000', deductionsFile: '910000000' }, employee: { name: 'עובד', idNumber: '000000018' },
+    payments: [{ label: 'משכורת', amount: 20000 }, { label: 'פרמיה', amount: 15177 }, { label: 'שווי רכב', amount: 0, taxValue: 5510 }, { label: 'בונוס', amount: 20000 }],
+    pensionFunds: [{ label: 'פנסיה', amount: 3300 }, { label: 'השתלמות', amount: 392.8 }] }
+  it('hand-calculated: tax by brackets, BL to ceiling, pension credit', () => {
+    const c = payslipCalc(p)
+    expect(c).toMatchObject({ gross: 55177, taxValues: 5510, taxable: 60687, blBase: 51910, bl: 3185.39, health: 2537.82, incomeTax: 18596.55, pension: 3692.8, marginal: 0.5 })
+    expect(c.net).toBe(Math.round((55177 - 18596.55 - 3185.39 - 2537.82 - 3692.8) * 100) / 100)
+  })
+  it('problems', () => {
+    expect(payslipProblems(p, cpa)).toEqual([])
+    expect(payslipProblems({ ...p, month: '13/2026' }, cpa)).toContain('חודש לא תקין (MM/YYYY)')
+    expect(payslipProblems({ ...p, employer: { ...p.employer, deductionsFile: '12' } }, cpa)).toContain('תיק ניכויים לא תקין')
+  })
+  it('html: sections and net', () => {
+    const h = payslipHtml(p, cpa, meta)
+    for (const t of ['תלוש שכר לחודש 08/2026', 'ניכויי חובה', 'ניכויי רשות', 'נתונים נוספים', 'חשבון חופשה', 'שכר נטו', 'לתשלום']) expect(h).toContain(t)
+  })
+})
+
+describe('several CPAs', () => {
+  it('list from cpas; legacy single cpa = first; pick by id', () => {
+    expect(cpaList({ cpa: { name: 'א', license: '1' } })).toEqual([{ name: 'א', license: '1', id: 'cpa1' }])
+    const st = { cpa: { name: 'ישן', license: '1' }, cpas: [{ id: 'y', name: 'יוסי', license: '2' }, { name: 'שאדי', license: '3' }] }
+    expect(cpaList(st).map((c) => c.id)).toEqual(['y', 'cpa2'])
+    expect(cpaOf(st, 'cpa2')?.name).toBe('שאדי')
+    expect(cpaOf(st, 'nope')?.name).toBe('יוסי')
+    expect(cpaOf({}, null)).toBeNull()
+  })
+  it('only Dan changes settings.cpas', () => {
+    const out = guardPerms({ cpas: [{ name: 'x', phone: '2' }], y: 1 }, { cpas: [{ name: 'x', phone: '1' }] } as never, { k: 'hadas', r: 'admin' } as never)
+    expect(out).toEqual({ y: 1, cpas: [{ name: 'x', phone: '1' }] })
+  })
+  it('sign fields per kind stay on the page', () => {
+    for (const k of ['pnl', 'vat', 'payslip'] as const) expect(reportSignFields(k).every((f) => f.y + f.h < 0.97 && f.x + f.w < 1)).toBe(true)
+  })
+  it('pnl: expense lines positive %, group total negative in parentheses', () => {
+    const h = pnlHtml({ businessName: 'ע', ownerName: 'ב', idNumber: '000000018', from: '2026-01-01', to: '2026-12-31', revenue: [{ label: 'הכנסות', amount: 1000 }], openingInv: 0, purchases: [], closingInv: 0, expenses: [{ label: 'א', amount: 100 }, { label: 'ב', amount: 50 }] }, cpa, meta)
+    expect(h).toContain('10.00 %'); expect(h).toContain('(150)'); expect(h).toContain('-15.00 %'); expect(h).toContain('לשנה שנסתיימה ב')
+  })
+})

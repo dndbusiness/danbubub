@@ -51,7 +51,7 @@ try {
   assert(/ביחס החזר 40%/.test(t) && /ביחס החזר 50%/.test(t), 'כושר החזר 40% / 50%')
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: false })
   await page.click(`[data-ctool="${CID}|cpapnl"]`); await page.waitForSelector('[data-act="cpaSend"]')
-  assert(await page.isDisabled('[data-act="cpaSend"]') && /חסרים פרטי רואה החשבון/.test(await main()), 'רווח והפסד: בלי פרטי רואה החשבון — אי אפשר לשלוח')
+  assert(await page.isDisabled('[data-act="cpaSend"]') && /אין רואי חשבון במערכת|חסרים פרטי רואה החשבון/.test(await main()), 'רווח והפסד: בלי פרטי רואה החשבון — אי אפשר לשלוח')
   await page.click(`[data-ctool="${CID}|fcalc"]`)
   await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300)
   assert(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 2, '390px בלי גלילה לרוחב')
