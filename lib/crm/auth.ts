@@ -30,7 +30,7 @@ export async function gateCookie(secure: boolean): Promise<string | null> {
 }
 
 export const USER_COOKIE = 'harel_crm_user'
-export const SESSION_DAYS = 14
+export const SESSION_DAYS = 30 /* דן 22/12: היה 14 — עובד נזרק מהמערכת כל שבועיים */
 export type CrmRole = 'owner' | 'admin' | 'admin_re' | 'partner' | 'center'
 export interface CrmSession { k: string; r: CrmRole; d: string[]; l: string; e: number }
 

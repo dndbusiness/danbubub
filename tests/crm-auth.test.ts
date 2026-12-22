@@ -205,8 +205,8 @@ describe('כניסה בקוד — למי ולאן (codeLoginFor)', () => {
     expect(codeLoginFor(st, 'nobody', 0)).toBeNull()
     expect(codeLoginFor({ users: [] }, '', 0)).toBeNull()
   })
-  it('הסשן ל-14 יום', () => {
-    expect(codeLoginFor(st, 'eden', 1000)?.session.e).toBe(1000 + 14 * 86400e3)
+  it('הסשן ל-30 יום (דן 22/12)', () => {
+    expect(codeLoginFor(st, 'eden', 1000)?.session.e).toBe(1000 + 30 * 86400e3)
   })
 })
 

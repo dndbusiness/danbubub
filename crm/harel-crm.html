@@ -13697,7 +13697,7 @@ function applyRole() {
 }
 function logout() { if (window.__crmLogout) { window.__crmLogout(); window.__crmSession = null; } setUnlocked(false); S.privUntil = 0; S.loginAs = null; try { sessionStorage.removeItem('harel-user'); } catch (e) {} render(); }
 function storedUnlock() { try { return Number(sessionStorage.getItem('harel-unlock') || 0); } catch (e) { return 0; } }
-/* בשרת: עוגיית הכניסה (14 יום, lib/crm/auth.ts) היא המנעול — בלי 8 שעות ובלי נעילה אחרי חוסר פעילות (דן, 19/10) */
+/* בשרת: עוגיית הכניסה (30 יום, lib/crm/auth.ts) היא המנעול — בלי 8 שעות ובלי נעילה אחרי חוסר פעילות (דן, 19/10) */
 function isLocked() { const lk = S.settings.lock; if (window.__crmLogin && '__crmSession' in window) return !window.__crmSession; if (!lk || !lk.hash) return false; return Date.now() > Math.max(S.unlockUntil || 0, storedUnlock()); }
 function setUnlocked(on) { S.unlockUntil = on ? Date.now() + UNLOCK_MS : 0; try { if (on) sessionStorage.setItem('harel-unlock', String(S.unlockUntil)); else sessionStorage.removeItem('harel-unlock'); } catch (e) {} }
 ['click', 'keydown', 'pointerdown'].forEach((ev) => document.addEventListener(ev, () => { lastAct = Date.now(); }, true));
@@ -13707,7 +13707,7 @@ const lockForm = (id, title, lede) => '<section class="card lockcard"><h1>' + ti
   '<input class="f grow" type="password" id="' + id + 'Pw" autocomplete="current-password" aria-label="סיסמה" placeholder="סיסמה"><button class="btn primary" type="submit">כניסה</button></form>' +
   '<p id="' + id + 'Err" class="hint" style="color:var(--open)" role="alert"></p>' + (id === 'lockForm' && window.__crmCode ? codeBox() : '') + '</section>';
 /* כניסה בקוד לנייד / למייל (דן, 19/10) — השם מהשדה למעלה; דן — ריק */
-const codeBox = () => '<div class="codebox" style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px"><p class="hint" style="margin:0 0 8px">או בלי סיסמה: כותבים שם משתמש למעלה ← "שלחו לי קוד" (SMS / וואטסאפ / מייל). נשארים מחוברים 14 יום.</p>' +
+const codeBox = () => '<div class="codebox" style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px"><p class="hint" style="margin:0 0 8px">או בלי סיסמה: כותבים שם משתמש למעלה ← "שלחו לי קוד" (SMS / וואטסאפ / מייל). נשארים מחוברים 30 יום.</p>' +
   '<div class="row"><button class="btn" type="button" data-code="send">שלחו לי קוד</button><input class="f" id="codeIn" inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-label="קוד" placeholder="הקוד (6 ספרות)" value="' + esc(S.codeVal || '') + '" style="max-width:170px;direction:ltr;text-align:center"><button class="btn primary" type="button" data-code="go">כניסה בקוד</button></div>' +
   '<p id="codeMsg" class="hint" role="status"' + (S.codeMsg && S.codeMsg.bad ? ' style="color:var(--open)"' : '') + '>' + esc((S.codeMsg && S.codeMsg.t) || '') + '</p></div>';
 /* המסך מצויר מחדש כשמגיע עדכון מהשרת — מה שהוקלד במסך הכניסה נשמר */

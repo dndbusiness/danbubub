@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   /* עובד בלי חבר צוות — נוצר עכשיו, כדי שיופיע בשמו (S.me) ולא כדן. כשל כאן לא חוסם כניסה. */
   await ensureMember(s).catch(() => {})
   const res = NextResponse.json({ key: s.k, role: s.r, divs: s.d, label: s.l })
-  const secure = new URL(req.url).protocol === 'https:', gc = await gateCookie(secure)
+  const secure = new URL(req.url).protocol === 'https:', gc = s.r === 'owner' ? await gateCookie(secure) : null /* דן 22/12: שער המשרד (מערכת הכספים) — רק לדן */
   res.headers.append('set-cookie', sessionCookie(s, secure))
   if (gc) res.headers.append('set-cookie', gc) /* הכניסה הרגילה פותחת גם את שער המשרד — בלי מסך "קוד גישה" */
   return res

@@ -46,7 +46,7 @@ export async function GET(req: Request) {
     // seq מתקדם גם על מה שסונן — אחרת הדף היה מבקש אותו שוב ושוב
     const seq = all.reduce((m, c) => Math.max(m, c.seq), after) /* מה שנשלח שוב מהדקות האחרונות לא מחזיר אחורה */
     const res = NextResponse.json({ changes, seq, more, session: s ? { key: s.k, role: s.r, divs: s.d, perms } : null })
-    if (s && !gate) { const gc = await gateCookie(new URL(req.url).protocol === 'https:'); if (gc) res.headers.append('set-cookie', gc) }
+    if (s && s.r === 'owner' && !gate) { const gc = await gateCookie(new URL(req.url).protocol === 'https:'); if (gc) res.headers.append('set-cookie', gc) }
     return res
   } catch (e) {
     return NextResponse.json({ code: 'unavailable', message: (e as Error).message }, { status: 503 })
