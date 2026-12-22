@@ -26,12 +26,12 @@ describe('vat summary', () => {
 
 describe('payslip', () => {
   const p: PayslipInput = { month: '08/2026', employer: { name: 'חברה', companyId: '510000000', deductionsFile: '910000000' }, employee: { name: 'עובד', idNumber: '000000018' },
-    payments: [{ label: 'משכורת', amount: 20000 }, { label: 'פרמיה', amount: 15177 }, { label: 'שווי רכב', amount: 0, taxValue: 5510 }, { label: 'בונוס', amount: 20000 }],
-    pensionFunds: [{ label: 'פנסיה', amount: 3300 }, { label: 'השתלמות', amount: 392.8 }] }
+    payments: [{ label: 'משכורת', amount: 21000 }, { label: 'פרמיה', amount: 14000 }, { label: 'שווי רכב', amount: 0, taxValue: 4800 }, { label: 'בונוס', amount: 18000 }],
+    pensionFunds: [{ label: 'פנסיה', amount: 3000 }, { label: 'השתלמות', amount: 400 }] } /* נתונים סינתטיים */
   it('hand-calculated: tax by brackets, BL to ceiling, pension credit', () => {
     const c = payslipCalc(p)
-    expect(c).toMatchObject({ gross: 55177, taxValues: 5510, taxable: 60687, blBase: 51910, bl: 3185.39, health: 2537.82, incomeTax: 18596.55, pension: 3692.8, marginal: 0.5 })
-    expect(c.net).toBe(Math.round((55177 - 18596.55 - 3185.39 - 2537.82 - 3692.8) * 100) / 100)
+    expect(c).toMatchObject({ gross: 53000, taxValues: 4800, taxable: 57800, blBase: 51910, bl: 3185.39, health: 2537.82, incomeTax: 17222.95, pension: 3400, marginal: 0.47 })
+    expect(c.net).toBe(Math.round((53000 - 17222.95 - 3185.39 - 2537.82 - 3400) * 100) / 100)
   })
   it('problems', () => {
     expect(payslipProblems(p, cpa)).toEqual([])
@@ -54,10 +54,10 @@ describe('payslip', () => {
     const jan = { ...p, month: '01/2026' }, feb = { ...p, month: '02/2026' }, other = { ...p, month: '01/2026', employee: { name: 'x', idNumber: '999999998' } }
     const y = payslipYtdFrom([{ kind: 'payslip', input: feb }, { kind: 'payslip', input: jan }, { kind: 'payslip', input: jan }, { kind: 'payslip', input: other }, { kind: 'payslip', input: { ...p, month: '09/2026' } }, { kind: 'pnl', input: {} }], p)!
     expect(y.months).toBe(2)
-    expect(y.gross).toBe(110354)
+    expect(y.gross).toBe(106000)
     expect(payslipYtdFrom([], p)).toBeUndefined()
     const h = payslipHtml({ ...p, ytdPrev: y }, cpa, meta)
-    expect(h).toContain('165,531.00') /* ברוטו מצטבר = 3 חודשים */
+    expect(h).toContain('159,000.00') /* ברוטו מצטבר = 3 חודשים */
   })
 })
 

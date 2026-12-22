@@ -61,7 +61,7 @@ try {
   // תלוש
   await page.click('[data-act="cpaKind"][data-t="payslip"]'); await page.waitForSelector(`[data-cpa="${CID}|ps.employer.name"]`)
   await fill('ps.employer.name', 'חברה לדוגמה בע"מ'); await fill('ps.employer.deductionsFile', '910000000'); await fill('ps.month', '08/2026')
-  await fill('ps.payments', '001 ; משכורת ; 20000\n020 ; פרמיה ; 15177\n046 ; שווי רכב ; 0 ; 5510\n018 ; בונוס ; 20000'); await fill('ps.pensionFunds', 'קרן פנסיה ; 3300\nקרן השתלמות ; 392.80')
+  await fill('ps.payments', '001 ; משכורת ; 21000\n020 ; פרמיה ; 14000\n046 ; שווי רכב ; 0 ; 4800\n018 ; בונוס ; 18000'); await fill('ps.pensionFunds', 'קרן פנסיה ; 3000\nקרן השתלמות ; 400')
   r = await api({ kind: 'payslip', preview: true, clientId: CID, cpaId: ids[1], input: await input('payslip') })
   assert(r.status === 200 && r.type === 'application/pdf', 'טיוטת תלוש = PDF')
   r = await api({ kind: 'payslip', clientId: CID, clientName: 'לקוח דוחות Test', cpaId: ids[1], input: await input('payslip') })
