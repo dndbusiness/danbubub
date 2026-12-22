@@ -44,6 +44,20 @@ describe('payslip', () => {
     expect(h).not.toContain('class="lh"><div><b>') /* בראש התלוש המעסיק, לא נייר המכתבים של רואה החשבון */
     expect(h).toContain('הופק ע"י')
   })
+  it('cumulative tax: same salary every month = the monthly tax; a bonus month pays by the cumulative brackets', () => {
+    const base: PayslipInput = { ...p, payments: [{ label: 'משכורת', amount: 15000 }], pensionFunds: [{ label: 'פנסיה', amount: 900 }] }
+    const m = payslipCalc(base)
+    const prev = { months: 7, gross: 7 * 15000, taxValues: 0, incomeTax: 7 * m.incomeTax, bl: 0, health: 0, pension: 7 * 900, net: 0 }
+    const c = payslipCalc({ ...base, ytdPrev: prev })
+    expect(c.cumulative).toBe(true)
+    expect(Math.abs(c.incomeTax - m.incomeTax)).toBeLessThan(0.05)
+    expect(m.cumulative).toBe(false)
+    /* חודש עם בונוס: המצטבר מפזר אותו על המדרגות של 8 חודשים — פחות מס מהחישוב החודשי */
+    const bonus = { ...base, payments: [...base.payments, { label: 'בונוס', amount: 30000 }] }
+    expect(payslipCalc({ ...bonus, ytdPrev: prev }).incomeTax).toBeLessThan(payslipCalc(bonus).incomeTax)
+    const h = payslipHtml({ ...bonus, ytdPrev: { ...prev, funds: { 'פנסיה': 6300 } } }, cpa, meta)
+    for (const t of ['גילום', 'חישוב מצטבר', 'שכר מינימום לחודש', 'לא חויב מס', 'בעל שליטה', 'בסיס השכר', 'שכר מבוטח', '7,200.00']) expect(h).toContain(t)
+  })
   it('seniority to the end of the payslip month', () => {
     expect(seniority('2022-03-01', '11/2026')).toBe('4 שנים ו-9 חודשים')
     expect(seniority('2026-08-15', '08/2026')).toBe('חודש')
