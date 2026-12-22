@@ -27,7 +27,7 @@ const CPA_MSG = 'חסרים פרטי רואה החשבון (שם ומספר רי
 export interface SignBox { x: number; y: number; w: number; h: number }
 export const SIGN_BOX: Record<ReportKind, SignBox> = {
   pnl: { x: 0.07, y: 0.80, w: 0.36, h: 0.075 },
-  payslip: { x: 0.07, y: 0.82, w: 0.34, h: 0.07 },
+  payslip: { x: 0.06, y: 0.845, w: 0.26, h: 0.035 }, /* בתחתית, כמו בתלוש מתוכנה (דן 22/12) */
   vat: { x: 0.05, y: 0.74, w: 0.28, h: 0.10 },
   balance: { x: 0.07, y: 0.80, w: 0.36, h: 0.075 },
   letter: { x: 0.07, y: 0.72, w: 0.36, h: 0.075 },
@@ -44,7 +44,7 @@ export const cpaSignFields = () => reportSignFields('pnl')
 
 interface Meta { reportId: string; preparedBy: string; createdAt: string }
 /** עמוד: נייר המכתבים של רואה החשבון למעלה, תיבת החתימה, ושורת תחתית אחידה */
-function sheet(kind: ReportKind, cpa: CpaProfile, body: string, meta: Meta, landscape = false, extraPages: string[] = []): string {
+function sheet(kind: ReportKind, cpa: CpaProfile, body: string, meta: Meta, landscape = false, extraPages: string[] = [], opt: { noLetterhead?: boolean; footLeft?: string } = {}): string {
   const B = SIGN_BOX[kind], line = kind === 'vat' ? 0.04 : 0.026
   const W = landscape ? '297mm' : '210mm', H = landscape ? '210mm' : '297mm'
   const lh = `<div class="lh"><div><b>${esc(cpa.office || ('רו"ח ' + cpa.name))}</b><small>רו"ח ${esc(cpa.name)} · מ.ר. ${esc(cpa.license)}</small>${cpa.address ? `<small>${esc(cpa.address)}</small>` : ''}</div>
@@ -59,8 +59,8 @@ body{width:${W};font:10pt/1.4 'DejaVu Sans',Arial,sans-serif;color:#000}
 .sig{position:absolute;left:${B.x * 100}%;top:${B.y * 100}%;width:${B.w * 100}%;height:${(B.h + 0.02 + 2 * line) * 100}%;border:1px dashed #9aa;border-radius:2mm;font-size:8pt;color:#667;padding:1mm 2mm}
 .foot{position:absolute;bottom:6mm;left:14mm;right:14mm;font-size:7.5pt;color:#444;border-top:1px solid #bbb;padding-top:1.5mm;display:flex;justify-content:space-between;gap:6mm}
 </style></head><body>
-${[body, ...extraPages].map((pg, i) => `<div class="page">${lh}${pg}${i === 0 ? `<div class="sig">חתימת רו"ח ${esc(cpa.name)}</div>` : ''}
-<div class="foot"><span>הוכן ע"י ${esc(meta.preparedBy)} · ${dmy(meta.createdAt.slice(0, 10))} · מס׳ ${esc(meta.reportId)}${extraPages.length ? ` · עמוד ${i + 1} מתוך ${extraPages.length + 1}` : ''}</span><span>תקף רק עם חתימת רואה החשבון ועמוד התיעוד המצורף</span></div></div>`).join('')}
+${[body, ...extraPages].map((pg, i) => `<div class="page">${opt.noLetterhead ? '' : lh}${pg}${i === 0 ? `<div class="sig">חתימת רו"ח ${esc(cpa.name)}</div>` : ''}
+<div class="foot"><span>${opt.footLeft ? opt.footLeft + ' · ' : ''}הוכן ע"י ${esc(meta.preparedBy)} · ${dmy(meta.createdAt.slice(0, 10))} · מס׳ ${esc(meta.reportId)}${extraPages.length ? ` · עמוד ${i + 1} מתוך ${extraPages.length + 1}` : ''}</span><span>תקף רק עם חתימת רואה החשבון ועמוד התיעוד המצורף</span></div></div>`).join('')}
 </body></html>`
 }
 
@@ -180,7 +180,7 @@ table{width:269mm;margin:4mm 14mm 0;border-collapse:collapse;font-size:8.5pt}th,
 }
 
 /* ══ תלוש שכר ══ */
-export interface PayLine { code?: string; label: string; amount: number; taxValue?: number }
+export interface PayLine { code?: string; label: string; amount: number; taxValue?: number; qty?: number; rate?: number }
 export interface Deduction { label: string; amount: number }
 export interface PayslipInput {
   month: string // MM/YYYY
@@ -192,9 +192,12 @@ export interface PayslipInput {
   pensionFunds?: Deduction[]
   voluntary?: Deduction[]
   /** חלק המעביד לגמל ולקרן השתלמות — מוצג בנתונים הנוספים */
-  employerPension?: number; employerHishtalmut?: number
+  employerPension?: number; employerHishtalmut?: number; employerSeverance?: number
+  /** מצטבר מינואר עד החודש הקודם (ידני, או מהתלושים הקודמים במערכת — payslipYtdFrom) */
+  ytdPrev?: PayslipYtd
   vacation?: { prev: number; accrued: number; used: number }; sick?: { prev: number; accrued: number; used: number }
 }
+export interface PayslipYtd { months: number; gross: number; taxValues: number; incomeTax: number; bl: number; health: number; pension: number; net: number }
 export interface PayslipCalc {
   gross: number; taxValues: number; taxable: number; blBase: number
   incomeTax: number; bl: number; health: number; pension: number; mandatory: number; voluntary: number; net: number
@@ -230,40 +233,82 @@ export function payslipProblems(p: PayslipInput, cpa: Partial<CpaProfile> | null
   if (p.payments.length > 14) out.push('עד 14 רכיבי תשלום')
   return out
 }
+const HEB_MONTH = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
+/** ותק עד סוף חודש התלוש: "4 שנים ו-8 חודשים" */
+export function seniority(start: string | undefined, month: string): string {
+  if (!start || !DATE.test(start) || !/^\d{2}\/\d{4}$/.test(month)) return ''
+  const total = (Number(month.slice(3)) - Number(start.slice(0, 4))) * 12 + Number(month.slice(0, 2)) - Number(start.slice(5, 7)) + 1
+  if (total <= 0) return ''
+  const y = Math.floor(total / 12), m = total % 12
+  return [y ? (y === 1 ? 'שנה' : y + ' שנים') : '', m ? (m === 1 ? 'חודש' : m + ' חודשים') : ''].filter(Boolean).join(' ו-')
+}
+/** המצטבר עד החודש הקודם מהתלושים הקודמים במערכת: אותו עובד, אותה שנה, חודש אחד לכל חודש (האחרון שנשלח) */
+export function payslipYtdFrom(prior: PriorReport[], p: PayslipInput): PayslipYtd | undefined {
+  const id = String(p.employee?.idNumber ?? ''), yr = p.month.slice(3), mo = Number(p.month.slice(0, 2))
+  const seen = new Set<string>(), out: PayslipYtd = { months: 0, gross: 0, taxValues: 0, incomeTax: 0, bl: 0, health: 0, pension: 0, net: 0 }
+  for (const r of prior) {
+    if (r.kind !== 'payslip') continue
+    const i = r.input as PayslipInput
+    if (!i?.month || String(i.employee?.idNumber ?? '') !== id || i.month.slice(3) !== yr || Number(i.month.slice(0, 2)) >= mo || seen.has(i.month)) continue
+    seen.add(i.month)
+    const c = payslipCalc(i)
+    out.months++; out.gross += c.gross; out.taxValues += c.taxValues; out.incomeTax += c.incomeTax; out.bl += c.bl; out.health += c.health; out.pension += c.pension; out.net += c.net
+  }
+  if (!out.months) return undefined
+  for (const k of ['gross', 'taxValues', 'incomeTax', 'bl', 'health', 'pension', 'net'] as const) out[k] = r2(out[k])
+  return out
+}
+/**
+ * תלוש שכר בפריסה המקובלת בתוכנות שכר (דן 22/12: "התלוש צריך להתאים כמו כל תלוש אחר שיוצא מתוכנה"):
+ * המעסיק בראש התלוש (לא נייר המכתבים של רואה החשבון) · פרטי העובד בתאים · תשלומים עם כמות / תעריף / שווי למס ·
+ * ניכויי חובה ורשות · שורת סיכום · נתונים נוספים · הפרשות מעסיק · מצטבר מינואר · חופשה / מחלה.
+ * בלי שם / סמל / מספר רישום של תוכנה אחרת: בתחתית "הופק ע"י <משרד רואה החשבון>" וחתימתו (עמוד התיעוד מצורף).
+ */
 export function payslipHtml(p: PayslipInput, cpa: CpaProfile, meta: Meta): string {
   const c = payslipCalc(p), E = p.employer, W = p.employee
-  const box = (title: string, inner: string, cls = '') => `<div class="box ${cls}"><div class="bh">${esc(title)}</div>${inner}</div>`
-  const kv = (rows: [string, string][]) => rows.filter(([, v]) => v !== '').map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><span class="n">${esc(v)}</span></div>`).join('')
-  const pay = p.payments.map((l, i) => `<tr><td>${esc(l.code || String(i + 1).padStart(3, '0'))}</td><td>${esc(l.label)}</td><td class="n">${l.taxValue ? f2(num(l.taxValue)) : ''}</td><td class="n">${num(l.amount) ? f2(num(l.amount)) : ''}</td></tr>`).join('')
-  const ded = [['מס הכנסה', c.incomeTax], ['ביטוח לאומי', c.bl], ['מס בריאות', c.health], ...(p.pensionFunds ?? []).map((d) => [d.label, num(d.amount)] as [string, number])]
-    .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${f2(v as number)}</td></tr>`).join('')
+  const mi = Number(p.month.slice(0, 2)), yr = p.month.slice(3), monthName = (HEB_MONTH[mi - 1] ?? '') + ' ' + yr
+  const v = (x: number | undefined | null) => (x == null || !num(x) ? '' : f2(num(x)))
+  const qn = (x: number | undefined) => (x == null || !num(x) ? '' : (Math.round(num(x) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }))
+  const cellsRow = (a: [string, string][]) => a.map(([k, x]) => `<div class="c"><small>${esc(k)}</small><b>${x === '' ? '&nbsp;' : esc(x)}</b></div>`).join('')
+  const pad = (rows: string, have: number, want: number, cols: number) => rows + Array.from({ length: Math.max(0, want - have) }, () => `<tr>${'<td>&nbsp;</td>'.repeat(cols)}</tr>`).join('')
+  const kv = (rows: [string, string][]) => rows.map(([k, x]) => `<tr><td>${esc(k)}</td><td class="n">${x === '' ? '' : esc(x)}</td></tr>`).join('')
+  const pay = p.payments.map((l, i) => `<tr><td class="n">${esc(l.code || String(i + 1).padStart(3, '0'))}</td><td>${esc(l.label)}</td><td class="n">${qn(l.qty)}</td><td class="n">${v(l.rate)}</td><td class="n">${v(l.taxValue)}</td><td class="n">${v(l.amount)}</td></tr>`).join('')
+  const dedRows: [string, number][] = [['מס הכנסה', c.incomeTax], ['ביטוח לאומי', c.bl], ['מס בריאות', c.health], ...(p.pensionFunds ?? []).map((d) => [d.label, num(d.amount)] as [string, number])]
+  const ded = dedRows.map(([k, x]) => `<tr><td>${esc(k)}</td><td class="n">${f2(x)}</td></tr>`).join('')
   const vol = (p.voluntary ?? []).map((d) => `<tr><td>${esc(d.label)}</td><td class="n">${f2(num(d.amount))}</td></tr>`).join('')
-  const bal = (b?: { prev: number; accrued: number; used: number }) => b ? kv([['יתרה קודמת', f2(num(b.prev))], ['צבירה', f2(num(b.accrued))], ['ניצול', f2(num(b.used))], ['יתרה חדשה', f2(num(b.prev) + num(b.accrued) - num(b.used))]]) : '<div class="kv"><span>—</span></div>'
+  const netSalary = r2(c.gross - c.mandatory)
+  const Y = p.ytdPrev, ytd = (k: keyof PayslipYtd, cur: number) => f2(r2((Y ? num(Y[k]) : 0) + cur))
+  const bal = (b?: { prev: number; accrued: number; used: number }) => b ? [qn(b.prev) || '0', qn(b.accrued) || '0', qn(b.used) || '0', qn(num(b.prev) + num(b.accrued) - num(b.used)) || '0'] : ['', '', '', '']
+  const va = bal(p.vacation), si = bal(p.sick)
   const body = `<style>
-.ps{padding:3mm 12mm 0;font-size:8.6pt}.top{display:grid;grid-template-columns:1.4fr 1fr;gap:3mm}.box{border:1px solid #000;margin-top:2.5mm}.bh{background:#e6e6e6;border-bottom:1px solid #000;font-weight:700;text-align:center;padding:0.6mm}
-.kv{display:flex;justify-content:space-between;gap:3mm;padding:0.3mm 2mm}.in{padding:1mm 2mm}.g2{display:grid;grid-template-columns:1fr 1fr;column-gap:4mm}
-table{width:100%;border-collapse:collapse}th{background:#e6e6e6;border-bottom:1px solid #000;font-size:8pt;padding:0.6mm 1.5mm;text-align:right}td{padding:0.4mm 1.5mm}
-.mid{display:grid;grid-template-columns:1.7fr 1fr;gap:3mm}.tall{min-height:58mm}.tot{border-top:1px solid #000;font-weight:700}
-.bot{display:grid;grid-template-columns:1.6fr 1fr;gap:3mm}.net{font-size:11pt;font-weight:700;display:flex;justify-content:space-between;padding:2mm 3mm}
-h1{font-size:12pt;margin:0}
+.ps{padding:8mm 10mm 0;font-size:8.3pt}.ps b{font-weight:700}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;border:1.2px solid #000;padding:2.5mm 3mm}
+.hd .er b{font-size:12pt;display:block}.hd .er div{font-size:8pt}.hd .tt{text-align:left}.hd .tt b{font-size:14pt;display:block}.hd .tt div{font-size:10pt;font-weight:700}.hd .tt small{font-size:7.5pt}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid #000;border-top:0}.grid .c{border-left:1px solid #999;border-top:1px solid #999;padding:0.6mm 1.5mm;min-height:8.5mm}.grid .c:nth-child(6n){border-left:0}
+.grid small{display:block;font-size:6.8pt;color:#333}.grid b{font-size:8.3pt}
+.t{width:100%;border-collapse:collapse;border:1px solid #000}.t th{background:#e4e4e4;border-bottom:1px solid #000;font-size:7.6pt;padding:0.6mm 1.5mm;text-align:right}.t td{padding:0.35mm 1.5mm;border-left:1px solid #ccc}.t td:last-child{border-left:0}
+.t .tot td{border-top:1px solid #000;font-weight:700;background:#f2f2f2}.sec{margin-top:2.2mm}.two{display:grid;grid-template-columns:1fr 1fr;gap:2.5mm}.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:2.5mm}
+.sum{display:grid;grid-template-columns:repeat(5,1fr);border:1.2px solid #000;margin-top:2.2mm}.sum div{padding:1.2mm 2mm;border-left:1px solid #000;text-align:center}.sum div:last-child{border-left:0;background:#e4e4e4}
+.sum small{display:block;font-size:7pt}.sum b{font-size:10pt}.sum div:last-child b{font-size:12pt}
+.bank{border:1px solid #000;border-top:0;padding:0.8mm 2mm;font-size:8pt}
 </style><div class="ps">
-<div class="top"><div class="box in">${kv([['מעסיק', E.name], ['מספר תאגיד', E.companyId], ['תיק ניכויים', E.deductionsFile], ['תיק ב"ל', E.blFile || ''], ['כתובת', E.address || '']])}</div>
-<div class="box in"><h1>תלוש שכר לחודש ${esc(p.month)}</h1>${kv([['הופק בתאריך', dmy(meta.createdAt.slice(0, 10))], ['דף', '1 מתוך 1']])}</div></div>
-<div class="top"><div class="box">${'<div class="bh">פרטים אישיים</div><div class="in g2">' + kv([['שם העובד', W.name], ['מספר זהות', W.idNumber], ['מספר העובד', W.number || ''], ['תחילת עבודה', W.startDate && DATE.test(W.startDate) ? dmy(W.startDate) : ''], ['חלקיות משרה', W.jobPct != null ? String(W.jobPct) : ''], ['מחלקה', W.department || ''], ['מצב משפחתי', W.maritalStatus || ''], ['בנק / חשבון', W.bank || '']]) + '</div>'}</div>
-<div class="box in"><div>לכבוד</div><b>${esc(W.name)}</b><div>${esc(W.address || '')}</div></div></div>
-<div class="mid"><div class="box tall"><table><thead><tr><th>סמל</th><th>תאור התשלום</th><th class="n">שווי למס</th><th class="n">התשלום</th></tr></thead><tbody>${pay}</tbody></table></div>
-<div class="box tall"><table><thead><tr><th>ניכויי חובה</th><th class="n">הניכוי</th></tr></thead><tbody>${ded}</tbody></table></div></div>
-<div class="mid"><div class="box"><table><tr class="tot"><td>סה"כ תשלומים</td><td class="n">${f2(c.taxValues)}</td><td class="n">${f2(c.gross)}</td></tr></table></div>
-<div class="box"><table><tr class="tot"><td>ניכויי חובה</td><td class="n">${f2(c.mandatory)}</td></tr></table></div></div>
-<div class="bot"><div class="box"><div class="bh">נתונים נוספים</div><div class="in g2">${kv([['ימי עבודה', p.workDays != null ? String(p.workDays) : ''], ['שעות עבודה', p.workHours != null ? String(p.workHours) : ''],
-    ['נקודות זיכוי', String(p.creditPoints ?? 2.25)], ['אחוז מס שולי', Math.round(c.marginal * 100) + '%'], ['שכר חייב מס', f2(c.taxable)], ['שכר ב.לאומי', f2(c.blBase)],
-    ['ב.לאומי מעסיק', f2(c.employerBl)], ['גמל מעסיק', p.employerPension ? f2(num(p.employerPension)) : ''], ['קרה"ש מעסיק', p.employerHishtalmut ? f2(num(p.employerHishtalmut)) : '']])}</div>
-  <div class="g2"><div><div class="bh" style="border-top:1px solid #000">חשבון חופשה</div><div class="in">${bal(p.vacation)}</div></div><div><div class="bh" style="border-top:1px solid #000">חשבון מחלה</div><div class="in">${bal(p.sick)}</div></div></div></div>
-<div><div class="box net"><span>שכר נטו</span><span class="n">${f2(r2(c.gross - c.mandatory))}</span></div>
-<div class="box"><table><thead><tr><th>ניכויי רשות</th><th class="n">הניכוי</th></tr></thead><tbody>${vol || '<tr><td>&nbsp;</td><td></td></tr>'}<tr class="tot"><td>ניכויי רשות</td><td class="n">${f2(c.voluntary)}</td></tr></tbody></table></div>
-<div class="box net"><span>לתשלום</span><span class="n">${f2(c.net)}</span></div></div></div>
-<div style="font-size:7.5pt;margin-top:2mm;color:#333">חישוב חודשי · מקדמי מס ${TAX_2026.year}</div></div>`
-  return sheet('payslip', cpa, body, meta)
+<div class="hd"><div class="er"><b>${esc(E.name)}</b>${E.address ? `<div>${esc(E.address)}</div>` : ''}<div>מספר תאגיד / ח.פ <span class="n">${esc(E.companyId)}</span> · תיק ניכויים <span class="n">${esc(E.deductionsFile)}</span>${E.blFile ? ` · תיק ב"ל <span class="n">${esc(E.blFile)}</span>` : ''}</div></div>
+<div class="tt"><b>תלוש שכר</b><div>לחודש ${esc(monthName)}</div><small>תאריך הפקה ${dmy(meta.createdAt.slice(0, 10))} · דף 1 מתוך 1</small></div></div>
+<div class="grid">${cellsRow([['מספר עובד', W.number || ''], ['שם העובד', W.name], ['מספר זהות', W.idNumber], ['מחלקה', W.department || ''], ['תחילת עבודה', W.startDate && DATE.test(W.startDate) ? dmy(W.startDate) : ''], ['ותק', seniority(W.startDate, p.month)],
+    ['חלקיות משרה', W.jobPct != null && num(W.jobPct) ? qn(num(W.jobPct) <= 1 ? num(W.jobPct) * 100 : num(W.jobPct)) + '%' : ''], ['מצב משפחתי', W.maritalStatus || ''], ['נקודות זיכוי', qn(p.creditPoints ?? 2.25)], ['ימי עבודה', qn(p.workDays)], ['שעות עבודה', qn(p.workHours)], ['כתובת', W.address || '']])}</div>
+<table class="t sec"><thead><tr><th style="width:9%">סמל</th><th>תאור התשלום</th><th style="width:11%">כמות</th><th style="width:13%">תעריף</th><th style="width:14%">שווי למס</th><th style="width:15%">סכום</th></tr></thead>
+<tbody>${pad(pay, p.payments.length, 9, 6)}<tr class="tot"><td></td><td>סה"כ תשלומים</td><td></td><td></td><td class="n">${v(c.taxValues)}</td><td class="n">${f2(c.gross)}</td></tr></tbody></table>
+<div class="two sec"><table class="t"><thead><tr><th>ניכויי חובה</th><th style="width:30%">סכום</th></tr></thead><tbody>${pad(ded, dedRows.length, 6, 2)}<tr class="tot"><td>סה"כ ניכויי חובה</td><td class="n">${f2(c.mandatory)}</td></tr></tbody></table>
+<table class="t"><thead><tr><th>ניכויי רשות</th><th style="width:30%">סכום</th></tr></thead><tbody>${pad(vol, (p.voluntary ?? []).length, 6, 2)}<tr class="tot"><td>סה"כ ניכויי רשות</td><td class="n">${f2(c.voluntary)}</td></tr></tbody></table></div>
+<div class="sum"><div><small>סה"כ תשלומים</small><b class="n">${f2(c.gross)}</b></div><div><small>ניכויי חובה</small><b class="n">${f2(c.mandatory)}</b></div><div><small>שכר נטו</small><b class="n">${f2(netSalary)}</b></div><div><small>ניכויי רשות</small><b class="n">${f2(c.voluntary)}</b></div><div><small>נטו לתשלום</small><b class="n">${f2(c.net)}</b></div></div>
+${W.bank ? `<div class="bank">הועבר לחשבון: <span class="n">${esc(W.bank)}</span></div>` : ''}
+<div class="three sec"><table class="t"><thead><tr><th colspan="2">נתונים נוספים</th></tr></thead><tbody>${kv([['שכר חייב מס', f2(c.taxable)], ['שכר ב. לאומי', f2(c.blBase)], ['אחוז מס שולי', Math.round(c.marginal * 100) + '%'], ['זיכוי נקודות', f2(c.pointsCredit)], ['זיכוי פנסיה', v(c.pensionCredit)], ['שווי למס', v(c.taxValues)]])}</tbody></table>
+<table class="t"><thead><tr><th colspan="2">הפרשות מעסיק</th></tr></thead><tbody>${kv([['ב. לאומי מעסיק', f2(c.employerBl)], ['גמל / פנסיה מעסיק', v(p.employerPension)], ['פיצויים', v(p.employerSeverance)], ['קרן השתלמות מעסיק', v(p.employerHishtalmut)]])}<tr><td>&nbsp;</td><td></td></tr><tr><td>&nbsp;</td><td></td></tr>${''}</tbody></table>
+<table class="t"><thead><tr><th colspan="2">מצטבר ${mi > 1 ? 'ינואר–' + esc(HEB_MONTH[mi - 1] ?? '') : esc(HEB_MONTH[0])} ${esc(yr)}</th></tr></thead><tbody>${kv([['ברוטו', ytd('gross', c.gross)], ['שווי למס', ytd('taxValues', c.taxValues)], ['מס הכנסה', ytd('incomeTax', c.incomeTax)], ['ביטוח לאומי', ytd('bl', c.bl)], ['מס בריאות', ytd('health', c.health)], ['נטו', ytd('net', c.net)]])}</tbody></table></div>
+<table class="t sec"><thead><tr><th style="width:24%"></th><th>יתרה קודמת</th><th>צבירה</th><th>ניצול</th><th>יתרה</th></tr></thead><tbody>
+<tr><td><b>חופשה (ימים)</b></td>${va.map((x) => `<td class="n">${x}</td>`).join('')}</tr><tr><td><b>מחלה (ימים)</b></td>${si.map((x) => `<td class="n">${x}</td>`).join('')}</tr></tbody></table>
+</div>`
+  return sheet('payslip', cpa, body, meta, false, [], { noLetterhead: true, footLeft: `הופק ע"י ${esc(cpa.office || ('רו"ח ' + cpa.name))}` })
 }
 
 /* ══ כמה רואי חשבון (דן 22/12: "יש לנו עוד כמה רואי חשבון — כל אחד נותן דוחות על הלקוחות שלו") ══ */
