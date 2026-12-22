@@ -9,7 +9,11 @@ import { normalizeName } from '@/lib/intake/extract'
 
 export interface ReconBankRow { ref: string; date: string; description: string; amount: number }
 export type InvoiceKind = 'sale' | 'purchase'
-export interface ClientInvoice { id: string; kind: InvoiceKind; date: string; number?: string; party?: string; amount: number; allocation?: string | null }
+export interface ClientInvoice {
+  id: string; kind: InvoiceKind; date: string; number?: string; party?: string; amount: number; allocation?: string | null
+  /** מהקובץ כשיש עמודות כאלה (לסיכום המע"מ — lib/rules/vat-calc.ts): לפני מע"מ · המע"מ · תיאור · חשבונית זיכוי */
+  net?: number; vat?: number; desc?: string; credit?: true
+}
 export interface ReconDecisions { exempt?: Record<string, string>; links?: Record<string, string>; unexempt?: Record<string, true> }
 
 export type RowStatus = 'matched' | 'exempt' | 'missing'

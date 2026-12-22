@@ -3784,6 +3784,42 @@ const cpaSet = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); le
 const cpaLines = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => { const m = x.match(/^(.*?)[;:\t]\s*(-?[\d,.]+)\s*$/); return m ? { label: m[1].trim(), amount: Number(m[2].replace(/,/g, '')) } : { label: x, amount: NaN }; });
 const cpaCols = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean).map((x) => x.split(/\s*[;\t]\s*/));
 const cpaN = (v) => Number(String(v == null ? '' : v).replace(/,/g, '')) || 0;
+/* סיכום מע״מ מהחשבוניות (דן 22/12: "שהמערכת תלמד לחשב … פטורות · אפס · מס תשומות ציוד · מס תשומות אחרות").
+   החישוב בשרת (lib/rules/vat-calc.ts · /api/crm/vat-calc): החשבוניות מההתאמות לבנק של הלקוח + מה שמועלה כאן.
+   כל סיווג ניתן לתיקון → נלמד לשם הלקוח / הספק וחל על כל החשבוניות שלו. המספרים נכנסים לטבלה למעלה וניתנים לעריכה. */
+const VC_CLS = { sale: [['taxable', 'חייבת'], ['exempt', 'פטורה'], ['zero', 'אפס']], purchase: [['equip', 'תשומות ציוד'], ['other', 'תשומות אחרות'], ['none', 'בלי מע״מ לקיזוז']] };
+const VC_SRC = { invoice: 'סומן לחשבונית', learned: 'נלמד', vatcol: 'לפי עמודת המע״מ', words: 'לפי השם / התיאור', default: 'ברירת מחדל' };
+const vcSt = (cid) => ((S.vc = S.vc || {})[cid] = S.vc[cid] || { res: null, f: 'check', busy: false, err: '', note: '' });
+async function vcRun(c, fill = true) {
+  const d = cpaDraft(c).vat, V = vcSt(c.id); V.busy = true; V.err = ''; render();
+  try { const r = await fetch('/api/crm/vat-calc?client=' + encodeURIComponent(c.id) + '&year=' + encodeURIComponent(d.year) + '&freq=' + encodeURIComponent(d.freq)), j = await r.json().catch(() => ({}));
+    if (!r.ok) V.err = j.message || 'לא חושב'; else { V.res = j;
+      if (fill) for (const p of j.periods) { const m = p.period.slice(0, 2); d.r[m] = { ...(d.r[m] || {}), taxable: p.taxable || '', exempt: p.exempt || '', zero: p.zero || '', inputEquip: p.inputEquip || '', inputOther: p.inputOther || '' }; } }
+  } catch (e) { V.err = 'השרת לא ענה'; }
+  V.busy = false; render();
+}
+function vcPanel(c, d) {
+  const V = vcSt(c.id), R = V.res, m2 = (x) => '<span dir="ltr">' + fmt2.format(Number(x) || 0) + '</span>';
+  const head = '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px"><button class="btn small primary" data-act="vcRun"' + (V.busy ? ' disabled' : '') + '>✨ חשב מהחשבוניות</button>' +
+    '<button class="btn small" data-vcpick="' + esc(c.id) + '|sales">+ חשבוניות מכירה (Excel / CSV)</button><button class="btn small" data-vcpick="' + esc(c.id) + '|purchases">+ חשבוניות ספקים</button>' +
+    (V.busy ? '<span class="hint">מחשב…</span>' : '') + '</div>' + (V.err ? '<p class="hint" style="color:var(--open)">' + esc(V.err) + '</p>' : '') + (V.note ? '<p class="hint">' + esc(V.note) + '</p>' : '');
+  if (!R) return head + '<p class="hint">ממלא את הטבלה מהחשבוניות של הלקוח (מההתאמות לבנק ומה שמעלים כאן): חייבות · פטורות · אפס · תשומות ציוד · תשומות אחרות. כל תיקון נלמד.</p>';
+  const L = R.lines || [], toCheck = (l) => l.check || l.source === 'default' || l.source === 'words';
+  const F = { check: ['לבדיקה', L.filter(toCheck)], sale: ['מכירות', L.filter((l) => l.kind === 'sale')], purchase: ['ספקים', L.filter((l) => l.kind === 'purchase')], all: ['הכל', L] };
+  const cur = F[V.f] ? V.f : 'check', rows = F[cur][1];
+  const sum = '<p class="row" style="gap:12px;flex-wrap:wrap;margin:8px 0">' +
+    '<span>' + R.sources.total + ' חשבוניות (' + R.sum.sales + ' מכירה · ' + R.sum.purchases + ' ספקים בשנה)</span><span>נלמד: <b>' + R.sum.learned + '</b></span>' +
+    (R.sum.checks ? '<span style="color:var(--open)">לבדוק עם רואה החשבון: <b>' + R.sum.checks + '</b></span>' : '') + (R.outside ? '<span class="hint">' + R.outside + ' מחוץ לשנה</span>' : '') + '</p>';
+  if (!L.length) return head + sum + '<p class="empty">אין חשבוניות לשנה ' + esc(d.year) + '. להעלות קובץ חשבוניות, או לבנות התאמה לבנק עם החשבוניות.</p>';
+  const chips = '<div class="row" style="gap:6px;flex-wrap:wrap">' + Object.entries(F).map(([k, [t, a]]) => '<button type="button" class="chip' + (k === cur ? ' on' : '') + '" aria-pressed="' + (k === cur) + '" data-vcf="' + esc(c.id) + '|' + k + '">' + t + ' (' + a.length + ')</button>').join('') + '</div>';
+  const tbl = '<div class="scroll" style="max-height:420px;overflow:auto;margin-top:8px"><table class="kv"><tbody><tr><th>תאריך</th><td><b>צד</b></td><td><b>סכום</b></td><td><b>מע״מ</b></td><td><b>סיווג</b></td><td><b>למה</b></td></tr>' +
+    rows.slice(0, 400).map((l) => '<tr><th dir="ltr">' + esc(dLabel(l.date)) + '</th><td><bdi>' + esc(l.party || '—') + '</bdi>' + (l.number ? ' <span class="hint" dir="ltr">#' + esc(l.number) + '</span>' : '') + '<div class="hint">' + (l.kind === 'sale' ? 'מכירה' : 'ספק') + ' · ' + esc(l.period) + '</div></td>' +
+      '<td>' + m2(l.amount) + '</td><td>' + m2(l.vat) + '</td>' +
+      '<td><select class="f" data-vccls="' + esc(c.id + '|' + l.id) + '" aria-label="סיווג">' + VC_CLS[l.kind].map(([k, t]) => '<option value="' + k + '"' + (k === l.cls ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></td>' +
+      '<td><span class="pill' + (l.source === 'learned' || l.source === 'invoice' ? '' : ' muted') + '">' + esc(VC_SRC[l.source] || l.source) + '</span><div class="hint">' + esc(l.reason || '') + '</div>' + (l.check ? '<div class="hint" style="color:var(--open)">⚠ ' + esc(l.check) + '</div>' : '') + '</td></tr>').join('') +
+    '</tbody></table></div>' + (rows.length > 400 ? '<p class="hint">מוצגות 400 מתוך ' + rows.length + '.</p>' : '') + '<p class="hint">שינוי סיווג חל על כל החשבוניות של אותו לקוח / ספק (נלמד), והטבלה למעלה מתעדכנת.</p>';
+  return head + sum + chips + tbl;
+}
 const cpaPeriods = (d) => (d.freq === 'monthly' ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [2, 4, 6, 8, 10, 12]).map((m) => String(m).padStart(2, '0'));
 function cpaInput(c, kind) {
   const D = cpaDraft(c);
@@ -3880,7 +3916,7 @@ function cpaPnlCard(c) {
     form = inp('vat.businessName', 'שם העסק *') + inp('vat.idNumber', 'מספר עוסק *', 'dir="ltr" inputmode="numeric"') + inp('vat.year', 'שנה *', 'dir="ltr" inputmode="numeric"') + sel('vat.freq', 'דיווח', [['bimonthly', 'דו-חודשי'], ['monthly', 'חודשי']]) +
       '<div class="full" style="overflow-x:auto"><table class="kv" style="min-width:560px"><tbody><tr><th>תקופה</th><td><b>עסקאות חייבות</b></td><td><b>פטורות</b></td><td><b>אפס</b></td><td><b>מס תשומות ציוד</b></td><td><b>מס תשומות אחרות</b></td></tr>' +
       cpaPeriods(d).map((m) => '<tr><th dir="ltr">' + m + '/' + esc(d.year) + '</th>' + ['taxable', 'exempt', 'zero', 'inputEquip', 'inputOther'].map((k) => '<td><input class="f" style="min-width:80px" ' + N + ' data-cpa="' + esc(c.id + '|vat.r.' + m + '.' + k) + '" value="' + esc(((d.r[m] || {})[k]) || '') + '"></td>').join('') + '</tr>').join('') + '</tbody></table></div>';
-    live = '<p class="hint">מס עסקאות = חייבות × 18% · לתשלום = מס עסקאות − מס תשומות. החישוב והסכומים בדוח.</p>';
+    live = '<p class="hint">מס עסקאות = חייבות × 18% · לתשלום = מס עסקאות − מס תשומות. החישוב והסכומים בדוח.</p>' + vcPanel(c, d);
   } else {
     form = '<h3 class="sec full">המעסיק</h3>' + inp('ps.employer.name', 'שם המעסיק *') + inp('ps.employer.companyId', 'מספר תאגיד / ח״פ', 'dir="ltr"') + inp('ps.employer.deductionsFile', 'תיק ניכויים *', 'dir="ltr" inputmode="numeric"') + inp('ps.employer.blFile', 'תיק ב״ל', 'dir="ltr"') + inp('ps.employer.address', 'כתובת') +
       '<h3 class="sec full">העובד</h3>' + inp('ps.employee.name', 'שם העובד *') + inp('ps.employee.idNumber', 'ת״ז *', 'dir="ltr" inputmode="numeric"') + inp('ps.employee.number', 'מספר עובד', 'dir="ltr"') + inp('ps.employee.address', 'כתובת') +
@@ -6939,6 +6975,23 @@ async function rcPatch(cid, body) { const R = rcSt(cid); R.err = '';
 document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-rcpick]'); if (!b) return;
   let i = document.getElementById('rcFilePick'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = 'rcFilePick'; i.accept = '.csv,.xlsx,.xls'; i.hidden = true; document.body.appendChild(i); }
   S.rcPick = b.dataset.rcpick; i.click(); });
+document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-vcpick]'); if (!b) return;
+  let i = document.getElementById('vcFilePick'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = 'vcFilePick'; i.accept = '.csv,.xlsx,.xls'; i.hidden = true; document.body.appendChild(i); }
+  S.vcPick = b.dataset.vcpick; i.click(); });
+document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-vcf]'); if (!b) return; const [cid, f] = b.dataset.vcf.split('|'); vcSt(cid).f = f; render(); });
+document.addEventListener('change', async (e) => { const t = e.target; if (!t) return;
+  if (t.id === 'vcFilePick') { const [cid, k] = (S.vcPick || '').split('|'), fl = t.files && t.files[0], c = S.clients.get(cid); t.value = ''; if (!c || !fl) return;
+    const V = vcSt(cid), fd = new FormData(); fd.append('clientId', cid); fd.append('year', cpaDraft(c).vat.year); fd.append(k, fl); V.busy = true; V.err = ''; render();
+    try { const r = await fetch('/api/crm/vat-calc', { method: 'POST', body: fd }), j = await r.json().catch(() => ({}));
+      if (!r.ok) { V.err = j.message || 'לא נקלט'; V.busy = false; return render(); }
+      V.note = 'נוספו ' + j.added + ' חשבוניות' + (j.dup ? ' (' + j.dup + ' כבר היו)' : '') + (j.notes && j.notes.length ? ' · ' + j.notes.join(' ') : '');
+    } catch (er) { V.err = 'השרת לא ענה'; V.busy = false; return render(); }
+    return vcRun(c); }
+  const k = t.dataset && t.dataset.vccls; if (!k) return;
+  const i = k.indexOf('|'), cid = k.slice(0, i), invoiceId = k.slice(i + 1), c = S.clients.get(cid); if (!c) return;
+  try { const r = await fetch('/api/crm/vat-calc', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clientId: cid, invoiceId, cls: t.value }) }), j = await r.json().catch(() => ({}));
+    if (!r.ok) { vcSt(cid).err = j.message || 'לא נשמר'; return render(); } toast('נלמד — חל על כל החשבוניות של הצד הזה'); } catch (er) { vcSt(cid).err = 'השרת לא ענה'; return render(); }
+  return vcRun(c); });
 document.addEventListener('change', (e) => { if (!e.target || e.target.id !== 'acctClientSel') return; S.view = { tab: 'acct', clientId: e.target.value || null }; render(); });
 document.addEventListener('toggle', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rcdet; if (k) rcSt(k).textOpen = e.target.open; }, true);
 document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rctext; if (!k) return; const [cid, f] = k.split('|'); rcSt(cid).text[f] = e.target.value; });
@@ -18125,6 +18178,7 @@ document.addEventListener('click', async (e) => {
             else { const j = await r.json().catch(() => ({})); S.cpaRes[c.id] = r.ok ? { msg: 'נשלח לחתימת רואה החשבון. כשיחתום — הדוח החתום יופיע בחתימות של הכרטיס.' + ((j.warnings || []).length ? ' ' + j.warnings.join(' · ') : ''), links: j.links, checks: j.checks || [] } : { error: j.message || 'לא נשלח' }; }
           } catch (e) { S.cpaRes[c.id] = { error: 'השרת לא ענה' }; }
           return render(); }
+        case 'vcRun': { if (!c) return; return vcRun(c); }
         case 'rcRun': case 'rcAdd': { if (!c) return; const R = rcSt(c.id), fd = new FormData(); fd.append('clientId', c.id);
           if (d.act === 'rcAdd') fd.append('reconId', R.cur.id); else if (R.files.bank) fd.append('bank', R.files.bank);
           if (R.files.sales) fd.append('sales', R.files.sales); if (R.files.purchases) fd.append('purchases', R.files.purchases);

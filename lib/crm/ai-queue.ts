@@ -14,7 +14,7 @@ import { writeDoc } from '@/lib/crm/store'
 import type { CrmSession } from '@/lib/crm/auth'
 
 /** אוספים שלא יוצאים לדפדפן ולא נכתבים ממנו — רק דרך ה-API של התור (וקודי הכניסה, lib/crm/login-code.ts) */
-export const SERVER_ONLY = ['clientRecon', 'aiJobFiles', 'aiQueue', 'aiSpend', 'loginCodes', 'vcEvents', 'waEvents', 'waPending', 'waBot', 'leadApis']
+export const SERVER_ONLY = ['clientRecon', 'vatBooks', 'aiJobFiles', 'aiQueue', 'aiSpend', 'loginCodes', 'vcEvents', 'waEvents', 'waPending', 'waBot', 'leadApis']
 /** אוספים שהדפדפן קורא אבל לא כותב ישירות */
 export const SERVER_WRITE = ['aiJobs', 'waMsgs', 'waApprove', ...SERVER_ONLY] /* waApprove — הודעות ללקוחות לאישור: רק השרת (דן 17/12) */ /* waMsgs — רק השרת כותב (webhook / שליחה דרך תיבת היוצא) */
 
