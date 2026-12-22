@@ -3795,6 +3795,55 @@ function cpaInput(c, kind) {
       vacation: d.vacation.prev === '' && d.vacation.accrued === '' && d.vacation.used === '' ? undefined : d.vacation, sick: d.sick.prev === '' && d.sick.accrued === '' && d.sick.used === '' ? undefined : d.sick }; }
   const d = D.pnl; return { ...d, revenue: cpaLines(d.revenue), purchases: cpaLines(d.purchases), expenses: cpaLines(d.expenses), openingInv: cpaN(d.openingInv), closingInv: cpaN(d.closingInv) };
 }
+/* 🏦 התאמה לבנק ללקוח (דן 22/12): דף הבנק של הלקוח מול החשבוניות שלו → מותאם / לא צריך חשבונית / חסרה. הנתונים בשרת בלבד (clientRecon) */
+function rcSt(cid) { S.rc = S.rc || {}; return (S.rc[cid] = S.rc[cid] || { files: {}, text: {}, filter: 'missing' }); }
+async function rcLoad(cid, id) {
+  const R = rcSt(cid); R.busy = true;
+  try {
+    const j = await (await fetch('/api/crm/client-recon?client=' + encodeURIComponent(cid))).json(); R.list = j.recons || [];
+    const want = id || (R.cur && R.cur.id) || (R.list[0] && R.list[0].id);
+    if (want) { const r = await fetch('/api/crm/client-recon?id=' + encodeURIComponent(want) + '&first=' + encodeURIComponent(String((S.clients.get(cid) || {}).name || '').split(' ')[0])); R.cur = r.ok ? await r.json() : null; }
+  } catch (e) { R.err = 'השרת לא ענה'; }
+  R.busy = false; render();
+}
+function reconCard(c) {
+  const R = rcSt(c.id), V = R.cur, res = V && V.result, f = R.files || {};
+  if (!R.list && !R.busy) setTimeout(() => rcLoad(c.id), 0);
+  const fileBtn = (k, t) => '<button type="button" class="btn small' + (k === 'bank' ? ' primary' : '') + '" data-rcpick="' + esc(c.id + '|' + k) + '">' + t + '</button>' + (f[k] ? ' <span class="hint">' + esc(f[k].name) + '</span>' : '');
+  const ta = (k, t) => '<label class="fl full">' + t + '<textarea class="f" rows="3" data-rctext="' + esc(c.id + '|' + k) + '" placeholder="01/03/2026 ; 1001 ; שם ; 11,800 ; מספר הקצאה">' + esc((R.text || {})[k] || '') + '</textarea></label>';
+  const up = '<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">' + (V ? '' : fileBtn('bank', '1. דף בנק (Excel / CSV)')) + fileBtn('sales', (V ? '+ ' : '2. ') + 'חשבוניות מכירה') + fileBtn('purchases', (V ? '+ ' : '3. ') + 'חשבוניות ספקים') + '</div>' +
+    '<details style="margin-top:6px" data-rcdet="' + esc(c.id) + '"' + (R.textOpen || (R.text || {}).salesText || (R.text || {}).purchasesText ? ' open' : '') + '><summary class="hint">או להדביק חשבוניות — שורה לכל חשבונית</summary><div class="form">' + ta('salesText', 'מכירה') + ta('purchasesText', 'ספקים') + '</div></details>' +
+    '<div class="row" style="gap:8px;margin-top:6px">' + (V ? '<button class="btn small primary" data-act="rcAdd">הוסף חשבוניות להתאמה</button><button class="btn small" data-act="rcNew">התאמה חדשה (דף אחר)</button>' : '<button class="btn small primary" data-act="rcRun"' + (f.bank ? '' : ' disabled') + '>🏦 התאם</button>') + '</div>';
+  const head = '<section class="card"><header><h2>🏦 התאמה לבנק</h2><span class="grow"></span>' + (R.busy ? '<span class="hint">טוען…</span>' : '') + '</header>' +
+    '<p class="hint" style="margin-top:0">דף הבנק של הלקוח מול החשבוניות שלו: כל תנועה מקבלת חשבונית, "לא צריך חשבונית" (עמלות, מסים, הלוואות, אשראי, שכר) או "חסרה". ההתאמה היא הצעה — אפשר לשנות כל שורה.</p>' +
+    ((R.list || []).length > 1 ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">' + R.list.map((x) => '<button type="button" class="chip' + (V && V.id === x.id ? ' on' : '') + '" data-act="rcOpen" data-t="' + esc(x.id) + '">' + dLabel(x.from) + '–' + dLabel(x.to) + (x.sum.missing ? ' <span class="pill open">' + x.sum.missing + '</span>' : ' ✓') + '</button>').join('') + '</div>' : '') +
+    (R.err ? '<p class="hint" role="status" style="color:var(--open)">' + esc(R.err) + '</p>' : '') + (R.msg ? '<p class="hint" role="status">' + esc(R.msg) + '</p>' : '');
+  if (!res) return head + up + '</section>';
+  const S0 = res.sum, invs = new Map((V.invoices || []).map((i) => [i.id, i])), open = res.openInvoices || [];
+  const B = V.bank;
+  const kp = '<div class="grid4" style="margin:8px 0">' +
+    kpi('תנועות', '<span class="num">' + S0.rows + '</span>', dLabel(B.from) + '–' + dLabel(B.to) + ' · ' + esc(B.formatLabel), null) +
+    kpi('מותאמות', '<span class="num">' + S0.matched + '</span>', S0.exempt + ' לא צריכות חשבונית', null, 'actual') +
+    kpi('יצא בלי חשבונית ספק', money(-S0.missingOut), S0.missingOutCount + ' תשלומים' + (S0.vatAtRisk ? ' · מע״מ תשומות בסיכון ~' + plain(S0.vatAtRisk) : ''), null, S0.missingOutCount ? 'open' : '') +
+    kpi('נכנס בלי חשבונית מכירה', money(S0.missingIn), S0.missingInCount + ' תקבולים', null, S0.missingInCount ? 'open' : '') + '</div>' +
+    (B.balanceMatches === false ? '<div class="notice warn"><b>היתרה בדף לא מסתדרת</b><span>' + esc((B.warnings || []).join(' · ')) + '</span></div>' : B.balanceMatches ? '<p class="hint">✓ היתרה בדף מסתדרת מתחילתו ועד סופו.</p>' : '') +
+    ((res.noAllocation || []).length ? '<div class="notice warn"><b>חשבוניות ספק בלי מספר הקצאה</b><span>' + res.noAllocation.map((i) => esc((i.party || '') + ' ' + (i.number || '') + ' · ' + dLabel(i.date) + ' · ' + plain(i.amount))).join('<br>') + '<br>בלי מספר הקצאה אי אפשר לקזז את המע״מ שלהן (לאשר את הסף מול רואה החשבון).</span></div>' : '');
+  const FL = [['missing', 'חסרות', S0.missing], ['all', 'הכל', S0.rows], ['matched', 'מותאמות', S0.matched], ['exempt', 'לא צריך', S0.exempt], ['open', 'חשבוניות בלי תשלום', open.length]];
+  const flt = R.filter || 'missing';
+  const chips = '<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">' + FL.map(([k, t, n]) => '<button type="button" class="chip' + (flt === k ? ' on' : '') + '" aria-pressed="' + (flt === k) + '" data-act="rcFilter" data-t="' + k + '">' + t + ' <span class="hint">' + n + '</span></button>').join('') +
+    (V.requestText ? '<span class="grow"></span><button class="btn small" data-act="rcCopy">📋 העתק בקשת אסמכתאות ללקוח</button>' : '') + '</div>';
+  const PILL = { matched: '<span class="pill actual">מותאם</span>', exempt: '<span class="pill muted">לא צריך</span>', missing: '<span class="pill open">חסרה</span>' };
+  const opts = (r) => open.filter((i) => (i.kind === 'sale') === (r.amount > 0)).map((i) => '<option value="' + esc(i.id) + '">' + esc((i.party || '') + ' · ' + (i.number || '') + ' · ' + dLabel(i.date) + ' · ' + plain(i.amount)) + '</option>').join('');
+  const rowHtml = (r) => { const inv = r.invoiceId && invs.get(r.invoiceId), o = opts(r);
+    return '<tr><td class="num">' + dLabel(r.date) + '</td><td>' + esc(r.description) + '</td><td>' + money(r.amount, r.amount > 0 ? { tone: 'actual' } : {}) + '</td><td>' + PILL[r.status] + '</td><td>' +
+      (r.status === 'matched' ? esc((inv && ((inv.party || '') + ' · ' + (inv.number || '') + ' · ' + dLabel(inv.date))) || '') + ' <span class="hint">' + esc((r.reasons || []).join(' · ')) + '</span>' + (r.manual ? ' <button class="btn small" data-act="rcRow" data-t="unlink" data-ref="' + esc(r.ref) + '">נתק</button>' : '')
+        : r.status === 'exempt' ? esc(r.exemptReason || '') + ' <button class="btn small" data-act="rcRow" data-t="unexempt" data-ref="' + esc(r.ref) + '">צריך חשבונית</button>'
+        : '<button class="btn small" data-act="rcRow" data-t="exempt" data-ref="' + esc(r.ref) + '">לא צריך</button>' + (o ? ' <select class="f" style="max-width:220px;display:inline-block" data-rclink="' + esc(c.id + '|' + r.ref) + '"><option value="">חבר לחשבונית…</option>' + o + '</select>' : '')) + '</td></tr>'; };
+  const list = flt === 'open'
+    ? (open.length ? '<div class="scroll"><table><thead><tr><th>תאריך</th><th>סוג</th><th>שם</th><th>מספר</th><th>סכום</th></tr></thead><tbody>' + open.map((i) => '<tr><td class="num">' + dLabel(i.date) + '</td><td>' + (i.kind === 'sale' ? 'מכירה' : 'ספק') + '</td><td>' + esc(i.party || '') + '</td><td class="num">' + esc(i.number || '') + '</td><td>' + money(i.amount) + '</td></tr>').join('') + '</tbody></table></div><p class="hint">חשבוניות שלא נמצא להן תשלום בדף — עוד לא שולמו, שולמו מחשבון אחר או בתקופה אחרת.</p>' : '<p class="empty">כל החשבוניות נמצאו בדף</p>')
+    : (() => { const L = res.rows.filter((r) => flt === 'all' || r.status === flt); return L.length ? '<div class="scroll"><table><thead><tr><th>תאריך</th><th>תיאור</th><th>סכום</th><th>מצב</th><th>חשבונית / פעולה</th></tr></thead><tbody>' + L.map(rowHtml).join('') + '</tbody></table></div>' : '<p class="empty">' + (flt === 'missing' ? '✓ לכל התנועות יש חשבונית או שלא צריך' : 'אין') + '</p>'; })();
+  return head + kp + chips + list + '<h3 class="sec" style="margin-top:10px">חשבוניות</h3>' + up + '</section>';
+}
 function cpaPnlCard(c) {
   const D = cpaDraft(c), kind = D.kind, cpa = cpaFor(c), L = cpaListC(), ok = !!(cpa && cpa.name && cpa.license), r = (S.cpaRes || {})[c.id];
   const inp = (path, label, attrs = '') => '<label class="fl">' + label + '<input class="f" data-cpa="' + esc(c.id + '|' + path) + '" value="' + esc(cpaGet(D, path) == null ? '' : cpaGet(D, path)) + '" ' + attrs + '></label>';
@@ -3870,6 +3919,7 @@ function clientTools(c, w) {
     fin && { k: 'submit', t: '📋 הגשה לגוף', body: () => submitCard(c) },
     window.__harelServer && { k: 'fcalc', t: '🧮 מחשבונים', body: () => fcCard(c) },
     window.__harelServer && w && S.canTask && { k: 'cpapnl', t: '📊 דוחות רו״ח', body: () => cpaPnlCard(c) },
+    window.__harelServer && w && S.canTask && { k: 'recon', t: '🏦 התאמה לבנק', body: () => reconCard(c) },
     { k: 'mail', t: 'מיילים וקבצים', body: () => mailCard(c) },
   ].filter(Boolean), sel = T.find((x0) => x0.k === cur);
   /* דן 18/12 (המלצה 11): בהלוואה מהירה / רכב — כלי המשכנתא (שווי, מוכנות, ההגשות שלי, שמאים, תוכנית לקרן) מאחורי "עוד כלים ▸", בלחיצה אחת */
@@ -6882,7 +6932,19 @@ document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'pl
 document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.fc; if (!k) return; const [cid, f] = k.split('|'), c = S.clients.get(cid); if (c) fcState(c).v[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
 document.addEventListener('change', (e) => { const k = e.target && e.target.dataset && e.target.dataset.fc; if (!k || e.target.tagName !== 'SELECT' && e.target.type !== 'checkbox') return; const [cid, f] = k.split('|'), c = S.clients.get(cid); if (c) fcState(c).v[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
 document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.cpa; if (!k) return; const [cid, f] = k.split('|'), c = S.clients.get(cid); if (c) cpaSet(cpaDraft(c), f, e.target.value); });
+async function rcPatch(cid, body) { const R = rcSt(cid); R.err = '';
+  try { const r = await fetch('/api/crm/client-recon', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: R.cur.id, ...body }) }), j = await r.json().catch(() => ({}));
+    if (r.ok) { R.cur = { ...j, requestText: j.requestText }; R.list = null; } else R.err = j.message || 'לא נשמר'; } catch (e) { R.err = 'השרת לא ענה'; }
+  render(); }
+/* קלט הקבצים מחוץ למסך — רענון של המסך בזמן שחלון בחירת הקובץ פתוח לא מאבד את הבחירה */
+document.addEventListener('click', (e) => { const b = e.target && e.target.closest && e.target.closest('[data-rcpick]'); if (!b) return;
+  let i = document.getElementById('rcFilePick'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = 'rcFilePick'; i.accept = '.csv,.xlsx,.xls'; i.hidden = true; document.body.appendChild(i); }
+  S.rcPick = b.dataset.rcpick; i.click(); });
+document.addEventListener('toggle', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rcdet; if (k) rcSt(k).textOpen = e.target.open; }, true);
+document.addEventListener('input', (e) => { const k = e.target && e.target.dataset && e.target.dataset.rctext; if (!k) return; const [cid, f] = k.split('|'); rcSt(cid).text[f] = e.target.value; });
 document.addEventListener('change', async (e) => { const t = e.target, d = t && t.dataset; if (!d) return;
+  if (t.id === 'rcFilePick') { const [cid, k] = (S.rcPick || '').split('|'); const fl = t.files && t.files[0]; if (cid && fl) { rcSt(cid).files[k] = fl; render(); } t.value = ''; return; }
+  if (d.rclink && t.value) { const [cid, ref] = d.rclink.split('|'); return rcPatch(cid, { ref, action: 'link', invoiceId: t.value }); }
   if (d.cpa && t.tagName === 'SELECT') { const [cid, f] = d.cpa.split('|'), c = S.clients.get(cid); if (c) { cpaSet(cpaDraft(c), f, t.value); render(); } }
   if (d.cpasel) { const c = S.clients.get(d.cpasel); if (c && c.cpaId !== t.value) { await write('clients/' + c.id, { cpaId: t.value, updatedAt: stamp() }, 'update'); toast('רואה החשבון נשמר בכרטיס'); } } });
 document.addEventListener('input', (e) => { if (!e.target || e.target.id !== 'signNotes') return; const sc = signSubject(); if (!sc) return; const f = ((S.signForm = S.signForm || {})[sc.id] = S.signForm[sc.id] || {}); f.notes = e.target.value; f.open = true; });
@@ -18045,6 +18107,22 @@ document.addEventListener('click', async (e) => {
             else { const j = await r.json().catch(() => ({})); S.cpaRes[c.id] = r.ok ? { msg: 'נשלח לחתימת רואה החשבון. כשיחתום — הדוח החתום יופיע בחתימות של הכרטיס.' + ((j.warnings || []).length ? ' ' + j.warnings.join(' · ') : ''), links: j.links, checks: j.checks || [] } : { error: j.message || 'לא נשלח' }; }
           } catch (e) { S.cpaRes[c.id] = { error: 'השרת לא ענה' }; }
           return render(); }
+        case 'rcRun': case 'rcAdd': { if (!c) return; const R = rcSt(c.id), fd = new FormData(); fd.append('clientId', c.id);
+          if (d.act === 'rcAdd') fd.append('reconId', R.cur.id); else if (R.files.bank) fd.append('bank', R.files.bank);
+          if (R.files.sales) fd.append('sales', R.files.sales); if (R.files.purchases) fd.append('purchases', R.files.purchases);
+          for (const k of ['salesText', 'purchasesText']) if ((R.text[k] || '').trim()) fd.append(k, R.text[k]);
+          R.busy = true; R.err = ''; R.msg = ''; render();
+          try { const r = await fetch('/api/crm/client-recon', { method: 'POST', body: fd }), j = await r.json().catch(() => ({}));
+            if (!r.ok) R.err = j.message || 'לא הצליח'; else { R.files = {}; R.text = {}; R.msg = (d.act === 'rcAdd' ? 'נוספו ' + (j.added || 0) + ' חשבוניות. ' : 'דף הבנק נקלט. ') + (j.notes || []).join(' '); R.busy = false; return rcLoad(c.id, j.id); }
+          } catch (e) { R.err = 'השרת לא ענה'; }
+          R.busy = false; return render(); }
+        case 'rcNew': { if (!c) return; const R = rcSt(c.id); R.cur = null; R.msg = ''; R.files = {}; return render(); }
+        case 'rcOpen': { if (!c) return; rcSt(c.id).msg = ''; return rcLoad(c.id, d.t); }
+        case 'rcFilter': { if (!c) return; rcSt(c.id).filter = d.t; return render(); }
+        case 'rcCopy': { if (!c) return; return copyText(rcSt(c.id).cur.requestText, 'הנוסח הועתק — לשלוח ללקוח בוואטסאפ / במייל'); }
+        case 'rcRow': { if (!c) return; const R = rcSt(c.id); let reason = '';
+          if (d.t === 'exempt') { reason = prompt('למה לא צריך חשבונית? (למשל: הלוואת בעלים, העברה בין חשבונות)', '') ; if (reason === null) return; }
+          return rcPatch(c.id, { ref: el.dataset.ref, action: d.t, reason }); }
         case 'editClient': return formClient(c);
         case 'newTx': return formTx(null);
         case 'payIn': return formTx(null, { nature: 'income', clientId: c.id, counterparty: c.name, division: c.division || 'finance' });
