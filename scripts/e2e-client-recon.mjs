@@ -43,8 +43,9 @@ try {
   await page.evaluate((id) => go('client', id), CID)
   await page.click(`[data-ctool="${CID}|recon"]`); await page.waitForSelector('[data-act="rcRun"]')
   assert(await page.isDisabled('[data-act="rcRun"]'), 'בלי דף בנק — אי אפשר להתאים')
-  await page.setInputFiles(`[data-rcfile="${CID}|bank"]`, bankCsv); await page.waitForFunction((id) => S.rc[id].files.bank, CID)
-  await page.setInputFiles(`[data-rcfile="${CID}|sales"]`, salesCsv); await page.waitForFunction((id) => S.rc[id].files.sales, CID)
+  const pick = async (k, file) => { const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click(`[data-rcpick="${CID}|${k}"]`)]); await page.evaluate(() => render()); await fc.setFiles(file); await page.waitForFunction(([id, k]) => S.rc[id].files[k], [CID, k]) }
+  await pick('bank', bankCsv); await pick('sales', salesCsv)
+  assert(/bank\.csv/.test(await main()) && /sales\.csv/.test(await main()), 'הקבצים נשמרים גם כשהמסך מתרענן בזמן הבחירה')
   await page.click('summary:has-text("להדביק")'); await page.fill(`[data-rctext="${CID}|purchasesText"]`, '01/03/2026 ; 77 ; ספק משרדי ; 2,360\n02/03/2026 ; 78 ; ספק בלי תשלום ; 900')
   await page.click('[data-act="rcRun"]'); await page.waitForFunction((id) => S.rc[id] && S.rc[id].cur && !S.rc[id].busy, CID, { timeout: 20000 })
   let v = await cur(), s = v.result.sum
