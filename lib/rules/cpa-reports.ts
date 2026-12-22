@@ -180,12 +180,19 @@ table{width:269mm;margin:4mm 14mm 0;border-collapse:collapse;font-size:8.5pt}th,
 }
 
 /* ══ תלוש שכר ══ */
-export interface PayLine { code?: string; label: string; amount: number; taxValue?: number; qty?: number; rate?: number }
+export interface PayLine { code?: string; label: string; amount: number; taxValue?: number; qty?: number; rate?: number; /** גילום */ grossUp?: number }
 export interface Deduction { label: string; amount: number }
 export interface PayslipInput {
   month: string // MM/YYYY
   employer: { name: string; companyId: string; deductionsFile: string; blFile?: string; address?: string }
-  employee: { name: string; idNumber: string; number?: string; address?: string; startDate?: string; jobPct?: number; department?: string; maritalStatus?: string; bank?: string }
+  employee: {
+    name: string; idNumber: string; number?: string; address?: string; startDate?: string; jobPct?: number; department?: string; maritalStatus?: string; bank?: string
+    /** סוג משרה ("יחידה" / "נוספת") · משרה בב"ל (עיקרית / משנית) · תושב · בסיס השכר (חודשי / שעתי / יומי) · דירוג · דרגה · בעל שליטה · אופן תשלום */
+    jobType?: string; blJob?: string; resident?: boolean; salaryBasis?: string; rank?: string; grade?: string; controlling?: boolean; payMethod?: string
+  }
+  hoursPerDay?: number; absenceHours?: number
+  /** שכר מבוטח (לפנסיה) · בסיס קרן השתלמות · הפרשה לפיצויים שלא חויבה במס — מהקלט; ריק = לא מוצג */
+  insuredSalary?: number; hishtalmutBase?: number; severanceTaxFree?: number
   creditPoints?: number; workDays?: number; workHours?: number
   payments: PayLine[]
   /** קופות גמל / פנסיה — חלק העובד (ניכויי חובה) */
@@ -197,12 +204,16 @@ export interface PayslipInput {
   ytdPrev?: PayslipYtd
   vacation?: { prev: number; accrued: number; used: number }; sick?: { prev: number; accrued: number; used: number }
 }
-export interface PayslipYtd { months: number; gross: number; taxValues: number; incomeTax: number; bl: number; health: number; pension: number; net: number }
+export interface PayslipYtd { months: number; gross: number; taxValues: number; incomeTax: number; bl: number; health: number; pension: number; net: number; blBase?: number; /** מצטבר לכל קופה (חלק העובד) */ funds?: Record<string, number> }
 export interface PayslipCalc {
   gross: number; taxValues: number; taxable: number; blBase: number
   incomeTax: number; bl: number; health: number; pension: number; mandatory: number; voluntary: number; net: number
   marginal: number; pointsCredit: number; pensionCredit: number; employerBl: number
+  /** חישוב מצטבר: המס לחודש = המס על ההכנסה מינואר − המס שכבר נוכה (כשיש נתונים מצטברים) */
+  cumulative: boolean; grossUp: number
 }
+/** שכר מינימום מ-1/4/2026 — לאישור רו"ח */
+export const MIN_WAGE = { month: 6443.85, hour: 35.4 }
 /** חישוב חודשי (לא מצטבר): מס לפי מדרגות שנתיות ÷ 12 − נקודות − זיכוי פנסיה; ב"ל ובריאות על השכר החייב עד התקרה */
 export function payslipCalc(p: PayslipInput, C: TaxYear = TAX_2026): PayslipCalc {
   const gross = r2(p.payments.reduce((s, l) => s + num(l.amount), 0))
@@ -213,12 +224,21 @@ export function payslipCalc(p: PayslipInput, C: TaxYear = TAX_2026): PayslipCalc
   const pts = p.creditPoints == null ? 2.25 : Math.max(0, num(p.creditPoints))
   const pointsCredit = r2(pts * C.creditPointMonthly)
   const pensionCredit = r2(C.pensionCredit.rate * Math.min(pension, C.pensionCredit.pctCap * Math.min(gross, C.pensionCredit.salaryCap)))
-  const incomeTax = r2(Math.max(0, yr.tax / 12 - pointsCredit - pensionCredit))
+  let incomeTax = r2(Math.max(0, yr.tax / 12 - pointsCredit - pensionCredit)), marginal = yr.marginal
+  const Y = p.ytdPrev, cumulative = !!(Y && Y.months > 0)
+  if (cumulative) { /* חישוב מצטבר: מדרגות × n/12, נקודות × n, זיכוי פנסיה על המצטבר — פחות מה שכבר נוכה */
+    const n = Y!.months + 1, cumTaxable = num(Y!.gross) + num(Y!.taxValues) + taxable, cumGross = num(Y!.gross) + gross, cumPension = num(Y!.pension) + pension
+    const ann = incomeTaxAnnual(cumTaxable * 12 / n, C)
+    const cumPensionCredit = C.pensionCredit.rate * Math.min(cumPension, C.pensionCredit.pctCap * Math.min(cumGross, C.pensionCredit.salaryCap * n))
+    incomeTax = r2(Math.max(0, ann.tax * n / 12 - pts * C.creditPointMonthly * n - cumPensionCredit - num(Y!.incomeTax)))
+    marginal = ann.marginal
+  }
+  const grossUp = r2(p.payments.reduce((s, l) => s + num(l.grossUp), 0))
   const lo = Math.min(blBase, C.bl.low), hi = Math.max(0, blBase - C.bl.low)
   const bl = r2(lo * C.bl.emp.blLow + hi * C.bl.emp.blHigh), health = r2(lo * C.bl.emp.hLow + hi * C.bl.emp.hHigh)
   const employerBl = r2(lo * C.bl.employer.low + hi * C.bl.employer.high)
   const mandatory = r2(incomeTax + bl + health + pension), voluntary = r2((p.voluntary ?? []).reduce((s, d) => s + num(d.amount), 0))
-  return { gross, taxValues, taxable, blBase, incomeTax, bl, health, pension, mandatory, voluntary, net: r2(gross - mandatory - voluntary), marginal: yr.marginal, pointsCredit, pensionCredit, employerBl }
+  return { gross, taxValues, taxable, blBase, incomeTax, bl, health, pension, mandatory, voluntary, net: r2(gross - mandatory - voluntary), marginal, pointsCredit, pensionCredit, employerBl, cumulative, grossUp }
 }
 export function payslipProblems(p: PayslipInput, cpa: Partial<CpaProfile> | null | undefined): string[] {
   const out: string[] = []
@@ -252,10 +272,12 @@ export function payslipYtdFrom(prior: PriorReport[], p: PayslipInput): PayslipYt
     if (!i?.month || String(i.employee?.idNumber ?? '') !== id || i.month.slice(3) !== yr || Number(i.month.slice(0, 2)) >= mo || seen.has(i.month)) continue
     seen.add(i.month)
     const c = payslipCalc(i)
-    out.months++; out.gross += c.gross; out.taxValues += c.taxValues; out.incomeTax += c.incomeTax; out.bl += c.bl; out.health += c.health; out.pension += c.pension; out.net += c.net
+    out.months++; out.gross += c.gross; out.taxValues += c.taxValues; out.incomeTax += c.incomeTax; out.bl += c.bl; out.health += c.health; out.pension += c.pension; out.net += c.net; out.blBase = (out.blBase ?? 0) + c.blBase
+    for (const f of i.pensionFunds ?? []) { const F = (out.funds = out.funds ?? {}); F[f.label] = r2((F[f.label] ?? 0) + num(f.amount)) }
   }
   if (!out.months) return undefined
   for (const k of ['gross', 'taxValues', 'incomeTax', 'bl', 'health', 'pension', 'net'] as const) out[k] = r2(out[k])
+  if (out.blBase != null) out.blBase = r2(out.blBase)
   return out
 }
 /**
@@ -272,7 +294,9 @@ export function payslipHtml(p: PayslipInput, cpa: CpaProfile, meta: Meta): strin
   const cellsRow = (a: [string, string][]) => a.map(([k, x]) => `<div class="c"><small>${esc(k)}</small><b>${x === '' ? '&nbsp;' : esc(x)}</b></div>`).join('')
   const pad = (rows: string, have: number, want: number, cols: number) => rows + Array.from({ length: Math.max(0, want - have) }, () => `<tr>${'<td>&nbsp;</td>'.repeat(cols)}</tr>`).join('')
   const kv = (rows: [string, string][]) => rows.map(([k, x]) => `<tr><td>${esc(k)}</td><td class="n">${x === '' ? '' : esc(x)}</td></tr>`).join('')
-  const pay = p.payments.map((l, i) => `<tr><td class="n">${esc(l.code || String(i + 1).padStart(3, '0'))}</td><td>${esc(l.label)}</td><td class="n">${qn(l.qty)}</td><td class="n">${v(l.rate)}</td><td class="n">${v(l.taxValue)}</td><td class="n">${v(l.amount)}</td></tr>`).join('')
+  const kv4 = (rows: [string, string][]) => { let o = ''; for (let i = 0; i < rows.length; i += 2) { const [a, b] = [rows[i]!, rows[i + 1] ?? ['', '']]; o += `<tr><td>${esc(a[0])}</td><td class="n">${esc(a[1])}</td><td>${esc(b[0])}</td><td class="n">${esc(b[1])}</td></tr>` } return o }
+  const pay = p.payments.map((l, i) => `<tr><td class="n">${esc(l.code || String(i + 1).padStart(3, '0'))}</td><td>${esc(l.label)}</td><td class="n">${qn(l.qty)}</td><td class="n">${v(l.rate)}</td><td class="n">${v(l.grossUp)}</td><td class="n">${v(l.taxValue)}</td><td class="n">${v(l.amount)}</td></tr>`).join('')
+  const yn = (b: boolean | undefined) => (b == null ? '' : b ? 'כן' : 'לא')
   const dedRows: [string, number][] = [['מס הכנסה', c.incomeTax], ['ביטוח לאומי', c.bl], ['מס בריאות', c.health], ...(p.pensionFunds ?? []).map((d) => [d.label, num(d.amount)] as [string, number])]
   const ded = dedRows.map(([k, x]) => `<tr><td>${esc(k)}</td><td class="n">${f2(x)}</td></tr>`).join('')
   const vol = (p.voluntary ?? []).map((d) => `<tr><td>${esc(d.label)}</td><td class="n">${f2(num(d.amount))}</td></tr>`).join('')
@@ -295,16 +319,20 @@ export function payslipHtml(p: PayslipInput, cpa: CpaProfile, meta: Meta): strin
 <div class="hd"><div class="er"><b>${esc(E.name)}</b>${E.address ? `<div>${esc(E.address)}</div>` : ''}<div>מספר תאגיד / ח.פ <span class="n">${esc(E.companyId)}</span> · תיק ניכויים <span class="n">${esc(E.deductionsFile)}</span>${E.blFile ? ` · תיק ב"ל <span class="n">${esc(E.blFile)}</span>` : ''}</div></div>
 <div class="tt"><b>תלוש שכר</b><div>לחודש ${esc(monthName)}</div><small>תאריך הפקה ${dmy(meta.createdAt.slice(0, 10))} · דף 1 מתוך 1</small></div></div>
 <div class="grid">${cellsRow([['מספר עובד', W.number || ''], ['שם העובד', W.name], ['מספר זהות', W.idNumber], ['מחלקה', W.department || ''], ['תחילת עבודה', W.startDate && DATE.test(W.startDate) ? dmy(W.startDate) : ''], ['ותק', seniority(W.startDate, p.month)],
-    ['חלקיות משרה', W.jobPct != null && num(W.jobPct) ? qn(num(W.jobPct) <= 1 ? num(W.jobPct) * 100 : num(W.jobPct)) + '%' : ''], ['מצב משפחתי', W.maritalStatus || ''], ['נקודות זיכוי', qn(p.creditPoints ?? 2.25)], ['ימי עבודה', qn(p.workDays)], ['שעות עבודה', qn(p.workHours)], ['כתובת', W.address || '']])}</div>
-<table class="t sec"><thead><tr><th style="width:9%">סמל</th><th>תאור התשלום</th><th style="width:11%">כמות</th><th style="width:13%">תעריף</th><th style="width:14%">שווי למס</th><th style="width:15%">סכום</th></tr></thead>
-<tbody>${pad(pay, p.payments.length, 9, 6)}<tr class="tot"><td></td><td>סה"כ תשלומים</td><td></td><td></td><td class="n">${v(c.taxValues)}</td><td class="n">${f2(c.gross)}</td></tr></tbody></table>
+    ['בסיס השכר', W.salaryBasis || ''], ['סוג משרה', W.jobType || ''], ['משרה בב"ל', W.blJob || ''], ['תושב', yn(W.resident)], ['דירוג / דרגה', [W.rank, W.grade].filter(Boolean).join(' / ')], ['בעל שליטה', yn(W.controlling)],
+    ['חלקיות משרה', W.jobPct != null && num(W.jobPct) ? qn(num(W.jobPct) <= 1 ? num(W.jobPct) * 100 : num(W.jobPct)) + '%' : ''], ['מצב משפחתי', W.maritalStatus || ''], ['נקודות זיכוי', qn(p.creditPoints ?? 2.25)], ['אופן תשלום', W.payMethod || ''], ['בנק / חשבון', W.bank || ''], ['כתובת', W.address || '']])}</div>
+<table class="t sec"><thead><tr><th style="width:8%">סמל</th><th>תאור התשלום</th><th style="width:9%">כמות</th><th style="width:11%">תעריף</th><th style="width:11%">גילום</th><th style="width:13%">שווי למס</th><th style="width:14%">סכום</th></tr></thead>
+<tbody>${pad(pay, p.payments.length, 8, 7)}<tr class="tot"><td></td><td>סה"כ תשלומים</td><td></td><td></td><td class="n">${v(c.grossUp)}</td><td class="n">${v(c.taxValues)}</td><td class="n">${f2(c.gross)}</td></tr></tbody></table>
 <div class="two sec"><table class="t"><thead><tr><th>ניכויי חובה</th><th style="width:30%">סכום</th></tr></thead><tbody>${pad(ded, dedRows.length, 6, 2)}<tr class="tot"><td>סה"כ ניכויי חובה</td><td class="n">${f2(c.mandatory)}</td></tr></tbody></table>
 <table class="t"><thead><tr><th>ניכויי רשות</th><th style="width:30%">סכום</th></tr></thead><tbody>${pad(vol, (p.voluntary ?? []).length, 6, 2)}<tr class="tot"><td>סה"כ ניכויי רשות</td><td class="n">${f2(c.voluntary)}</td></tr></tbody></table></div>
 <div class="sum"><div><small>סה"כ תשלומים</small><b class="n">${f2(c.gross)}</b></div><div><small>ניכויי חובה</small><b class="n">${f2(c.mandatory)}</b></div><div><small>שכר נטו</small><b class="n">${f2(netSalary)}</b></div><div><small>ניכויי רשות</small><b class="n">${f2(c.voluntary)}</b></div><div><small>נטו לתשלום</small><b class="n">${f2(c.net)}</b></div></div>
 ${W.bank ? `<div class="bank">הועבר לחשבון: <span class="n">${esc(W.bank)}</span></div>` : ''}
-<div class="three sec"><table class="t"><thead><tr><th colspan="2">נתונים נוספים</th></tr></thead><tbody>${kv([['שכר חייב מס', f2(c.taxable)], ['שכר ב. לאומי', f2(c.blBase)], ['אחוז מס שולי', Math.round(c.marginal * 100) + '%'], ['זיכוי נקודות', f2(c.pointsCredit)], ['זיכוי פנסיה', v(c.pensionCredit)], ['שווי למס', v(c.taxValues)]])}</tbody></table>
-<table class="t"><thead><tr><th colspan="2">הפרשות מעסיק</th></tr></thead><tbody>${kv([['ב. לאומי מעסיק', f2(c.employerBl)], ['גמל / פנסיה מעסיק', v(p.employerPension)], ['פיצויים', v(p.employerSeverance)], ['קרן השתלמות מעסיק', v(p.employerHishtalmut)]])}<tr><td>&nbsp;</td><td></td></tr><tr><td>&nbsp;</td><td></td></tr>${''}</tbody></table>
-<table class="t"><thead><tr><th colspan="2">מצטבר ${mi > 1 ? 'ינואר–' + esc(HEB_MONTH[mi - 1] ?? '') : esc(HEB_MONTH[0])} ${esc(yr)}</th></tr></thead><tbody>${kv([['ברוטו', ytd('gross', c.gross)], ['שווי למס', ytd('taxValues', c.taxValues)], ['מס הכנסה', ytd('incomeTax', c.incomeTax)], ['ביטוח לאומי', ytd('bl', c.bl)], ['מס בריאות', ytd('health', c.health)], ['נטו', ytd('net', c.net)]])}</tbody></table></div>
+<div class="three sec" style="grid-template-columns:1.8fr 1.1fr 1.1fr"><table class="t"><thead><tr><th colspan="4">נתונים נוספים</th></tr></thead><tbody>${kv4([['ימי עבודה', qn(p.workDays)], ['שכר חייב מס', f2(c.taxable)], ['שעות עבודה', qn(p.workHours)], ['שכר ב. לאומי', f2(c.blBase)], ['שעות ליום', qn(p.hoursPerDay)], ['שכר מבוטח', v(p.insuredSalary)],
+    ['שעות היעדרות', qn(p.absenceHours)], ['בסיס קרן השתלמות', v(p.hishtalmutBase)], ['אחוז מס שולי', Math.round(c.marginal * 100) + '%'], ['זיכוי נקודות', f2(c.pointsCredit)], ['חישוב מצטבר', c.cumulative ? 'כן' : 'לא'], ['זיכוי פנסיה', v(c.pensionCredit)],
+    ['שכר מינימום לחודש', f2(MIN_WAGE.month)], ['שכר מינימום לשעה', f2(MIN_WAGE.hour)]])}</tbody></table>
+<table class="t"><thead><tr><th colspan="2">הפרשות מעסיק</th></tr></thead><tbody>${kv([['ב. לאומי מעסיק', f2(c.employerBl)], ['גמל / פנסיה מעסיק', v(p.employerPension)], ['פיצויים', v(p.employerSeverance)], ['לפיצ׳ — לא חויב מס', v(p.severanceTaxFree)], ['קרה״ש מעסיק', v(p.employerHishtalmut)]])}</tbody></table>
+<table class="t"><thead><tr><th colspan="2">מצטבר ${mi > 1 ? 'ינואר–' + esc(HEB_MONTH[mi - 1] ?? '') : esc(HEB_MONTH[0])} ${esc(yr)}</th></tr></thead><tbody>${kv([['ברוטו', ytd('gross', c.gross)], ['שווי למס', ytd('taxValues', c.taxValues)], ['שכר ב. לאומי', f2(r2((Y?.blBase ?? 0) + c.blBase))], ['מס הכנסה', ytd('incomeTax', c.incomeTax)], ['ביטוח לאומי', ytd('bl', c.bl)], ['מס בריאות', ytd('health', c.health)],
+    ...(p.pensionFunds ?? []).map((f) => [f.label, f2(r2((Y?.funds?.[f.label] ?? 0) + num(f.amount)))] as [string, string]), ['נטו', ytd('net', c.net)]])}</tbody></table></div>
 <table class="t sec"><thead><tr><th style="width:24%"></th><th>יתרה קודמת</th><th>צבירה</th><th>ניצול</th><th>יתרה</th></tr></thead><tbody>
 <tr><td><b>חופשה (ימים)</b></td>${va.map((x) => `<td class="n">${x}</td>`).join('')}</tr><tr><td><b>מחלה (ימים)</b></td>${si.map((x) => `<td class="n">${x}</td>`).join('')}</tr></tbody></table>
 </div>`
