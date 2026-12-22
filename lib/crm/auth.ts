@@ -158,7 +158,7 @@ export function sessionPerms(s: CrmSession | null, settings: Settings | null): s
 export function guardPerms(incoming: Record<string, unknown>, stored: Settings | null, s: CrmSession): Record<string, unknown> {
   if (s.r === 'owner') return incoming
   /* פרטי רואה החשבון (דן 22/12): רק דן משנה — מי שמשנה את הנייד / המייל שלו היה מקבל את קוד החתימה במקומו */
-  if ('cpa' in incoming) { const { cpa: _c, ...rest } = incoming; incoming = (stored as { cpa?: unknown } | null)?.cpa !== undefined ? { ...rest, cpa: (stored as { cpa?: unknown }).cpa } : rest }
+  for (const k of ['cpa', 'cpas'] as const) if (k in incoming) { const { [k]: _c, ...rest } = incoming; const prev = (stored as Record<string, unknown> | null)?.[k]; incoming = prev !== undefined ? { ...rest, [k]: prev } : rest }
   if (!Array.isArray(incoming.users)) return incoming
   const old = new Map((stored?.users ?? []).map((u) => [normUser(u.username), u]))
   return { ...incoming, users: (incoming.users as UserRec[]).map((u) => {
