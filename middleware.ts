@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { GATE_COOKIE, gateToken, sameToken } from '@/lib/gate'
+import { GATE_COOKIE, USER_COOKIE_NAME, edgeSession, gateToken, sameToken, staffPathAllowed } from '@/lib/gate'
 
 /**
  * שער גישה זמני — **לא** מנגנון ההרשאות של SPEC §6 (שלב 10).
@@ -48,6 +48,12 @@ export async function middleware(req: NextRequest) {
 
   const expected = await gateToken(password)
   if (sameToken(req.cookies.get(GATE_COOKIE)?.value, expected)) return NextResponse.next()
+  /* דן 22/12: מערכת הכספים רק לדן. כניסה אישית — דן עובר לכל מקום; עובד — רק ל-CRM ולשירותים שלו */
+  const who = await edgeSession(decodeURIComponent(req.cookies.get(USER_COOKIE_NAME)?.value ?? ''), process.env.SECRETS_KEY || password)
+  if (who && who.r === 'owner') return NextResponse.next()
+  const api = pathname.startsWith('/api/')
+  if (who && api && staffPathAllowed(pathname)) return NextResponse.next()
+  if (who && api) return NextResponse.json({ code: 'permission_denied', message: 'מערכת הכספים — רק לדן' }, { status: 403 })
 
   // כניסה עם ?key= — לקישור מוואטסאפ/מייל ולשומר (scripts/crm-keeper.mjs); הקוקי נשמר ל-30 יום
   // והכתובת מנוקה מיד מהמפתח (redirect), כדי שלא יישאר בהיסטוריה.
@@ -59,10 +65,13 @@ export async function middleware(req: NextRequest) {
     return res
   }
 
-  const gate = req.nextUrl.clone()
-  gate.pathname = '/gate'
-  gate.search = `?next=${encodeURIComponent(pathname)}`
-  return NextResponse.redirect(gate)
+  /* דן 18/11 + 22/12 ("כל פעם בורח מהכניסה למערכת כספים"): בלי כניסה — תמיד למסך הכניסה של ה-CRM, לא ל"הר-אל — כספים".
+     שער הקוד (/gate) נשאר פתוח למי שנכנס אליו ישירות */
+  if (api) return NextResponse.json({ code: 'unauthenticated', message: 'צריך להיכנס' }, { status: 401 })
+  const login = req.nextUrl.clone()
+  login.pathname = '/crm'
+  login.search = ''
+  return NextResponse.redirect(login)
 }
 
 export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] }

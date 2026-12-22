@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     if (!r.ok) return NextResponse.json({ code: 'unauthenticated', message: r.error }, { status: 401 })
     await ensureMember(r.session).catch(() => {})
     const res = NextResponse.json({ key: r.session.k, role: r.session.r, divs: r.session.d, label: r.session.l })
-    const secure = new URL(req.url).protocol === 'https:', gc = await gateCookie(secure)
+    const secure = new URL(req.url).protocol === 'https:', gc = r.session.r === 'owner' ? await gateCookie(secure) : null /* דן 22/12: שער המשרד — רק לדן */
     res.headers.append('set-cookie', sessionCookie(r.session, secure))
     if (gc) res.headers.append('set-cookie', gc)
     return res
