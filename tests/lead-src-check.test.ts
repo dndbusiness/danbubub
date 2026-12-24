@@ -11,3 +11,15 @@ describe('lead_src_check', () => {
     expect(leadSrcCounts(L, ['2026-11', '2026-12'])).toEqual({ '2026-12': { 'sheet:none': 1, 'api:avinoam': 1 }, '2026-11': { 'api:afteru': 1 } })
   })
 })
+
+import { changeSummary } from '@/lib/jobs/lead-src-check'
+describe('changeSummary', () => {
+  it('groups changes, hides rare values', () => {
+    const rows = [...Array(5)].map((_, i) => ({ id: 'L' + i, day: '2026-12-20', nm: 'אפטר יו', ns: 'sheet', os: 'sheet', nch: null }))
+      .concat([{ id: 'L9', day: '2026-12-21', nm: 'ישראל ישראלי', ns: 'manual', os: 'sheet', nch: null }])
+    const live = new Map<string, Record<string, unknown>>(rows.map((r) => [r.id, { id: r.id, source: r.ns, marketer: r.nm }]))
+    const s = changeSummary(rows, live, new Map())
+    expect(s.leads).toBe(6); expect(s.toMarketer).toEqual({ 'אפטר יו': 5, other: 1 }); expect(s.srcMove).toEqual({ 'sheet>sheet': 5, 'sheet>manual': 1 })
+    expect(s.nowState).toEqual({ 'sheet:אפטר יו': 5, 'manual:other': 1 })
+  })
+})
