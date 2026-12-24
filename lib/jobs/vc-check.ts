@@ -119,7 +119,8 @@ export async function vcCdrCheckJob() {
     for (const url of ['https://api.voicenter.com/hub/cdr/', 'https://api1.voicenter.co.il/hub/cdr/']) {
       try {
         const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20000),
-          body: JSON.stringify({ code, fromdate: iso(from), todate: iso(to), format: 'JSON', fields: ['IvrUniqueID', 'Date', 'Type', 'DialStatus', 'Duration', 'RepresentativeName', 'Extension', 'RecordURL'] }) })
+          /* Call Log API (התיעוד של וויאסנטר): התאריכים בתוך search, ב-GMT0. שגיאה 4 = כתובת ה-IP לא מאושרת בחשבון */
+          body: JSON.stringify({ code, search: { fromdate: iso(from), todate: iso(to) }, fields: ['CallID', 'DateEpoch', 'Type', 'DialStatus', 'Duration', 'RepresentativeName', 'TargetExtension', 'CallerExtension', 'RecordURL'], sort: [{ field: 'Date', order: 'desc' }] }) })
         const t = await r.text()
         let j: Doc | null = null
         try { j = JSON.parse(t) as Doc } catch { /* */ }
