@@ -36,6 +36,19 @@ async function assign(l: Doc, to: string, text: string, extra: Doc, at: string) 
   await writeDoc('leads/' + l.id, 'update', { resp: to, respPrev: l.resp ?? null, assignedAt: at, updatedAt: at, ...extra, log: desc ? [entry, ...log] : [...log, entry] }, { by: 'dan', via: 'job:rami' })
 }
 
+/** דן 24/12: "למה השעון של רמי לא נכנס כמו כולם" — האם כרטיס השכר שלו מקושר לשעון (כמו attKeyOfEmp בדף). דגלים בלבד */
+export function payrollLink(settings: Doc, user: Doc | null, to: string | null) {
+  const w1 = (v: unknown) => (String(v ?? '').trim().split(/\s+/)[0] ?? '').toLowerCase()
+  const emps = (((settings.payroll as Doc | undefined)?.employees as Doc[] | undefined) ?? []).filter((e) => e.active !== false)
+  const firsts = new Set([w1(user?.label), w1(user?.username)].filter(Boolean))
+  const byKey = emps.filter((e) => to && (e.attKey === to || e.key === to))
+  const byName = emps.filter((e) => !e.attKey && firsts.has(w1(e.name)))
+  const e = byKey[0] ?? byName[0] ?? null
+  const units = new Set(((e?.components as Doc[] | undefined) ?? []).filter((c) => c.type === 'rate' || c.type === 'tier').map((c) => String(c.unit ?? '')))
+  return { emps: emps.length, card: !!e, via: byKey.length ? 'key' : byName.length ? 'name' : 'none', hoursUnit: units.has('hours'), daysUnit: units.has('days'),
+    compTypes: [...new Set(((e?.components as Doc[] | undefined) ?? []).map((c) => String(c.type ?? '')))].sort(), labelIsHebrew: /[\u0590-\u05FF]/.test(String(user?.label ?? '')) }
+}
+
 /** מצב המשתמש של רמי — דגלים וספירות בלבד (בלי שם, טלפון, מייל או גיבוב) */
 export async function ramiCheckJob(asOf: string) {
   return runJob('rami_check', async () => {
@@ -59,7 +72,7 @@ export async function ramiCheckJob(asOf: string) {
       user: { found: !!user, sameName, deleted: !!u.deletedAt, role, divs: user ? divsOf(user as never, role as never) : [], hasPassword: !!(u.hash && u.salt), hasPhone: !!String(u.phone ?? '').trim(), hasEmail: !!String(u.email ?? '').trim(),
         keyOk: !!to, leadSup: u.leadSup ? (u.leadSup === 'אפטר יו' ? 'afteru' : 'other') : 'all', leadMax: u.leadMax ?? null, perms: Object.keys((u.perms as Doc | undefined) ?? {}).length, hasExt: !!String(u.ext ?? '').trim(),
         edition: user ? editionAllows(settings as never, { k: to ?? '', r: role as never }) : null, keys: Object.keys(u).filter((k) => !['hash', 'salt', 'phone', 'email', 'label', 'username'].includes(k)).sort() },
-      team: team[0], attendanceThisMonth: att[0], writesLast7d: wrote[0],
+      team: team[0], attendanceThisMonth: att[0], writesLast7d: wrote[0], payroll: payrollLink(settings, user, to),
       leads: { his: mine.length, hisOpen: mine.filter((l) => ['new', 'noanswer', 'followup', 'contacted', 'checking', 'thinking', 'meeting', 'proposal'].includes(String(l.stage || 'new'))).length },
       nissimNoAnswer: { all: naAll.length, byIdle: bucket(naAll), willMove: na.length },
       auto: { willMove: auto.length, max, since: RAMI_AUTO_SINCE, from },

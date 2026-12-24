@@ -17037,8 +17037,13 @@ const payEmployees = () => ((S.settings.payroll && S.settings.payroll.employees)
 const payAllEmployees = () => (S.settings.payroll && S.settings.payroll.employees) || [];
 const payDoc = (m, key) => { const x = S.payroll.get(m + '__' + key); return x && !x.deletedAt ? x : {}; }; /* מחוק = אין (גם לא נעול באישור ישן) */
 /* דן 22/11: "כרטיס העובד מתעדכן משעון הנוכחות" — שעות וימי עבודה בחודש מהשעון, כל עוד לא הוזנו ידנית (הזנה ידנית גוברת; אישור מקפיא) */
-function attKeyOfEmp(e) { if (!e) return null; if (e.attKey) return e.attKey; if (live(S.attendance).some((a) => a.key === e.key)) return e.key;
-  const first = String(e.name || '').trim().split(/\s+/)[0], p = first && staff().find((x) => String(x.label || '').trim().split(/\s+/)[0] === first); return p ? p.key : null; }
+/* דן 24/12 ("למה השעון של רמי לא נכנס כמו כולם"): קישור ידני ב"✎ רכיבי שכר" (attKey) גובר; אחרת לפי השם הפרטי —
+   בתווית המשתמש, בשם המשתמש, במסלול, או בשם שנרשם בכניסה לשעון (רק אם מתאים לעובד אחד) */
+const attW1 = (v) => String(v || '').trim().split(/\s+/)[0].toLowerCase();
+function attKeyOfEmp(e) { if (!e) return null; if (e.attKey) return e.attKey === 'none' ? null : e.attKey; if (live(S.attendance).some((a) => a.key === e.key)) return e.key;
+  const first = attW1(e.name); if (!first) return null;
+  const p = staff().find((x) => attW1(x.label) === first) || staff().find((x) => attW1(x.username) === first || attW1(L.resp[x.key]) === first); if (p) return p.key;
+  const ks = [...new Set(live(S.attendance).filter((a) => attW1(a.label) === first).map((a) => a.key))]; return ks.length === 1 ? ks[0] : null; }
 function attMonth(key, m) { const A = key ? live(S.attendance).filter((a) => a.key === key && String(a.date).slice(0, 7) === m && a.in) : []; return { hours: r2(A.reduce((x, a) => x + attHours(a), 0)), days: A.length }; }
 function payAuto(e, m) { const k = attKeyOfEmp(e); if (!k) return null; const u = payUnitsOf(e), A = attMonth(k, m), out = {}; if (u.includes('hours')) out.hours = A.hours; if (u.includes('days')) out.days = A.days; return Object.keys(out).length ? out : null; }
 function payDocEff(m, e) { const x = payDoc(m, e.key), au = payAuto(e, m); if (!au || x.approved || x.paid) return x; const q = { ...(x.q || {}) };
@@ -17120,6 +17125,8 @@ function vPayroll() {
         '<label class="fl">תוספת ₪<input class="f num" style="width:90px" type="number" step="1" data-pay="' + esc(e.key) + '" data-pk="extra" value="' + esc(x.extra ?? '') + '"' + (w && !x.paid ? '' : ' disabled') + '></label>' +
         (n(e.floor) ? '<label class="check"><input type="checkbox" data-pay="' + esc(e.key) + '" data-pk="noFloor"' + (x.noFloor === true ? '' : ' checked') + (w && !x.paid ? '' : ' disabled') + '><span>השלמה לרצפה</span></label>' : '') + '</div>' +
       (comps.length ? '' : '<p class="hint">אין רכיבי שכר — "✎ רכיבי שכר" כדי להגדיר.</p>') +
+      (x.approved || x.paid || !comps.length || e.attKey === 'none' ? '' : !attKeyOfEmp(e) ? '<p class="hint">⏱ לא מקושר לשעון הנוכחות — "✎ רכיבי שכר" ← "שעון הנוכחות של"</p>'
+        : !payUnitsOf(e).some((u) => u === 'hours' || u === 'days') ? '<p class="hint">⏱ השעון מקושר (' + esc(L.resp[attKeyOfEmp(e)] || attKeyOfEmp(e)) + ') אבל אין רכיב לפי שעות / ימים — השעות לא נכנסות לחישוב. "✎ רכיבי שכר" ← תעריף × כמות, יחידה: שעות</p>' : '') +
       ((x.bonuses || []).length || (w && !x.paid) ? '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center"><b class="hint">בונוסים:</b>' + (x.bonuses || []).map((b, i) => '<span class="chip">' + esc(b.label || 'בונוס') + ' · ' + plain(n(b.amount)) + (w && !x.paid ? ' <button type="button" class="xlink" data-paybonusdel="' + esc(e.key + '|' + i) + '" aria-label="הסר בונוס">✕</button>' : '') + '</span>').join('') +
         (w && !x.paid ? '<button type="button" class="btn small ghost" data-paybonus="' + esc(e.key) + '">+ בונוס</button>' : '') + '</div>' : '') +
       '<table style="margin-top:8px"><tbody>' + c.rows.map((r) => '<tr><td class="wide">' + esc(r.label) + '<div class="hint">' + esc(r.how) + '</div></td><td>' + money(r.sum, { tone: r.sum ? '' : 'muted' }) + '</td></tr>').join('') +
@@ -17147,7 +17154,8 @@ function payEmpDrawer(key) {
       (t === 'tier' ? '<label class="fl">יחידה' + unitSel + '</label><label class="fl">יעד (כמות)' + num('threshold', 'יעד') + '</label><label class="fl">בונוס ₪' + num('bonus', 'בונוס') + '</label>' : '') +
       '<button type="button" class="btn small ghost" data-pcdel="' + i + '" aria-label="הסר רכיב">✕</button></div>'; };
   const body = '<div class="row full" style="gap:8px;flex-wrap:wrap">' + fi('name', 'שם', (cur && cur.name) || '') + fi('role', 'תפקיד', (cur && cur.role) || (cur ? '' : 'נציג/ה')) +
-      fs('division', 'חטיבה', Object.entries(L.division), (cur && cur.division) || 'finance') + '</div>' +
+      fs('division', 'חטיבה', Object.entries(L.division), (cur && cur.division) || 'finance') +
+      fs('attKey', 'שעון הנוכחות של', [['', 'אוטומטי לפי השם' + (cur && !cur.attKey && attKeyOfEmp(cur) ? ' (' + (L.resp[attKeyOfEmp(cur)] || attKeyOfEmp(cur)) + ')' : '')], ...staff().filter((p) => p.key !== 'dan').map((p) => [p.key, p.label]), ['none', 'בלי שעון']], (cur && cur.attKey) || '') + '</div>' +
     (cur ? '' : '<div class="row full" style="gap:6px"><span class="hint">תבנית:</span><button type="button" class="btn small" data-ptpl="rep">נציג/ה — שעתי + עמלה + בונוס יעד</button><button type="button" class="btn small ghost" data-ptpl="monthly">שכר חודשי</button><button type="button" class="btn small ghost" data-ptpl="empty">ריק</button></div>') +
     '<h3 class="sec full">רכיבי השכר</h3><div class="full" id="pcomps"></div>' +
     '<div class="row full" style="gap:6px;flex-wrap:wrap">' + Object.entries(PAY_TYPES).map(([k, v]) => '<button type="button" class="btn small" data-pcadd="' + k + '">+ ' + v + '</button>').join('') + '</div>' +
@@ -17161,7 +17169,7 @@ function payEmpDrawer(key) {
     const comps = st.comps.map((c) => { const o = { id: c.id, type: c.type, label: String(c.label || '').trim() || PAY_TYPES[c.type] };
       if (c.type === 'fixed') o.amount = c.amount; if (c.type === 'rate') { o.unit = c.unit || 'hours'; o.rate = c.rate; } if (c.type === 'pct') o.pct = c.pct; if (c.type === 'tier') { o.unit = c.unit || 'closes'; o.threshold = c.threshold; o.bonus = c.bonus; } return o; });
     const numOr = (v) => v === '' || v == null ? null : r2(v);
-    const body2 = { name, role: String(fd.role || '').trim(), division: fd.division || 'finance', components: comps, floor: numOr(fd.floor), employerPct: numOr(fd.employerPct), expectedCost: numOr(fd.expectedCost) };
+    const body2 = { name, role: String(fd.role || '').trim(), division: fd.division || 'finance', attKey: fd.attKey || null, components: comps, floor: numOr(fd.floor), employerPct: numOr(fd.employerPct), expectedCost: numOr(fd.expectedCost) };
     const legacy = { hourly: null, perZoom: null, perClose: null, travelDay: null, fixedBonus: null, fixedBonusNote: null };
     const list = cur ? all.map((e) => e.key === cur.key ? { ...e, ...legacy, ...body2, updatedAt: stamp() } : e) : [...all, { key: 'e' + uid(), active: true, createdAt: stamp(), ...body2 }];
     await payEmpSave(list); toast(cur ? 'רכיבי השכר נשמרו — החודשים שלא אושרו מחושבים מחדש' : name + ' נוסף/ה לשכר'); render();
