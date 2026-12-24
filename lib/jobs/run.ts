@@ -29,6 +29,8 @@ export type JobName =
   | 'fin_gap_scan' | 'fin_dump_mail' | 'sync_selftest'
   /** עדכון v_deal_month במסד (18/12/26): הדוח השבועי / ההתראות / היומן עברו 60 שנ׳ בכרטיס ניסים. ידני בלבד, לא מוחק כלום */
   | 'views_apply'
+  /** מאיפה נכנסים הלידים ולאיזה ספק הם נספרים — דן שאל (24/12/26) "למה אבינועם נעלם". ידני, רק סופר */
+  | 'lead_src_check'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 
