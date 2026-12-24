@@ -58,15 +58,16 @@ export function repKeyOf(c: Pick<CdrCall, 'ext' | 'rep' | 'repCode'>, map: Recor
   return null
 }
 
-export interface CdrResult { ok: boolean; error?: string; call?: string; lead?: string | null; client?: string | null; createdLead?: boolean; task?: string | null; duplicate?: boolean }
+export interface CdrResult { ok: boolean; error?: string; call?: string; lead?: string | null; client?: string | null; createdLead?: boolean; task?: string | null; duplicate?: boolean; existed?: boolean }
 
 /** השורה ביומן: מי, תיאור השיחה, הסיכום, הערות הנציג */
 const aiText = (c: CdrCall) => ['📞 ' + (c.dir === 'in' ? 'שיחה נכנסת' : 'שיחה יוצאת') + (c.rep ? ' — ' + c.rep : ''), c.aiTitle ? 'תיאור: ' + c.aiTitle.slice(0, 300) : '', c.aiSummary ? '🤖 סיכום שיחה: ' + c.aiSummary.slice(0, 1500) : '', c.notes ? 'הערות הנציג: ' + c.notes.slice(0, 600) : ''].filter(Boolean).join('\n')
-export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
+/** opts (ייבוא מקובץ הפורטל): by — הנציג כשהשלוחה לא בקובץ; extra — שדות לרשומת השיחה (מקור, אסמכתה) */
+export async function handleCdr(body: Doc, now: Date, opts: { by?: string | null; extra?: Doc } = {}): Promise<CdrResult> {
   const c = parseCdr(body, now)
   if ('error' in c) return { ok: false, error: c.error }
   const settings = (await crmSettings()) as Doc
-  const by = repKeyOf(c, repMap(settings as never))
+  const by = repKeyOf(c, repMap(settings as never)) ?? opts.by ?? null
   const callId = safeId(c.ivr)
   const prev = await docById('calls', callId)
 
@@ -95,7 +96,7 @@ export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
   }
 
   // השיחה עצמה — upsert לפי ivruniqueid (שליחה כפולה = אותו מסמך)
-  const rec: Doc = { ...c, id: callId, leadId: lead?.id ?? null, clientId: client?.id ?? null, by, receivedAt: (prev?.receivedAt as string) ?? now.toISOString(), updatedAt: now.toISOString() }
+  const rec: Doc = { ...c, ...(opts.extra ?? {}), id: callId, leadId: lead?.id ?? null, clientId: client?.id ?? null, by, receivedAt: (prev?.receivedAt as string) ?? now.toISOString(), updatedAt: now.toISOString() }
   const same = prev && JSON.stringify({ ...prev, receivedAt: 0, updatedAt: 0 }) === JSON.stringify({ ...rec, receivedAt: 0, updatedAt: 0 })
   if (!same) await writeDoc('calls/' + callId, 'set', rec)
 
@@ -129,5 +130,5 @@ export async function handleCdr(body: Doc, now: Date): Promise<CdrResult> {
         ...(lead.data.division ? { division: lead.data.division } : {}) })
     }
   }
-  return { ok: true, call: callId, lead: lead?.id ?? null, client: client?.id ?? null, createdLead, task, duplicate: !!same }
+  return { ok: true, call: callId, lead: lead?.id ?? null, client: client?.id ?? null, createdLead, task, duplicate: !!same, existed: !!prev }
 }
