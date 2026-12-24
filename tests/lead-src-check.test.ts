@@ -23,3 +23,11 @@ describe('changeSummary', () => {
     expect(s.nowState).toEqual({ 'sheet:אפטר יו': 5, 'manual:other': 1 })
   })
 })
+
+import { dateMatrix } from '@/lib/jobs/lead-src-check'
+describe('dateMatrix', () => {
+  it('flags leads dated before they entered', () => {
+    expect(dateMatrix([{ cm: '2026-12', dm: '2026-12', dd: '20' }, { cm: '2026-12', dm: '2026-05', dd: '12' }, { cm: '2026-12', dm: '2026-11', dd: '30' }]))
+      .toEqual({ matrix: { '2026-12>2026-12': 1, '2026-12>2026-05': 1, '2026-12>2026-11': 1 }, datedBeforeEntered: 2, ofThemDayUpTo12: 1 })
+  })
+})

@@ -44,6 +44,14 @@ export function changeSummary(rows: { id: string; day: string; nm: string | null
   return { leads: ids.size, byDay, toMarketer, srcMove, nowState }
 }
 
+/** נכנס בחודש X (created_at) → התאריך בליד בחודש Y; ולליד שתאריכו לפני חודש הכניסה — היום בחודש (≤12 = חשד להיפוך) */
+export function dateMatrix(rows: { cm: string; dm: string | null; dd: string | null }[]) {
+  const m: Record<string, number> = {}; let earlier = 0, earlierDayLe12 = 0
+  for (const r of rows) { const k = r.cm + '>' + (r.dm ?? '∅'); m[k] = (m[k] ?? 0) + 1
+    if (r.dm && r.dm < r.cm) { earlier++; if (Number(r.dd) <= 12) earlierDayLe12++ } }
+  return { matrix: m, datedBeforeEntered: earlier, ofThemDayUpTo12: earlierDayLe12 }
+}
+
 export async function leadSrcCheckJob(asOf: string) {
   return runJob('lead_src_check', async () => {
     const m0 = asOf.slice(0, 7)
@@ -66,6 +74,11 @@ export async function leadSrcCheckJob(asOf: string) {
         new_value->'data'->>'marketer' as nm, new_value->'data'->>'source' as ns, old_value->'data'->>'source' as os, new_value->'data'->>'channel' as nch
         from audit_log where table_name = 'crm_docs' and action = 'UPDATE' and split_part(row_id, '/', 1) = 'leads'
         and (old_value->'data'->>'marketer') ~ 'אבינועם' and coalesce(new_value->'data'->>'marketer', '') !~ 'אבינועם' and new_value is not null and changed_at > now() - interval '60 days'`.catch(() => [])
+    /* דן 24/12 (המשך): התאריך בליד מול היום שבו הליד נכנס למערכת — ליד שנכנס בדצמבר ותאריכו מחודש קודם = התאריך נקרא הפוך (יום/חודש ↔ חודש/יום) */
+    const dates = await sql<{ cm: string; dm: string | null; dd: string | null; layout: string | null }[]>`select to_char(created_at at time zone 'Asia/Jerusalem', 'YYYY-MM') as cm,
+        substr(coalesce(data->>'date', data->>'createdAt'), 1, 7) as dm, substr(coalesce(data->>'date', data->>'createdAt'), 9, 2) as dd, null as layout
+        from crm_docs where coll = 'leads' and deleted_at is null and data->>'source' = 'sheet' and created_at > now() - interval '75 days'`.catch(() => [])
+    const enteredVsDated = dateMatrix(dates)
     const changed = changeSummary(ch, new Map(leads.map((l) => [String(l.id), l])), new Map(gone.map((l) => [String(l.id), l])))
     return { rowsTouched: 0, detail: {
       months, bySrcSup: leadSrcCounts(leads, months),
@@ -75,7 +88,7 @@ export async function leadSrcCheckJob(asOf: string) {
         avinoamApiLeads: apiAv.length, lastAvinoamApi: lastOf(apiAv),
         allApiTo: Object.entries(monthly).filter(([, T]) => (T ?? []).some((t) => t && t.allApi)).map(([k]) => supBucket(k)) },
       deletedLast40d: gone.reduce<Record<string, number>>((a, l) => { const k = (l.source === 'sheet' ? 'sheet' : l.source === 'api' ? 'api' : 'other') + ':' + supBucket(l.marketer); a[k] = (a[k] ?? 0) + 1; return a }, {}),
-      marketerChangedFromAvinoam60d: renamed[0]?.n ?? -1, changed,
+      marketerChangedFromAvinoam60d: renamed[0]?.n ?? -1, changed, enteredVsDated,
     } }
   })
 }
