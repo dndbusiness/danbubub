@@ -35,9 +35,20 @@ export async function leadOriginJob(write: boolean, now = new Date()) {
 
     const how: Record<string, number> = {}, origBucket: Record<string, number> = {}, diffNow: Record<string, number> = {}
     let withHist = 0, histRows = 0, written = 0, failed = 0
-    for (const t of todo) {
-      const rows = (byRow.get('leads/' + t.id) ?? []).sort((a, b) => a.at.getTime() - b.at.getTime()).map((r) => ({ at: r.at.toISOString(), action: r.action, old: r.old, new: r.new }))
-      const { origin, srcHist } = originFromAudit(t.data, rows, apiSup, now.toISOString())
+    /* מה יוצא — לבדיקה לפני שכותבים: שם מוצג רק אם חוזר ב-5 לידים ומעלה (שם ספק / משווק, לא של לקוח), אחרת הקבוצה */
+    const results = todo.map((t) => ({ t, rows: (byRow.get('leads/' + t.id) ?? []).sort((a, b) => a.at.getTime() - b.at.getTime()).map((r) => ({ at: r.at.toISOString(), action: r.action, old: r.old, new: r.new })) }))
+      .map((x) => ({ ...x, ...originFromAudit(x.t.data, x.rows, apiSup, now.toISOString()) }))
+    const freq = new Map<string, number>(), cut = (v: unknown) => String(v ?? '').trim().slice(0, 24)
+    for (const x of results) { for (const v of [x.origin.sup, ...x.srcHist.flatMap((e) => [e.from.marketer, e.to.marketer])]) { const k = cut(v); if (k) freq.set(k, (freq.get(k) ?? 0) + 1) } }
+    const lab = (v: unknown) => { const k = cut(v); return !k ? '∅' : (freq.get(k) ?? 0) >= 5 ? k : supBucket(k) }
+    const inc = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1 }
+    const origSrc: Record<string, number> = {}, origName: Record<string, number> = {}, histKeys: Record<string, number> = {}, mkMoves: Record<string, number> = {}, histByMonth: Record<string, number> = {}
+    for (const x of results) {
+      inc(origSrc, (x.origin.source ?? '∅') + ':' + x.origin.how); inc(origName, lab(x.origin.sup))
+      for (const e of x.srcHist) { for (const k of Object.keys(e.to)) inc(histKeys, k); if ('marketer' in e.to) inc(mkMoves, lab(e.from.marketer) + '>' + lab(e.to.marketer)); inc(histByMonth, e.at.slice(0, 7)) }
+    }
+    const top = (o: Record<string, number>, n: number) => Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n))
+    for (const { t, origin, srcHist } of results) {
       how[origin.how] = (how[origin.how] ?? 0) + 1
       const ob = supBucket(origin.sup); origBucket[ob] = (origBucket[ob] ?? 0) + 1
       const cur = srcSnap(t.data), nowB = supBucket(cur.source === 'api' ? apiSup ?? cur.marketer : cur.marketer || cur.platform)
@@ -47,6 +58,6 @@ export async function leadOriginJob(write: boolean, now = new Date()) {
       try { await writeDoc('leads/' + t.id, 'update', srcHist.length ? { origin, srcHist } : { origin }, { by: 'system', via: 'lead_origin' }); written++ } catch { failed++ }
     }
     const remaining = Math.max(0, (tot?.all ?? 0) - (tot?.has ?? 0) - (write ? written : 0))
-    return { rowsTouched: written, detail: { leads: tot?.all ?? 0, hadOrigin: tot?.has ?? 0, batch: todo.length, how, origBucket, origVsNowField: diffNow, withHist, histRows, written, failed, remaining } }
+    return { rowsTouched: written, detail: { leads: tot?.all ?? 0, hadOrigin: tot?.has ?? 0, batch: todo.length, how, origBucket, origVsNowField: diffNow, withHist, histRows, origSrc, origName: top(origName, 10), histKeys, marketerMoves: top(mkMoves, 10), histByMonth, written, failed, remaining } }
   })
 }
