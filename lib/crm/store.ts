@@ -7,6 +7,7 @@ import { sql, withActor } from '@/lib/db'
 import { ensureCrmIndexes } from '@/lib/crm/perf'
 import { applySet, applyUpdate, docsFromDump, parsePath, type BackupDump, type CrmDoc } from '@/lib/crm/docs.js'
 import { KEEP_ABSENT, protectDoc } from '@/lib/rules/crm-diff'
+import { apiSupOf, stampLead } from '@/lib/rules/lead-origin'
 import { isOwnerSession, memberId, pickMember, type CrmSession } from '@/lib/crm/auth'
 
 export interface Change { coll: string; id: string; seq: number; data: CrmDoc | null }
@@ -106,7 +107,14 @@ export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: W
     /* הגרסה הנוכחית — גם אם נמחקה: עדכון למסמך שנמחק לא יוצר "בדל" רק עם השדות של העדכון (דן 17/12) */
     const [cur] = await tx<{ data: CrmDoc; deleted: boolean }[]>`
       select data, deleted_at is not null as deleted from crm_docs where coll = ${coll} and doc_id = ${id} for update`
-    const next = protectDoc(cur?.data ?? null, op === 'update' ? applyUpdate(cur?.data ?? null, data) : applySet(data), op === 'set' && KEEP_ABSENT.has(coll)) as CrmDoc
+    let next = protectDoc(cur?.data ?? null, op === 'update' ? applyUpdate(cur?.data ?? null, data) : applySet(data), op === 'set' && KEEP_ABSENT.has(coll)) as CrmDoc
+    /* דן 25/12: "לא לגרוס כלום מכל מקור" — הספק המקורי של ליד נקבע פעם אחת ולא משתנה; כל שינוי בשיוך נרשם ב-srcHist */
+    if (coll === 'leads') {
+      const prevD = (cur?.data ?? null) as Record<string, unknown> | null, nd = next as unknown as Record<string, unknown>
+      const needApi = !prevD && !(nd.origin && typeof nd.origin === 'object') && nd.source === 'api'
+      const apiSup = needApi ? apiSupOf((await tx<{ data: Record<string, unknown> }[]>`select data from crm_docs where coll = 'settings' and doc_id = 'main' and deleted_at is null`)[0]?.data) : null
+      next = stampLead(prevD, nd, { at: new Date().toISOString(), by, apiSup }) as unknown as CrmDoc
+    }
     /* update לא מחיה מסמך שנמחק (עותק ישן בלשונית אחרת, webhook על ליד שנמחק) — נשמר, אבל נשאר מחוק. set (שחזור) — מחיה */
     guard(cur?.data ?? null, !!cur?.deleted, next)
     const keepDeleted = op === 'update' && !!cur?.deleted

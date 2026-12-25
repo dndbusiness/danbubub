@@ -51,8 +51,8 @@ export function lossScore(ls: Loss[], coll: string): number {
       החזיק עותק ישן או קיצץ ל-300. לפי מפתח (id, ואם אין — זמן + כותב + טקסט); הגרסה החדשה גוברת.
    2. שיחות (calls) — לפי id: מתווספות ומתעדכנות, לא נעלמות.
    3. שדות שהשרת כותב (סקירת מסמכים, דוחות, AI, מיילים) — set שלא כולל אותם לא מוחק אותם. */
-export const APPEND_ONLY = ['log', 'stHist', 'calls'] as const
-export const SERVER_KEYS = ['docReview', 'repAuto', 'reports', 'ai', 'mails', 'log', 'stHist', 'calls', 'cnotes'] as const
+export const APPEND_ONLY = ['log', 'stHist', 'calls', 'srcHist'] as const /* srcHist — היסטוריית השיוך של ליד (דן 25/12, lib/rules/lead-origin.ts) */
+export const SERVER_KEYS = ['docReview', 'repAuto', 'reports', 'ai', 'mails', 'log', 'stHist', 'calls', 'cnotes', 'origin', 'srcHist'] as const
 
 type Ent = Record<string, unknown>
 const entKey = (e: unknown, byId: boolean): string => {

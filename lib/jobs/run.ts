@@ -31,6 +31,8 @@ export type JobName =
   | 'views_apply'
   /** מאיפה נכנסים הלידים ולאיזה ספק הם נספרים — דן שאל (24/12/26) "למה אבינועם נעלם". ידני, רק סופר */
   | 'lead_src_check'
+  /** הספק המקורי של לידים ישנים מיומן השינויים — דן אישר (25/12/26): "לא לגרוס כלום מכל מקור". ידני; fill רק מוסיף */
+  | 'lead_origin_scan' | 'lead_origin_fill'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 

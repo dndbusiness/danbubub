@@ -45,7 +45,13 @@ export async function renameConn(id: string, name0: string, now = new Date()): P
   if (!r || r.data.deletedAt) return { ok: false, error: 'החיבור לא נמצא' }
   const old = r.data.name, at = now.toISOString()
   await writeDoc('leadApis/' + id, 'update', { name, renamedFrom: old, updatedAt: at })
-  const rows = await sql<{ doc_id: string }[]>`update crm_docs set data = data || jsonb_build_object('platform', ${name}::text, 'channel', ${name}::text, 'marketer', ${name}::text, 'updatedAt', ${at}::text),
+  /* דן 25/12: "לא לגרוס כלום" — מה היה לפני השינוי נשמר בליד (srcHist), והספק המקורי (origin) לא נוגעים בו */
+  const rows = await sql<{ doc_id: string }[]>`update crm_docs set data = data || jsonb_build_object('platform', ${name}::text, 'channel', ${name}::text, 'marketer', ${name}::text, 'updatedAt', ${at}::text)
+        || case when coalesce(data->>'platform', '') = ${name} and coalesce(data->>'channel', '') = ${name} and coalesce(data->>'marketer', '') = ${name} then '{}'::jsonb
+           else jsonb_build_object('srcHist', jsonb_build_array(jsonb_build_object('id', 'r:' || ${at}::text || ':' || ${id}::text, 'at', ${at}::text, 'by', 'שינוי שם חיבור API',
+             'from', jsonb_build_object('platform', coalesce(data->>'platform', ''), 'channel', coalesce(data->>'channel', ''), 'marketer', coalesce(data->>'marketer', '')),
+             'to', jsonb_build_object('platform', ${name}::text, 'channel', ${name}::text, 'marketer', ${name}::text)))
+             || case when jsonb_typeof(data->'srcHist') = 'array' then data->'srcHist' else '[]'::jsonb end) end,
       seq = nextval('crm_docs_seq'), updated_at = now()
     where coll = 'leads' and deleted_at is null and data->>'source' = 'api'
       and (data->>'apiConn' = ${id} or (coalesce(data->>'apiConn', '') = '' and data->>'platform' = ${old}))
