@@ -66,3 +66,31 @@ describe('הדוח', () => {
     expect(E.conv.rateValid).toBeNull(); expect(E.shelf.execPct).toBeNull(); expect(E.bySup).toEqual([])
   })
 })
+
+/** דן 25/12: "כמה כל ספק שווה לי" — לפי מחזור כניסה, כל ליד פעם אחת, כל עסקה פעם אחת. נתונים סינתטיים. */
+const G = new Function(html.slice(a, b) + '; return { ldrSupValue, ldrRange };')() as any
+describe('כמה כל ספק שווה', () => {
+  const L = (id: string, day: string, sup: string, product = '', credit = false) => ({ id, day, sup, product, credit })
+  const C = (id: string, originLeadId: string | null, fee: number, collected: number, o: any = {}) =>
+    ({ id, originLeadId, fee, collected, open: fee - collected, signDay: '2026-12-10', status: 'open', stage: 'execution', product: 'נכסים', ...o })
+  const P = {
+    from: '2026-12-01', to: '2026-12-31',
+    leads: [L('a1', '2026-12-02', 'ספק א', 'נכסים'), L('a2', '2026-12-03', 'ספק א'), L('a3', '2026-12-04', 'ספק א', '', true), L('b1', '2026-12-05', 'ספק ב', 'פרטית'), L('b2', '2026-12-06', 'ספק ב'), L('old', '2026-11-20', 'ספק א')],
+    clients: [C('c1', 'a1', 10000, 4000), C('c2', 'b1', 3000, 3000, { product: 'פרטית', signDay: '2027-01-05' }), C('c3', 'a2', 5000, 0, { status: 'cancelled' }), C('c4', 'old', 9000, 9000), C('c5', 'b2', 1000, 0, { stage: 'prospect', signDay: null }), C('c6', 'a1', 777, 777)],
+  }
+  const R = G.ldrSupValue(P)
+  it('לידים, עסקאות, שווי ונגבה לכל ספק', () => {
+    const A = R.rows.find((r: any) => r.k === 'ספק א'), B = R.rows.find((r: any) => r.k === 'ספק ב')
+    expect([A.leads, A.credit, A.valid, A.deals, A.fee, A.collected]).toEqual([3, 1, 2, 1, 10000, 4000]) /* c6 — עסקה שנייה מאותו ליד לא נספרת פעמיים; c3 בוטל; old מחוץ לתקופה */
+    expect(A.conv).toBe(50); expect(A.cashRate).toBe(40)
+    expect([B.leads, B.deals, B.fee, B.collected, B.conv]).toEqual([2, 1, 3000, 3000, 50]) /* נחתם אחרי התקופה — נספר לליד שנכנס בתקופה; "פתיחת כרטיס" — לא עסקה */
+    expect(B.prod.find((p: any) => p.k === 'פרטית')).toMatchObject({ leads: 1, deals: 1, collected: 3000 })
+  })
+  it('בדיקה: סכום הספקים = הסה״כ, כל ליד פעם אחת', () => {
+    expect(R.tot.leads).toBe(5); expect(R.tot.deals).toBe(2); expect(R.tot.collected).toBe(7000)
+    expect(R.check.ok).toBe(true)
+  })
+  it('כל התקופה = מההתחלה עד היום', () => {
+    expect(G.ldrRange('all', '2026-12-25')).toEqual({ from: '2000-01-01', to: '2026-12-25' })
+  })
+})
