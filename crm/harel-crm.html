@@ -12791,11 +12791,13 @@ function vReports() {
 const LDR_EXEC = ['execution', 'post_execution', 'completed'], LDR_APPR = ['approved_in_principle', 'appraisal', 'lawyer_signing'];
 function ldrRange(kind, anchor) {
   const iso = (t) => t.toISOString().slice(0, 10), d = new Date(anchor.slice(0, 10) + 'T12:00:00Z'), add = (k) => { const t = new Date(d); t.setUTCDate(t.getUTCDate() + k); return iso(t); };
+  if (kind === 'all') return { from: '2000-01-01', to: anchor.slice(0, 10) }; /* דן 25/12: "לכל התקופה" — מההתחלה עד היום */
   if (kind === 'day') return { from: anchor.slice(0, 10), to: anchor.slice(0, 10) };
   if (kind === 'week') { const w = d.getUTCDay(); return { from: add(-w), to: add(6 - w) }; }
   return { from: anchor.slice(0, 8) + '01', to: iso(new Date(Date.UTC(+anchor.slice(0, 4), +anchor.slice(5, 7), 0, 12))) };
 }
 function ldrShift(kind, anchor, k) {
+  if (kind === 'all') return anchor.slice(0, 10);
   const d = new Date(anchor.slice(0, 10) + 'T12:00:00Z');
   if (kind === 'month') { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + k, 1, 12)); return t.toISOString().slice(0, 10); }
   d.setUTCDate(d.getUTCDate() + k * (kind === 'week' ? 7 : 1)); return d.toISOString().slice(0, 10);
@@ -12827,6 +12829,29 @@ function ldrBuild(P) {
   return { plat: Object.values(plat).sort((a, b) => b.in - a.in), conv, signedP: grp(signedP), signedM: grp(signedM), bySup,
     shelf: { ...grp(shelf), exec: grp(sEx), still: grp(sStill), back: grp(sBack), execPct: ldrPct(sEx.length, shelf.length) }, approved: grp(appr) };
 }
+/** דן 25/12: "כמה כל ספק שווה לי — נכנסו מאבינועם 1000 לידים, עסקאות בשווי X, גבייה בפועל Y, יחס המרה, איזה מוצר ומי הלקוחות".
+    לפי מחזור כניסה: הלידים שנכנסו בתקופה מכל ספק → מה יצא מהם עד היום (לא משנה מתי נחתם).
+    P: { from, to, leads: [{ id, day, sup, product, credit }], clients: [{ id, originLeadId, fee, collected, open, signDay, status, stage, product }] }
+    עסקה = לקוח שחתם (לא בוטל / לא רלוונטי / לא "פתיחת כרטיס"), נספרת פעם אחת — לספק של הליד שממנו נפתח הכרטיס (originLeadId).
+    בדיקה: כל ליד נספר אצל ספק אחד בדיוק; סכום הספקים = סה״כ */
+function ldrSupValue(P) {
+  const inP = (d) => !!d && d >= P.from && d <= P.to, L = P.leads.filter((l) => inP(l.day)), byLead = new Map();
+  for (const c of P.clients) if (c.originLeadId && c.signDay && !['lost', 'cancelled', 'rejected'].includes(c.status) && c.stage !== 'prospect' && !byLead.has(c.originLeadId)) byLead.set(c.originLeadId, c);
+  const sum = (A, k) => ldrR2(A.reduce((a, c) => a + (Number(c[k]) || 0), 0));
+  const row = (k) => ({ k, leads: 0, credit: 0, ids: [], deals: [], prod: {} });
+  const sups = {}, tot = row('סה״כ');
+  for (const l of L) { const k = l.sup || 'לא ידוע', r = (sups[k] = sups[k] || row(k)), c = byLead.get(l.id);
+    for (const x of [r, tot]) { x.leads++; x.ids.push(l.id); if (l.credit) x.credit++; if (c) x.deals.push(c);
+      const pk = (c && c.product) || l.product || 'לא ידוע', pr = (x.prod[pk] = x.prod[pk] || { k: pk, leads: 0, ids: [], deals: [] }); pr.leads++; pr.ids.push(l.id); if (c) pr.deals.push(c); } }
+  const fin = (r) => { const valid = r.leads - r.credit, D = r.deals;
+    return { k: r.k, leads: r.leads, credit: r.credit, valid, ids: r.ids, deals: D.length, dealIds: D.map((c) => c.id), fee: sum(D, 'fee'), collected: sum(D, 'collected'), open: sum(D, 'open'),
+      conv: ldrPct(D.length, valid), cashRate: ldrPct(sum(D, 'collected'), sum(D, 'fee')), perLead: r.leads ? ldrR2(sum(D, 'collected') / r.leads) : 0,
+      prod: Object.values(r.prod).map((p) => ({ k: p.k, leads: p.leads, ids: p.ids, deals: p.deals.length, dealIds: p.deals.map((c) => c.id), fee: sum(p.deals, 'fee'), collected: sum(p.deals, 'collected') })).sort((a, b) => b.fee - a.fee || b.leads - a.leads) }; };
+  const rows = Object.values(sups).map(fin).sort((a, b) => b.collected - a.collected || b.fee - a.fee || b.leads - a.leads), T = fin(tot);
+  const check = { leadsOk: rows.reduce((a, r) => a + r.leads, 0) === T.leads && new Set(T.ids).size === T.ids.length, dealsOk: rows.reduce((a, r) => a + r.deals, 0) === T.deals && new Set(T.dealIds).size === T.dealIds.length,
+    feeOk: ldrR2(rows.reduce((a, r) => a + r.fee, 0)) === T.fee, collectedOk: ldrR2(rows.reduce((a, r) => a + r.collected, 0)) === T.collected };
+  return { rows, tot: T, check: { ...check, ok: check.leadsOk && check.dealsOk && check.feeOk && check.collectedOk } };
+}
 /* ══ סוף דוח לידים ועסקאות — פונקציות טהורות ══ */
 /* הקלט מהנתונים: לידים (פלטפורמה, פסול, רמת התקדמות), לקוחות (חתימה, שכ״ט, נגבה, המשווק של הליד שלו). הכסף ללידים — מחשבון הלידים של החודש */
 /* עסקה שהייתה במדף: במדף עכשיו, סומן מתי הועבר, נכתבה סיבה, או ביומן "סטטוס: מדף" (או "בהשהייה" — השם הקודם) */
@@ -12839,6 +12864,12 @@ function ldrData(kind, anchor) {
   const clients = live(S.clients).filter((c) => inD(c.division || 'finance')).map((c) => { const m = clientMoney(c), l = (c.leadId && S.leads.get(c.leadId)) || byClient.get(c.id);
     return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: r2(m.open + m.shelf), stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '', shelf: wasShelf(c) }; });
   const X = ldrBuild({ from: R.from, to: R.to, mFrom, upto, leads, clients });
+  /* שווי לפי ספק — הספק של כל ליד כפי שהמערכת מייחסת אותו היום (טבלה → הספק של הטבלה, API → החיבור), והמוצר מהתיק (או מהליד) */
+  const originOf = new Map(); [...LS].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach((l) => { if (l.clientId && !originOf.has(l.clientId)) originOf.set(l.clientId, l.id); });
+  const SV = ldrSupValue({ from: R.from, to: R.to,
+    leads: LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), sup: String(leadSupOf(l) || leadChannel(l) || '').trim() || 'לא ידוע', product: leadType(l) || '', credit: isCredit(l) })),
+    clients: live(S.clients).filter((c) => inD(c.division || 'finance')).map((c) => { const m = clientMoney(c), oid = (c.leadId && S.leads.has(c.leadId) && !(S.leads.get(c.leadId) || {}).dupOf) ? c.leadId : originOf.get(c.id) || null;
+      return { id: c.id, originLeadId: oid, fee: m.fee, collected: m.collected, open: r2(m.open + m.shelf), signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), status: c.status, stage: c.stage, product: c.division === 'realestate' ? 'נדל״ן' : clientKind(c) }; }) });
   /* עלות הלידים מתחילת החודש — לכל ספק: חיוב החודש (לפי ליד + חבילה חודשית כולל מע״מ) + חבילות; שולם; יתרה */
   const m = mFrom.slice(0, 7), costs = [];
   for (const d of (div === 'all' ? DIVS : [div]).filter(canSeeDiv)) { const B = leadBill(m, d);
@@ -12846,10 +12877,10 @@ function ldrData(kind, anchor) {
       costs.push({ k: S1.name + (div === 'all' ? ' · ' + L.division[d] : ''), cost: r2(S1.charge + n(S1.pkgCost)), paid: r2(S1.paid + pkPaid), due: r2(Math.max(0, S1.due) + pkLeft), leads: S1.in, ids: Object.values(S1.cats).flatMap((r) => r.ids.in) }); }
     for (const a of B.ads) costs.push({ k: 'פרסום · ' + a.cat + (div === 'all' ? ' · ' + L.division[d] : ''), cost: a.amount, paid: null, due: null, leads: null, ids: [], ads: true }); }
   const ct = { cost: r2(costs.reduce((a, x) => a + n(x.cost), 0)), paid: r2(costs.reduce((a, x) => a + n(x.paid), 0)), due: r2(costs.reduce((a, x) => a + n(x.due), 0)) };
-  return { kind, anchor, R, m, mFrom, upto, X, costs, ct };
+  return { kind, anchor, R, m, mFrom, upto, X, costs, ct, SV };
 }
-const LDR_KIND = { day: 'יומי', week: 'שבועי', month: 'חודשי' };
-const ldrLabel = (D) => D.kind === 'day' ? dLabel(D.R.from) : D.kind === 'week' ? dLabel(D.R.from) + ' – ' + dLabel(D.R.to) : mLabel(D.m);
+const LDR_KIND = { day: 'יומי', week: 'שבועי', month: 'חודשי', all: 'כל התקופה' };
+const ldrLabel = (D) => D.kind === 'all' ? 'כל התקופה עד ' + dLabel(D.R.to) : D.kind === 'day' ? dLabel(D.R.from) : D.kind === 'week' ? dLabel(D.R.from) + ' – ' + dLabel(D.R.to) : mLabel(D.m);
 function vLeadReport() {
   const kind = S.f.ldrKind || 'week', anchor = S.f.ldrAnchor || today(), D = ldrData(kind, anchor), X = D.X, own = S.isOwner && S.can('money');
   const ids = (S._ldrIds = {}), dr = (key, title, list, kindOf = 'lead', label) => { ids[key] = { title, list, kind: kindOf }; return list.length ? '<button class="xlink num" data-ldrdrill="' + esc(key) + '">' + (label != null ? label : list.length) + '</button>' : '<span class="num">' + (label != null ? label : 0) + '</span>'; };
@@ -12885,14 +12916,22 @@ function vLeadReport() {
       kpi('חזרו לטיפול', dr('xb', 'מהמדף · חזרו לטיפול', X.shelf.back.ids, 'client'), 'עוד לא בוצעו · שווי ' + plain(X.shelf.back.fee), null) + '</div>' +
     '<h3 class="sec">עסקאות מאושרות (אישור עקרוני / שמאות / חתימה אצל עו״ד)</h3><div class="grid3">' + kpi('מאושרות', dr('ap2', 'מאושרות', X.approved.ids, 'client'), '', null) + kpi('שווי לחברה', money(X.approved.fee, { tone: 'committed' }), '', null) + kpi('מזה עוד לא נגבה', money(X.approved.open, { tone: 'expected' }), '', null) + '</div>' +
     '<p class="hint" style="margin:6px 0 0">המדף = עסקאות שהועברו לסטטוס "מדף" (במדף עכשיו, או שהיו בו). בוצעו = שלב ביצוע ואילך. שווי = שכר הטרחה בתיק. מאושרות — מהעסקאות הפעילות.</p></section>';
-  return nav + K + (own ? cost : '') + plat + deals + shelf;
+  /* דן 25/12: "כמה כל ספק שווה לי" — לפי הלידים שנכנסו בתקופה: מה יצא מהם עד היום (עסקאות, שווי, נגבה בפועל, יחס המרה, לפי מוצר, מי הלקוחות) */
+  const SV = D.SV, svT = SV.tot, prodCell = (r, key) => r.prod.filter((p) => p.k !== 'לא ידוע' || r.prod.length === 1).slice(0, 4).map((p, j) => '<span style="white-space:nowrap">' + esc(p.k) + ' ' + dr(key + '|pl' + j, r.k + ' · ' + p.k + ' · לידים', p.ids) + (p.deals ? ' → ' + dr(key + '|pd' + j, r.k + ' · ' + p.k + ' · עסקאות', p.dealIds, 'client') : '') + '</span>').join(' · ');
+  const supv = '<section class="card" id="ldrSupVal"><header><h2>כמה כל ספק שווה</h2><span class="hint">הלידים שנכנסו ב' + esc(ldrLabel(D)) + ' — ומה יצא מהם עד היום</span></header>' +
+    (SV.rows.length ? '<div class="scroll"><table><thead><tr><th>ספק</th><th>לידים</th><th>פסולים</th><th>עסקאות</th><th>יחס המרה</th><th>שווי (שכ״ט)</th><th>נגבה בפועל</th><th>נגבה לליד</th><th>לפי מוצר — לידים → עסקאות</th></tr></thead><tbody>' +
+      SV.rows.map((r, i) => '<tr><td class="wide">' + esc(r.k) + '</td><td>' + dr('v' + i, r.k + ' · לידים · ' + ldrLabel(D), r.ids) + '</td><td class="num">' + r.credit + '</td><td>' + dr('vd' + i, r.k + ' · הלקוחות שנסגרו', r.dealIds, 'client') + '</td><td class="num">' + pc(r.conv) + '</td><td>' + money(r.fee) + '</td><td>' + money(r.collected, { tone: 'actual' }) + (r.fee ? ' <small class="hint">' + pc(r.cashRate) + '</small>' : '') + '</td><td>' + money(r.perLead, { tone: 'actual' }) + '</td><td><small>' + prodCell(r, 'v' + i) + '</small></td></tr>').join('') +
+      '<tr class="tot"><td>סה״כ</td><td class="num">' + svT.leads + '</td><td class="num">' + svT.credit + '</td><td>' + dr('vdt', 'כל הלקוחות שנסגרו מהלידים · ' + ldrLabel(D), svT.dealIds, 'client') + '</td><td class="num">' + pc(svT.conv) + '</td><td>' + money(svT.fee) + '</td><td>' + money(svT.collected, { tone: 'actual' }) + '</td><td>' + money(svT.perLead, { tone: 'actual' }) + '</td><td></td></tr></tbody></table></div>' +
+      '<p class="hint" style="margin:6px 0 0">' + (SV.check.ok ? '✓ בדיקה: כל ליד נספר אצל ספק אחד בלבד, וכל עסקה פעם אחת — סכום הספקים = הסה״כ.' : '<span class="pill open">⚠ בדיקה: סכום הספקים לא שווה לסה״כ</span> — לבדיקה.') +
+      ' ספק = טבלה ← הספק של הטבלה, API ← החיבור. עסקה = לקוח שנפתח מהליד וחתם (לא בוטל), גם אם חתם אחרי התקופה. שווי = שכר הטרחה בתיק, נגבה = מה שנכנס בפועל. מוצר = סוג התיק (או מה שהליד ביקש). כלום לא נמחק — הספירה מחושבת מהנתונים.</p>' : '<p class="empty">לא נכנסו לידים בתקופה.</p>') + '</section>';
+  return nav + K + supv + (own ? cost : '') + plat + deals + shelf;
 }
 /* שליחה אוטומטית (דן): לכל תקופה שסומנה — הדוח של התקופה שנגמרה, פעם אחת (סימון ב-settings.ldrSent + מפתח ייחודי בתיבת היוצא) */
 let _ldrAutoAt = 0;
 async function ldrAutoTick() {
   if (!S.isDan || !window.__harelServer || !S.ready || Date.now() - _ldrAutoAt < 60e3) return; _ldrAutoAt = Date.now();
   const A = S.settings.ldrAuto || {}, sent = { ...(S.settings.ldrSent || {}) }; let ch = false;
-  for (const kind of Object.keys(LDR_KIND).filter((k) => A[k])) {
+  for (const kind of Object.keys(LDR_KIND).filter((k) => k !== 'all' && A[k])) {
     const prevAnchor = ldrShift(kind, today(), -1), R = ldrRange(kind, prevAnchor); if (sent[kind] && sent[kind] >= R.from) continue;
     sent[kind] = R.from; ch = true; await write('settings/main', { ldrSent: sent }, 'update').catch(() => {});
     const D = ldrData(kind, prevAnchor);
