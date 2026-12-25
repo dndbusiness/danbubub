@@ -9836,6 +9836,9 @@ function vCalls() {
     '<section class="card"><header><h2>שיחות</h2><span class="pill muted">' + rows.length + '</span></header>' + (rows.length ? '<div class="scroll"><table><thead><tr><th>מתי</th><th>כיוון</th><th>לקוח</th><th>נציג</th><th>משך</th><th>סטטוס</th><th></th></tr></thead><tbody>' + rows.slice(0, 300).map((c) => vcRow(c, true)).join('') + '</tbody></table></div>' : '<p class="empty">אין שיחות בסינון הזה.</p>') + '</section>';
 }
 document.addEventListener('change', (e) => { const k = e.target && e.target.dataset && e.target.dataset.vcf; if (!k) return; S.f[k] = e.target.value; render(); });
+/* דן 25/12: "מה היה, איך היה" — כל שינוי בשיוך הליד (ספק / מקור / ערוץ / טבלה), מהחדש לישן; נרשם בשרת ולא נמחק */
+const SRC_HE = { source: 'מקור', marketer: 'ספק', platform: 'פלטפורמה', channel: 'ערוץ', campaign: 'קמפיין', sheet: 'טבלה', srcKey: 'טבלה', apiConn: 'חיבור' };
+const srcHistText = (l) => (Array.isArray(l.srcHist) ? l.srcHist : []).map((e) => dLabel(dayOf(e.at)) + ': ' + Object.keys(e.to || {}).filter((k) => k !== 'srcKey' || !('sheet' in (e.to || {}))).map((k) => (SRC_HE[k] || k) + ' ' + ((e.from || {})[k] || '—') + ' ← ' + ((e.to || {})[k] || '—')).join(', ')).join(' · ');
 function vLead(id) {
   const l = S.leads.get(id); if (!l || l.deletedAt || !canSeeDiv(leadDiv(l)) || !leadVisible(l)) return '<p class="empty">הליד לא נמצא</p><p><button class="btn" data-tab="leads">← לידים</button></p>';
   const w = S.canTask, c = l.clientId && S.clients.get(l.clientId), x = S.intakes.get(l.id), t0 = today();
@@ -9843,7 +9846,7 @@ function vLead(id) {
   const isRE = leadDiv(l) === 'realestate', noA = ['noanswer', 'אין מענה' + (l.stage === 'noanswer' ? ' (' + (n(l.tries) + 1) + ')' : '') + ' — מעקב מחר'];
   const quick = isRE ? [noA, ...['re_later', 're_call_next', 're_zoom_set', 're_zoom_again', 're_feedback', 'lost', 'invalid', 'duplicate'].map((k) => stageDefs('realestate').find((x) => x.key === k)).filter((x) => x && !x.hide).map((x) => [x.key, x.label])]
     : [noA, ...['followup', 'fin_waiting', 'fin_later', 'thinking', ...(leadType(l) === 'רכב' ? ['checking', 'fin_checked_inelig'] : []), 'fin_agreement', 'lost', 'fin_fee_high', 'ineligible', 'invalid', 'fin_denies', 'fin_arab', 'fin_noprop', 'duplicate'].map((k) => stageDefs(leadDiv(l)).find((x) => x.key === k)).filter((x) => x && !x.hide).map((x) => [x.key, crLbl(l, x.label)])];
-  const D = [[leadDiv(l) === 'realestate' ? '' : 'סוג', leadClass(l) + (leadAssetsOf(l).length >= 3 ? ' — נכס + רכב + עסקי' : '')], ['הסיווג אצל הספק', l.supplierStatus ? l.supplierStatus + (l.supplierStatusAt ? ' · עודכן ' + dLabel(dayOf(l.supplierStatusAt)) : '') : ''], ['מזהה אצל הספק', l.supplierLeadId], ['העברה', l.backfill ? 'רטרואקטיבית — מהמערכת של הספק' : ''], ['מקור / משווק', leadChannel(l)], ['קמפיין', l.campaign], ['מודעה', l.ad], ['דף נחיתה', l.landing], ['בכוורת', (() => { const k = poolOf(l.phone); return k ? 'כרטיס ' + k.kid + ' · ' + k.name + (k.ok ? ' · אישר דיוור' : '') : l.kaveretId ? 'כרטיס ' + l.kaveretId : ''; })()], ...Object.entries(l.answers || {}).filter(([h]) => leadDiv(l) !== 'realestate' || !RE_LEAD_Q.some((d) => d[3].test(h))), ['סטטוס בקובץ', l.importStatus], ['נשלח ל-WISE', l.wiseSent], ['סטטוס בטבלה', l.sheetStatus], ['נכנס', l.createdAt ? dLabel(dayOf(l.createdAt)) + ' ' + leadTime(l) : ''], ['טבלה', l.sheet ? l.sheet + (l.sheetRow ? ' · שורה ' + l.sheetRow : '') : ''], ['צבע בטבלה', l.sheetColor ? COLOR_LABEL[l.sheetColor] : l.source === 'sheet' && !l.sheetStatus && leadChannel(l) === 'אבינועם' ? 'בלי צבע' : '']].filter((r) => r[0] && r[1]);
+  const D = [[leadDiv(l) === 'realestate' ? '' : 'סוג', leadClass(l) + (leadAssetsOf(l).length >= 3 ? ' — נכס + רכב + עסקי' : '')], ['הסיווג אצל הספק', l.supplierStatus ? l.supplierStatus + (l.supplierStatusAt ? ' · עודכן ' + dLabel(dayOf(l.supplierStatusAt)) : '') : ''], ['מזהה אצל הספק', l.supplierLeadId], ['העברה', l.backfill ? 'רטרואקטיבית — מהמערכת של הספק' : ''], ['מקור / משווק', leadChannel(l)], ['נכנס מהספק', leadSupOrig(l) !== leadSupNow(l) || (l.srcHist || []).length ? leadSupOrig(l) + (l.origin && l.origin.at ? ' · ' + dLabel(dayOf(l.origin.at)) : '') + ' — נשמר כפי שנכנס' : ''], ['שינויי שיוך', srcHistText(l)], ['קמפיין', l.campaign], ['מודעה', l.ad], ['דף נחיתה', l.landing], ['בכוורת', (() => { const k = poolOf(l.phone); return k ? 'כרטיס ' + k.kid + ' · ' + k.name + (k.ok ? ' · אישר דיוור' : '') : l.kaveretId ? 'כרטיס ' + l.kaveretId : ''; })()], ...Object.entries(l.answers || {}).filter(([h]) => leadDiv(l) !== 'realestate' || !RE_LEAD_Q.some((d) => d[3].test(h))), ['סטטוס בקובץ', l.importStatus], ['נשלח ל-WISE', l.wiseSent], ['סטטוס בטבלה', l.sheetStatus], ['נכנס', l.createdAt ? dLabel(dayOf(l.createdAt)) + ' ' + leadTime(l) : ''], ['טבלה', l.sheet ? l.sheet + (l.sheetRow ? ' · שורה ' + l.sheetRow : '') : ''], ['צבע בטבלה', l.sheetColor ? COLOR_LABEL[l.sheetColor] : l.source === 'sheet' && !l.sheetStatus && leadChannel(l) === 'אבינועם' ? 'בלי צבע' : '']].filter((r) => r[0] && r[1]);
   return signedBanner(l, true) + '<div class="row"><button class="btn small' + (S.leadBack ? ' primary' : ' ghost') + '" data-leadback>' + (S.leadBack ? '↩ חזרה לרשימה — לאותו מקום' : '← לידים') + '</button><h1 class="grow">' + esc(l.name || '—') + '</h1>' + leadPill(l) + (delPending('leads', l.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') +
     (l.callback && l.callback.on ? '<span class="pill expected">⏰ ' + esc(String(l.callback.at).slice(11, 16)) + '</span><button class="btn small ghost" data-cboff="' + esc(l.id) + '">בטל התראה</button>' : '') + (isLeadOpen(l) ? callChip(l) : '') + '</div>' +
     '<section class="card"><div class="row" style="align-items:center">' + (l.phone ? '<a class="btn primary" href="tel:' + esc(normPhone(l.phone)) + '">חייג ' + esc(normPhone(l.phone)) + '</a>' + vcBtn(l.phone, true, 'lead:' + l.id) : '') +
@@ -11700,6 +11703,11 @@ function apiSup() {
   _apiSup.ref = ref; _apiSup.v = best ? best.x : null; return _apiSup.v;
 }
 const leadSupOf = (l) => l.source === 'sheet' ? (srcOfLead(l) ? supOfSrc(srcOfLead(l)) : supByText(l) || 'אבינועם') : l.source === 'api' && apiSup() ? apiSup() : supByText(l) || String(l.marketer || l.platform || '');
+/* דן 25/12: "לא לגרוס כלום מכל מקור — מה היה, איך היה, מדויק" — הספק כפי שהליד נכנס (origin: נקבע בשרת פעם אחת ולא משתנה, lib/rules/lead-origin.ts).
+   טבלה שסומנה "ידני — לא של ספק" (דן 3/12: "שלא יירשם על אבינועם") — לא של אף ספק, גם לידים שנכנסו לפני הסימון */
+const leadSupOrig = (l) => { const src = l.source === 'sheet' ? srcOfLead(l) : null; if (src && srcManual(src)) return src.label || 'ידני';
+  return String((l.origin && l.origin.sup) || leadSupOf(l) || leadChannel(l) || '').trim() || 'לא ידוע'; };
+const leadSupNow = (l) => String(leadSupOf(l) || leadChannel(l) || '').trim() || 'לא ידוע';
 function leadMonthlyReview(sup, month, div) {
   const t = monthlyTermAt(leadMonthlyOf(sup), month); if (!t || (t.division || 'finance') !== div) return null;
   const ls = live(S.leads).filter((l) => leadDiv(l) === div && billMonthOf(l) === month && leadSupOf(l) === sup).map((l) => { const m = leadRevenue(l);
@@ -12865,9 +12873,12 @@ function ldrData(kind, anchor) {
     return { id: c.id, signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), fee: m.fee, collected: m.collected, open: r2(m.open + m.shelf), stage: c.stage, status: c.status, sup: l ? leadSupOf(l) || leadChannel(l) : '', shelf: wasShelf(c) }; });
   const X = ldrBuild({ from: R.from, to: R.to, mFrom, upto, leads, clients });
   /* שווי לפי ספק — הספק של כל ליד כפי שהמערכת מייחסת אותו היום (טבלה → הספק של הטבלה, API → החיבור), והמוצר מהתיק (או מהליד) */
+  const byNow = S.f.ldrSupBy === 'now', supBy = byNow ? leadSupNow : leadSupOrig;
+  /* לידים בתקופה שהשיוך שלהם היום שונה מהספק שממנו נכנסו — לפירוט */
+  const moved = LS.filter((l) => { const d = dayOf(l.createdAt); return d >= R.from && d <= R.to && leadSupOrig(l) !== leadSupNow(l); }).map((l) => l.id);
   const originOf = new Map(); [...LS].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach((l) => { if (l.clientId && !originOf.has(l.clientId)) originOf.set(l.clientId, l.id); });
   const SV = ldrSupValue({ from: R.from, to: R.to,
-    leads: LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), sup: String(leadSupOf(l) || leadChannel(l) || '').trim() || 'לא ידוע', product: leadType(l) || '', credit: isCredit(l) })),
+    leads: LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), sup: supBy(l), product: leadType(l) || '', credit: isCredit(l) })),
     clients: live(S.clients).filter((c) => inD(c.division || 'finance')).map((c) => { const m = clientMoney(c), oid = (c.leadId && S.leads.has(c.leadId) && !(S.leads.get(c.leadId) || {}).dupOf) ? c.leadId : originOf.get(c.id) || null;
       return { id: c.id, originLeadId: oid, fee: m.fee, collected: m.collected, open: r2(m.open + m.shelf), signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), status: c.status, stage: c.stage, product: c.division === 'realestate' ? 'נדל״ן' : clientKind(c) }; }) });
   /* עלות הלידים מתחילת החודש — לכל ספק: חיוב החודש (לפי ליד + חבילה חודשית כולל מע״מ) + חבילות; שולם; יתרה */
@@ -12877,7 +12888,7 @@ function ldrData(kind, anchor) {
       costs.push({ k: S1.name + (div === 'all' ? ' · ' + L.division[d] : ''), cost: r2(S1.charge + n(S1.pkgCost)), paid: r2(S1.paid + pkPaid), due: r2(Math.max(0, S1.due) + pkLeft), leads: S1.in, ids: Object.values(S1.cats).flatMap((r) => r.ids.in) }); }
     for (const a of B.ads) costs.push({ k: 'פרסום · ' + a.cat + (div === 'all' ? ' · ' + L.division[d] : ''), cost: a.amount, paid: null, due: null, leads: null, ids: [], ads: true }); }
   const ct = { cost: r2(costs.reduce((a, x) => a + n(x.cost), 0)), paid: r2(costs.reduce((a, x) => a + n(x.paid), 0)), due: r2(costs.reduce((a, x) => a + n(x.due), 0)) };
-  return { kind, anchor, R, m, mFrom, upto, X, costs, ct, SV };
+  return { kind, anchor, R, m, mFrom, upto, X, costs, ct, SV, moved, byNow };
 }
 const LDR_KIND = { day: 'יומי', week: 'שבועי', month: 'חודשי', all: 'כל התקופה' };
 const ldrLabel = (D) => D.kind === 'all' ? 'כל התקופה עד ' + dLabel(D.R.to) : D.kind === 'day' ? dLabel(D.R.from) : D.kind === 'week' ? dLabel(D.R.from) + ' – ' + dLabel(D.R.to) : mLabel(D.m);
@@ -12918,12 +12929,14 @@ function vLeadReport() {
     '<p class="hint" style="margin:6px 0 0">המדף = עסקאות שהועברו לסטטוס "מדף" (במדף עכשיו, או שהיו בו). בוצעו = שלב ביצוע ואילך. שווי = שכר הטרחה בתיק. מאושרות — מהעסקאות הפעילות.</p></section>';
   /* דן 25/12: "כמה כל ספק שווה לי" — לפי הלידים שנכנסו בתקופה: מה יצא מהם עד היום (עסקאות, שווי, נגבה בפועל, יחס המרה, לפי מוצר, מי הלקוחות) */
   const SV = D.SV, svT = SV.tot, prodCell = (r, key) => r.prod.filter((p) => p.k !== 'לא ידוע' || r.prod.length === 1).slice(0, 4).map((p, j) => '<span style="white-space:nowrap">' + esc(p.k) + ' ' + dr(key + '|pl' + j, r.k + ' · ' + p.k + ' · לידים', p.ids) + (p.deals ? ' → ' + dr(key + '|pd' + j, r.k + ' · ' + p.k + ' · עסקאות', p.dealIds, 'client') : '') + '</span>').join(' · ');
-  const supv = '<section class="card" id="ldrSupVal"><header><h2>כמה כל ספק שווה</h2><span class="hint">הלידים שנכנסו ב' + esc(ldrLabel(D)) + ' — ומה יצא מהם עד היום</span></header>' +
+  const supBySeg = '<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><div class="seg" role="group" aria-label="איזה ספק">' + [['orig', 'הספק כפי שהליד נכנס'], ['now', 'השיוך היום']].map(([k, v]) => '<button data-ldrsupby="' + k + '" aria-pressed="' + ((D.byNow ? 'now' : 'orig') === k) + '">' + v + '</button>').join('') + '</div>' +
+    (D.moved.length ? '<span class="hint">' + dr('vmv', 'לידים שהשיוך שלהם השתנה מאז שנכנסו · ' + ldrLabel(D), D.moved, 'lead', D.moved.length + ' לידים') + ' שהשיוך שלהם השתנה מאז שנכנסו — בכרטיס הליד: מה היה ומה נהיה</span>' : '<span class="hint">✓ לאף ליד בתקופה השיוך לא השתנה מאז שנכנס</span>') + '</div>';
+  const supv = '<section class="card" id="ldrSupVal"><header><h2>כמה כל ספק שווה</h2><span class="hint">הלידים שנכנסו ב' + esc(ldrLabel(D)) + ' — ומה יצא מהם עד היום</span></header>' + supBySeg +
     (SV.rows.length ? '<div class="scroll"><table><thead><tr><th>ספק</th><th>לידים</th><th>פסולים</th><th>עסקאות</th><th>יחס המרה</th><th>שווי (שכ״ט)</th><th>נגבה בפועל</th><th>נגבה לליד</th><th>לפי מוצר — לידים → עסקאות</th></tr></thead><tbody>' +
       SV.rows.map((r, i) => '<tr><td class="wide">' + esc(r.k) + '</td><td>' + dr('v' + i, r.k + ' · לידים · ' + ldrLabel(D), r.ids) + '</td><td class="num">' + r.credit + '</td><td>' + dr('vd' + i, r.k + ' · הלקוחות שנסגרו', r.dealIds, 'client') + '</td><td class="num">' + pc(r.conv) + '</td><td>' + money(r.fee) + '</td><td>' + money(r.collected, { tone: 'actual' }) + (r.fee ? ' <small class="hint">' + pc(r.cashRate) + '</small>' : '') + '</td><td>' + money(r.perLead, { tone: 'actual' }) + '</td><td><small>' + prodCell(r, 'v' + i) + '</small></td></tr>').join('') +
       '<tr class="tot"><td>סה״כ</td><td class="num">' + svT.leads + '</td><td class="num">' + svT.credit + '</td><td>' + dr('vdt', 'כל הלקוחות שנסגרו מהלידים · ' + ldrLabel(D), svT.dealIds, 'client') + '</td><td class="num">' + pc(svT.conv) + '</td><td>' + money(svT.fee) + '</td><td>' + money(svT.collected, { tone: 'actual' }) + '</td><td>' + money(svT.perLead, { tone: 'actual' }) + '</td><td></td></tr></tbody></table></div>' +
       '<p class="hint" style="margin:6px 0 0">' + (SV.check.ok ? '✓ בדיקה: כל ליד נספר אצל ספק אחד בלבד, וכל עסקה פעם אחת — סכום הספקים = הסה״כ.' : '<span class="pill open">⚠ בדיקה: סכום הספקים לא שווה לסה״כ</span> — לבדיקה.') +
-      ' ספק = טבלה ← הספק של הטבלה, API ← החיבור. עסקה = לקוח שנפתח מהליד וחתם (לא בוטל), גם אם חתם אחרי התקופה. שווי = שכר הטרחה בתיק, נגבה = מה שנכנס בפועל. מוצר = סוג התיק (או מה שהליד ביקש). כלום לא נמחק — הספירה מחושבת מהנתונים.</p>' : '<p class="empty">לא נכנסו לידים בתקופה.</p>') + '</section>';
+      (D.byNow ? ' ספק = השיוך היום: טבלה ← הספק של הטבלה, API ← החיבור.' : ' ספק = כפי שהליד נכנס — נשמר פעם אחת ולא משתנה כשמשנים ספק של טבלה או שם של חיבור (טבלה שסומנה "ידני" — לא של אף ספק).') + ' עסקה = לקוח שנפתח מהליד וחתם (לא בוטל), גם אם חתם אחרי התקופה. שווי = שכר הטרחה בתיק, נגבה = מה שנכנס בפועל. מוצר = סוג התיק (או מה שהליד ביקש). כלום לא נמחק — הספירה מחושבת מהנתונים.</p>' : '<p class="empty">לא נכנסו לידים בתקופה.</p>') + '</section>';
   return nav + K + supv + (own ? cost : '') + plat + deals + shelf;
 }
 /* שליחה אוטומטית (דן): לכל תקופה שסומנה — הדוח של התקופה שנגמרה, פעם אחת (סימון ב-settings.ldrSent + מפתח ייחודי בתיבת היוצא) */
@@ -17926,6 +17939,7 @@ document.addEventListener('click', async (e) => {
     if (d.leadprice) return leadPriceForm(d.leadprice);
     if (d.leadmonthly !== undefined) return leadMonthlyForm(d.leadmonthly);
     if (d.billpaydel) { if (!S.canWrite || !confirm('למחוק את רישום התשלום?')) return; await write('leadBills/' + d.billpaydel, { deletedAt: stamp(), deletedBy: S.me.id }, 'update'); return toast('נמחק — מסומן, לא נמחק פיזית'); }
+    if (d.ldrsupby) { S.f.ldrSupBy = d.ldrsupby === 'now' ? 'now' : ''; return render(); }
     if (d.ldrkind) { S.f.ldrKind = d.ldrkind; return render(); }
     if (d.ldrshift) { S.f.ldrAnchor = ldrShift(S.f.ldrKind || 'week', S.f.ldrAnchor || today(), +d.ldrshift); return render(); }
     if (d.ldrnow !== undefined) { S.f.ldrAnchor = null; return render(); }
