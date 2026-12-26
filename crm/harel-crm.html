@@ -2456,6 +2456,20 @@ function vDay() {
   const sq = '<div class="lkpis dsq">' + lkpi('alert', 'משימות דחופות', '<span class="num">' + urgent.length + '</span>', urgent.length ? urgent.slice(0, 2).map((t) => esc(t.title)).join(' · ') + (urgent.length > 2 ? ' ועוד ' + (urgent.length - 2) : '') : 'אין דחוף כרגע', 'data-go="tasks:late"', false, urgent.length ? 'open' : '') +
     (S.isOwner ? lkpi('user', 'עובדים במשמרת', '<span class="num">' + onShift.length + '</span>', onShift.length ? onShift.map((a) => esc(a.label || a.key)).join(' · ') : 'אף אחד לא נכנס למשמרת', 'data-sqto="sqTeam"', false, onShift.length ? 'actual' : '') : '') +
     (S.isOwner || S.myKey === 'nissim' || apprP.length ? lkpi('check', S.isDan ? 'אישורים לדן' : 'ממתין לאישורך', '<span class="num">' + apprP.length + '</span>', apprP.length ? apprP.slice(0, 2).map((a) => esc(a.label || '')).join(' · ') : 'אין מה לאשר', 'data-sqto="sqAppr"', false, apprP.length ? 'expected' : '') : '') + '</div>';
+  /* דן 26/12: "היום שלי" של דן — הריבועים והכפתורים למעלה; "הודעות ללקוחות" לא כאן (במסך הוואטסאפ); כל השאר מקופל ב"עוד" — לא נמחק */
+  if (S.isDan && !S.f.dayClassic) {
+    const nDec = danDecCount(), open = S.f.danOpen || '';
+    const btn = (k, t, extra) => '<button class="btn' + (open === k ? ' primary' : '') + '" data-danopen="' + k + '">' + t + '</button>';
+    const pane = open === 'cal' ? (calTodayCard() || '<p class="empty">אין אירועים ביומן להיום, או שהיומן עוד נטען.</p>') :
+      open === 'urgent' ? '<section class="card"><header><h2>משימות דחופות להיום</h2><span class="pill ' + (urgent.length ? 'open' : 'muted') + '">' + urgent.length + '</span></header>' + (urgent.length ? urgent.map(taskRow).join('') : '<p class="empty">אין דחוף להיום</p>') + '</section>' :
+      open === 'morning' ? (() => { const mm = morningMail(me, t0); return '<section class="card"><header><h2>☀️ תקציר בוקר</h2><span class="grow"></span>' + (S.canTask ? '<button class="btn small" data-act="mailMorning">שלח לי במייל</button>' : '') + '</header><div class="emailprev">' + mm.html + '</div></section>'; })() : '';
+    return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + danTopHtml() +
+      '<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn' + (nDec ? ' primary' : '') + '" data-go="decisions">🧭 ההחלטות שלי' + (nDec ? ' (' + nDec + ')' : '') + '</button>' +
+      btn('cal', '📅 היומן שלי') + btn('urgent', '🔴 משימות דחופות להיום' + (urgent.length ? ' (' + urgent.length + ')' : '')) + btn('morning', '☀️ תקציר בוקר') + '</div>' + pane + callTodayCard() +
+      '<details class="card" style="margin-top:10px"' + (S.f.danMore ? ' open' : '') + ' data-danmore><summary><b>עוד ▾</b> <span class="hint">כל מה שהיה במסך — משפך, תיקים, משמרת, תזכורות, סדר היום</span></summary>' +
+      sq + dayInboxCard() + qacts + '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
+      funnelCard + '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' + attCard() + attLive() + birthdaysCard() + dayExtras() + '</details></div>';
+  }
   return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + decisionsCard() + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
@@ -2889,6 +2903,15 @@ function approvalsCard() {
    14 יום אחורה: הגשות שאישרתי, מחיקות שאישרתי, ושלב בציר שסיימתי (האחרון בכל תיק). לכל שורה — החזרה. */
 const MY_DONE_DAYS = 14;
 const undone = (a) => !!a.undoneAt && String(a.undoneAt) > String(a.decidedAt || '');
+/* דן 26/12: "ההחלטות שלי — כפתור שמעביר לחלון ייעודי: הנושא, הבקשה, לאשר או לדחות; וכפתור להיסטוריית ההחלטות" */
+const danDecCount = () => live(S.approvals).filter((a) => a.status === 'pending' && canDecide(a)).length + (S.isDan && !isInvest() ? decisionItems().filter((x) => !x.done).length : 0);
+function vDecisions() {
+  const hist = !!S.f.decHist;
+  return '<div class="row" style="align-items:center"><button class="xlink" data-go="day">‹ היום שלי</button><h1 class="grow">🧭 ההחלטות שלי</h1>' +
+    '<button class="btn' + (hist ? ' primary' : '') + '" data-dechist="1">' + (hist ? '← לממתינות' : '📜 היסטוריית החלטות') + '</button></div>' +
+    (hist ? '<p class="hint">מה שאישרת / סיימת — אפשר להחזיר לפתוח.</p>' + (myDecisionsCard() || '') + decisionsCard(true)
+      : '<p class="hint">כל בקשה: הנושא, מה מבקשים ממך, ✓ אשר / ✕ דחה.</p>' + (approvalsCard() || '') + (decisionsCard() || '') + (danDecCount() ? '' : '<p class="empty">אין החלטות שממתינות לך 🎉</p>'));
+}
 function myDecisions() {
   const me = S.me.id, from = addDays(today(), -MY_DONE_DAYS), out = [];
   for (const a of live(S.approvals)) {
@@ -3710,6 +3733,7 @@ function readyCard(c) {
         (nx && mode === 'digital' ? '<div class="notice info" style="display:block;text-align:start"><span class="hint">הצעד הבא</span><br><b>' + esc(nx.label) + '</b><br><span class="t-actual">+' + nx.gain + '% למדד המוכנות</span></div>' : '') + '</div></div></section>';
 }
 document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.mgmtopen) S.f.mgmtOpen = { ...(S.f.mgmtOpen || {}), [d.dataset.mgmtopen]: d.open }; }, true);
+document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && 'danmore' in d.dataset) S.f.danMore = d.open; }, true);
 document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.dataset && d.dataset.readyopen) S.f.readyOpen = { ...(S.f.readyOpen || {}), [d.dataset.readyopen]: d.open }; }, true);
 /* "ההגשות שלי לבנקים" — תמונת מצב ללקוח (דן 22/11, כמו ב-WISE) — להדפסה / PDF */
 function mySubsHtml(c) {
@@ -5156,8 +5180,10 @@ const plain0 = (v) => { const a = Math.abs(v); return a >= 10000 ? Math.round(a 
 function leadRevenue(l) { const c = l.clientId && S.clients.get(l.clientId); return c ? clientMoney(c) : { fee: 0, collected: 0 }; }
 function groupLeads(key) {
   const g = {};
-  live(S.leads).forEach((l) => { const k = l[key] || 'לא ידוע'; const r = (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0 });
+  live(S.leads).forEach((l) => { const k = leadKeyOf(l, key) || 'לא ידוע'; const r = (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0, spendL: 0 }); if (key === 'arrival' && billableLead(l)) r.spendL += leadCostOf(l);
     r.leads++; if (l.stage === 'won') r.won++; if (l.stage === 'lost') r.lost++; const m = leadRevenue(l); r.fee += m.fee; r.collected += m.collected; });
+  if (key === 'arrival') { live(S.campaigns).forEach((c) => { const k = campArrival(c); if (k) (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0, spendL: 0 }).spend += n(c.spend); });
+    Object.values(g).forEach((r) => { if (!r.spend) r.spend = r.spendL; }); }
   if (key === 'platform' || key === 'campaign' || key === 'marketer') live(S.campaigns).forEach((c) => { const k = c[key] || (key === 'campaign' ? c.name : null) || 'לא ידוע'; (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0 }).spend += n(c.spend); });
   return Object.values(g).sort((a, b) => b.leads - a.leads);
 }
@@ -5633,7 +5659,7 @@ function leadsFiltered(sticky = false) {
   const st = f.leadSt || 'todo';
   L2 = L2.filter((l) => keep(l) || st === 'all' ? true : st === 'todo' ? isLeadOpen(l) && !pfOld(l) : st === 'pfold' ? isLeadOpen(l) && pfOld(l) : st === 'due' ? leadDue(l, t0) : st === 'credit' ? isCredit(l) : stKey(l) === st || (!l.sub && (l.stage || 'new') === st) || (!ownSetOf(S.division) && (l.stage || 'new') === st));
   if (f.leadReach) L2 = L2.filter((l) => leadReach(l) >= f.leadReach);
-  if (f.leadCost) { const C = f.leadCost; L2 = L2.filter((l) => (l[C.key] || 'לא ידוע') === C.k && (C.b === 'all' || (C.b === 'rel' ? leadRelevant(l) : C.b === 'signed' ? leadSigned(l) : leadExecuted(l)))); }
+  if (f.leadCost) { const C = f.leadCost; L2 = L2.filter((l) => (leadKeyOf(l, C.key) || 'לא ידוע') === C.k && (C.b === 'all' || (C.b === 'won' ? l.stage === 'won' : C.b === 'rel' ? leadRelevant(l) : C.b === 'signed' ? leadSigned(l) : leadExecuted(l)))); }
   if (f.leadType) L2 = L2.filter((l) => leadTypeIs(l, f.leadType));
   if (f.leadChan) L2 = L2.filter((l) => leadChannel(l) === f.leadChan);
   if (f.leadAd) L2 = L2.filter((l) => (l.ad || '—') === f.leadAd);
@@ -6065,8 +6091,8 @@ function leadExecuted(l) { const c = l.clientId && S.clients.get(l.clientId); if
   return ['execution', 'post_execution', 'completed'].includes(c.stage) || (c.submissions || []).some((s) => s.status === 'executed') || c.status === 'won'; }
 function costRows(key) {
   const g = {}, row = (k) => (g[k] = g[k] || { k, leads: 0, rel: 0, signed: 0, exec: 0, spendC: 0, spendL: 0, fee: 0, collected: 0 });
-  live(S.leads).forEach((l) => { const r = row(l[key] || 'לא ידוע'); r.leads++; if (leadRelevant(l)) r.rel++; if (leadSigned(l)) r.signed++; if (leadExecuted(l)) r.exec++; r.spendL += billableLead(l) ? leadCostOf(l) : 0; const m = leadRevenue(l); r.fee += m.fee; r.collected += m.collected; });
-  live(S.campaigns).forEach((c) => { const k = c[key] || (key === 'campaign' ? c.name : null); if (k) row(k).spendC += n(c.spend); });
+  live(S.leads).forEach((l) => { const r = row(leadKeyOf(l, key) || 'לא ידוע'); r.leads++; if (leadRelevant(l)) r.rel++; if (leadSigned(l)) r.signed++; if (leadExecuted(l)) r.exec++; r.spendL += billableLead(l) ? leadCostOf(l) : 0; const m = leadRevenue(l); r.fee += m.fee; r.collected += m.collected; });
+  live(S.campaigns).forEach((c) => { const k = key === 'arrival' ? campArrival(c) : c[key] || (key === 'campaign' ? c.name : null); if (k) row(k).spendC += n(c.spend); });
   return Object.values(g).map((r) => ({ ...r, spend: r.spendC || r.spendL })).sort((a, b) => b.spend - a.spend || b.leads - a.leads);
 }
 function costTable(rows, key, label) {
@@ -6082,6 +6108,7 @@ function costTable(rows, key, label) {
 }
 function vCost() {
   return leadMonthHtml(today(), S.isOwner || S.isPartner) + '<h2 style="margin:18px 0 6px">מצטבר — כל הזמן</h2><p class="hint">הוצאה = מה שהוזן בקמפיינים, ואם אין — עלות לליד מהטבלה של המשווק (רק לידים לחיוב). רלוונטי = לא לזיכוי, לא פסול, לא כפול, לא "לא רלוונטי" ולא "לא זכאי". נחתם = חתם / נפתח לקוח. בוצע = התיק הגיע לביצוע (בנדל״ן: חתם אצל היזם). כל מספר נפתח ללידים.</p>' +
+    '<section class="card"><header><h2>לפי מקור הגעה</h2><span class="hint">מהלידים שבמערכת — הספק שממנו הליד נכנס (לא משתנה), או הפלטפורמה + סוג. בלי אקסל</span></header>' + costTable(costRows('arrival'), 'arrival', 'מקור הגעה') + '</section>' +
     '<section class="card"><header><h2>לפי קמפיין</h2></header>' + costTable(costRows('campaign'), 'campaign', 'קמפיין') + '</section>' +
     '<section class="card"><header><h2>לפי מקור / משווק</h2></header>' + costTable(costRows('marketer'), 'marketer', 'משווק') + '</section>' +
     '<section class="card"><header><h2>לפי פלטפורמה</h2></header>' + costTable(costRows('platform'), 'platform', 'פלטפורמה') + '</section>';
@@ -9839,7 +9866,7 @@ function vLeadsList(seg) {
           sel('fLeadAmt', 'סכום מבוקש', [['', 'הכל'], ...LEAD_AMT.map(([k, t]) => [k, t + ' (' + all.filter((l) => leadAmtIs(l, k)).length + ')'])], f.leadAmt) +
           sel('fLeadLoans', 'הלוואות נוספות', [['', 'הכל'], ...LEAD_LOANS.map(([k, t]) => [k, t + ' (' + all.filter((l) => leadLoansIs(l, k)).length + ')'])], f.leadLoans)) +
         sel('fLeadSort', 'מיון', [...(S.division === 'realestate' ? [] : [['grade', 'לפי סיווג — אבינועם, A, B, C']]), ['new', 'החדש ראשון'], ['old', 'הישן ראשון'], ['follow', 'לפי מעקב']], f.leadSort || (S.division === 'realestate' ? 'new' : 'grade')) + '</div></details></section>' +
-    '<section class="card"><header><h2>' + (f.leadCost ? esc(f.leadCost.k) + ' · ' + ({ all: 'כל הלידים', rel: 'רלוונטיים', signed: 'נחתמו', exec: 'בוצעו' }[f.leadCost.b]) + '</h2><button class="btn small ghost" data-act="costClear">✕ נקה</button><h2 hidden>' : '') + esc(f.leadReach ? ({ 1: 'פגישות זום', 2: 'הגיעו לפגישת זום', 3: 'המשיכו לפרונטלי', 4: 'המשיכו לפרונטלי — הגיעו בפועל' })[f.leadReach] || '' : (chips.find((c) => c[0] === st) || [])[1] || '') + '</h2>' + (f.leadReach ? '<button class="btn small ghost" data-leadst="todo">✕ נקה</button>' : '') + '<span class="pill muted">' + rows.length + '</span></header>' +
+    '<section class="card"><header><h2>' + (f.leadCost ? esc(f.leadCost.k) + ' · ' + ({ all: 'כל הלידים', rel: 'רלוונטיים', signed: 'נחתמו', exec: 'בוצעו', won: 'נסגרו' }[f.leadCost.b]) + '</h2><button class="btn small ghost" data-act="costClear">✕ נקה</button><h2 hidden>' : '') + esc(f.leadReach ? ({ 1: 'פגישות זום', 2: 'הגיעו לפגישת זום', 3: 'המשיכו לפרונטלי', 4: 'המשיכו לפרונטלי — הגיעו בפועל' })[f.leadReach] || '' : (chips.find((c) => c[0] === st) || [])[1] || '') + '</h2>' + (f.leadReach ? '<button class="btn small ghost" data-leadst="todo">✕ נקה</button>' : '') + '<span class="pill muted">' + rows.length + '</span></header>' +
       (canAlloc && rows.length ? allocBar(rows) : '') +
       (rows.length ? '<div class="row" style="margin:0 0 6px"><button class="btn small ghost" data-act="leadGroupToggle" aria-pressed="' + grpOn + '">' + (grpOn ? '☰ בלי קיבוץ' : '▦ קבץ לפי מצב') + '</button></div>' : '') +
       (rows.length ? '<div class="lclegend" aria-label="מקרא צבעים">' + LEAD_ROW_LEGEND.map(([k, v]) => '<span class="lc-' + k + '" style="display:inline-flex;align-items:center"><span class="lcdot"></span>' + v + '</span>').join('') + '<span>לבן — חדש</span></div>' : '') +
@@ -11832,6 +11859,18 @@ const leadSupOf = (l) => l.source === 'sheet' ? (srcOfLead(l) ? supOfSrc(srcOfLe
 const leadSupOrig = (l) => { const src = l.source === 'sheet' ? srcOfLead(l) : null; if (src && srcManual(src)) return src.label || 'ידני';
   return String((l.origin && l.origin.sup) || leadSupOf(l) || leadChannel(l) || '').trim() || 'לא ידוע'; };
 const leadSupNow = (l) => String(leadSupOf(l) || leadChannel(l) || '').trim() || 'לא ידוע';
+/* דן 26/12: "ROI ושיווק — לפי נתונים שעלו למערכת לפי מקור ההגעה, בלי צורך באקסל: אפטר יו, פייסבוק רכב, אבינועם, אלכס וכו'".
+   מקור ההגעה = הספק שממנו הליד נכנס (origin — לא משתנה). ליד בלי ספק (פייסבוק / אינסטגרם / גוגל / וואטסאפ / אתר ישירות) = הפלטפורמה + סוג הליד, למשל "פייסבוק · רכב" */
+const ARRIVAL_PLATFORM = [[/פייסבוק|facebook|\bfb\b|meta/i, 'פייסבוק'], [/אינסטגרם|instagram/i, 'אינסטגרם'], [/גוגל|google/i, 'גוגל'], [/טיקטוק|tiktok/i, 'טיקטוק'], [/וואטסאפ|whatsapp/i, 'וואטסאפ'], [/אתר|site|web/i, 'אתר']];
+function arrivalSrc(l) {
+  const sup = leadSupOrig(l), plat = (s0) => { const t = String(s0 || ''); const hit = ARRIVAL_PLATFORM.find(([re]) => re.test(t)); return hit ? hit[1] : null; };
+  const pl = plat(sup) || (/^(לא ידוע|ידני|other|none)$/i.test(sup) ? plat([l.platform, l.channel, l.campaign].join(' ')) : null);
+  if (!pl) return sup; const t = leadType(l); return t ? pl + ' · ' + t : pl;
+}
+const campArrival = (c) => { const m = String(c.marketer || '').trim(); if (m && !ARRIVAL_PLATFORM.some(([re]) => re.test(m))) return m;
+  const hit = ARRIVAL_PLATFORM.find(([re]) => re.test([c.platform, m].join(' '))), t = LEAD_TYPES.find((x) => String(c.name || c.campaign || '').includes(x)) || (/רכב|car/i.test(String(c.name || '')) ? 'רכב' : '');
+  return hit ? hit[1] + (t ? ' · ' + t : '') : (m || null); };
+const leadKeyOf = (l, key) => key === 'arrival' ? arrivalSrc(l) : l[key];
 function leadMonthlyReview(sup, month, div) {
   const t = monthlyTermAt(leadMonthlyOf(sup), month); if (!t || (t.division || 'finance') !== div) return null;
   const ls = live(S.leads).filter((l) => leadDiv(l) === div && billMonthOf(l) === month && leadSupOf(l) === sup).map((l) => { const m = leadRevenue(l);
@@ -12039,7 +12078,7 @@ function billPayForm(supplier, div, pkgId) {
 function vMarketing() { const d = screenDiv('mktDiv'); S._divOnly = d; try { return divSeg('mktDiv', d) + vMarketingDiv(d); } finally { S._divOnly = null; } }
 function vMarketingDiv(mDiv) {
   const sub = mDiv !== 'realestate' && S.f.mkt === 'pool' ? 'funnel' : S.f.mkt;
-  const tabs = '<div class="seg" role="group" aria-label="שיווק">' + [['cost', 'עלות לפי קמפיין'], ['funnel', 'משפך לידים'], ['roi', 'המרה, סנכרון ו-ROI'], ['compete', 'מתחרים וסקירה'], ['import', 'העלאת קובץ'], ...(S.isOwner && S.can('money') ? [['bill', 'חשבון לידים']] : []), ['campaigns', 'קמפיינים'], ...(mDiv === 'realestate' ? [['refunnel', 'משפך ויעדים'], ['pool', 'מאגר כוורת']] : [])].map(([k, v]) => '<button data-mkt="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
+  const tabs = '<div class="seg" role="group" aria-label="שיווק">' + [['cost', 'עלות לפי קמפיין'], ['funnel', 'משפך לידים'], ['roi', 'המרה, סנכרון ו-ROI'], ['compete', 'מתחרים וסקירה'], ['import', 'העלאת קובץ (אופציונלי)'], ...(S.isOwner && S.can('money') ? [['bill', 'חשבון לידים']] : []), ['campaigns', 'קמפיינים'], ...(mDiv === 'realestate' ? [['refunnel', 'משפך ויעדים'], ['pool', 'מאגר כוורת']] : [])].map(([k, v]) => '<button data-mkt="' + k + '" aria-pressed="' + (sub === k) + '">' + v + '</button>').join('') + '</div>';
   const body = { cost: vCost, funnel: vFunnel, roi: vRoi, compete: () => vCompete(mDiv), campaigns: vCampaigns, import: vImport, pool: vPool, refunnel: vReFunnel, bill: () => vLeadBill(mDiv) }[sub] || vCost;
   return '<div class="row"><h1 class="grow">שיווק · ' + L.division[mDiv] + '</h1>' + tabs + (S.canTask ? '<button class="btn primary" data-act="newLead">+ ליד</button>' : '') + '</div>' +
     (sub !== 'bill' && leadSources().some((x) => (x.division || 'finance') === mDiv) ? leadSheetCard() : '') + body();
@@ -12281,11 +12320,12 @@ function vFunnel() {
         (col.length > 60 ? '<span class="hint">ועוד ' + (col.length - 60) + '</span>' : '') + '</div>'; }).join('') + '</div>'
       : '<p class="empty">עדיין אין לידים. אפשר להוסיף אחד, או להעלות קובץ בלשונית "העלאת קובץ".</p>') + '</section>';
 }
-function roiTable(rows, label) {
+function roiTable(rows, label, key) {
   if (!rows.length) return '<p class="empty">אין נתונים</p>';
+  const dr = (r, b, v) => key && v ? '<button class="xlink num" data-costdrill="' + esc(key + '|' + r.k + '|' + b) + '">' + v + '</button>' : String(v);
   return '<div class="scroll"><table><thead><tr><th>' + label + '</th><th>לידים</th><th>נסגרו</th><th>המרה</th><th>הוצאה</th><th>עלות לליד</th><th>שכ״ט</th><th>נגבה</th><th>ROI</th></tr></thead><tbody>' +
     rows.map((r) => { const roi = r.spend ? Math.round((r.collected - r.spend) / r.spend * 100) : null;
-      return '<tr><td class="wide">' + esc(r.k) + '</td><td class="num">' + r.leads + '</td><td class="num">' + r.won + '</td><td><span class="pill ' + (pct(r.won, r.leads) >= 10 ? 'actual' : 'muted') + '">' + pct(r.won, r.leads) + '%</span></td>' +
+      return '<tr><td class="wide">' + esc(r.k) + '</td><td class="num">' + dr(r, 'all', r.leads) + '</td><td class="num">' + dr(r, 'won', r.won) + '</td><td><span class="pill ' + (pct(r.won, r.leads) >= 10 ? 'actual' : 'muted') + '">' + pct(r.won, r.leads) + '%</span></td>' +
         '<td>' + (r.spend ? money(-r.spend) : '—') + '</td><td>' + (r.spend && r.leads ? money(r.spend / r.leads, { tone: 'muted' }) : '—') + '</td><td>' + money(r.fee, { tone: 'committed' }) + '</td><td>' + money(r.collected, { tone: 'actual' }) + '</td>' +
         '<td>' + (roi == null ? '<span class="hint">אין הוצאה</span>' : '<span class="pill ' + (roi >= 0 ? 'actual' : 'open') + '">' + roi + '%</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
@@ -12406,9 +12446,10 @@ function vCompete(div) {
 }
 function vRoi() {
   return syncCard() + convCard() + '<p class="hint">הטבלאות למטה — לפי סימון "נסגר" בליד (פחות קפדני). ROI = (שכ״ט שנגבה מלקוחות שהגיעו מהמקור − ההוצאה עליו) ÷ ההוצאה.</p>' +
-    '<section class="card"><header><h2>לפי פלטפורמה</h2></header>' + roiTable(groupLeads('platform'), 'פלטפורמה') + '</section>' +
-    '<div class="grid2"><section class="card"><header><h2>לפי קמפיין</h2></header>' + roiTable(groupLeads('campaign'), 'קמפיין') + '</section>' +
-    '<section class="card"><header><h2>לפי משווק</h2></header>' + roiTable(groupLeads('marketer'), 'משווק') + '</section></div>';
+    '<section class="card"><header><h2>לפי מקור הגעה</h2><span class="hint">מהלידים שבמערכת · הוצאה = עלות הלידים מהספק (כולל חבילה חודשית) או הקמפיינים</span></header>' + roiTable(groupLeads('arrival'), 'מקור הגעה', 'arrival') + '</section>' +
+    '<section class="card"><header><h2>לפי פלטפורמה</h2></header>' + roiTable(groupLeads('platform'), 'פלטפורמה', 'platform') + '</section>' +
+    '<div class="grid2"><section class="card"><header><h2>לפי קמפיין</h2></header>' + roiTable(groupLeads('campaign'), 'קמפיין', 'campaign') + '</section>' +
+    '<section class="card"><header><h2>לפי משווק</h2></header>' + roiTable(groupLeads('marketer'), 'משווק', 'marketer') + '</section></div>';
 }
 /* דן, 20/10: חיבור ישיר ל-Meta — עלויות הקמפיינים חודש-חודש, פתרונות והשקעות בנפרד (app/api/crm/meta) */
 async function metaSync(auto) {
@@ -14158,6 +14199,73 @@ function dayMoney(day = today()) {
   // נחתם היום = תאריך חתימה שנקבע בכרטיס, או לקוח שנפתח היום במערכת (לא בייבוא) ולא נשאר בשלב "פוטנציאלי".
   const signed = live(S.clients).filter(inDiv).filter((c) => c.signDate === day || (!c.signDate && c.stage !== 'prospect' && (c.log || []).some((e) => e.text === 'הלקוח נפתח' && dayOf(e.at) === day)));
   return { income: r2(inc.reduce((a, t) => a + n(t.net), 0)), incomeRows: inc, signed, potential: r2(signed.reduce((a, c) => a + n(c.fee), 0)) };
+}
+/* ══ "היום שלי" של דן (דן 26/12): למעלה — נחתמו היום / מתחילת החודש (עסקאות + שווי), נגבה היום / השבוע / מתחילת החודש, צפי לסגירת חודש — לכל תחום;
+   לידים שנכנסו / טופלו היום ולפי נציג; כפתורים: ההחלטות שלי (מסך נפרד) · היומן שלי · משימות דחופות · תקציר בוקר. כל מספר נפתח לשורות (כלל 7) ══ */
+const withDiv = (d, fn) => { const k = S.division; S.division = d; try { return fn(); } finally { S.division = k; } };
+/* נחתם בתקופה — אותה הגדרה כמו dayMoney: תאריך חתימה בכרטיס, או לקוח שנפתח במערכת בתקופה ולא נשאר "פוטנציאלי". שווי = שכ״ט */
+const signedIn = (c, from, to) => { const d0 = c.signDate || (c.stage !== 'prospect' ? dayOf(((c.log || []).find((e) => e.text === 'הלקוח נפתח') || {}).at || '') : ''); return !!d0 && d0 >= from && d0 <= to; };
+const LEAD_AUTO_BY = /^(api|voicenter|system|bot|sync|jobs?)$/i, LEAD_AUTO_WHO = /סנכרון|מרכזייה|בוט|אוטומטי/;
+/** מי טיפל בליד ביום: הערה / פעולה ביומן הליד, שינוי שלב, שיחה מהמרכזייה — בלי פעולות אוטומטיות. מחזיר שמות */
+function leadTouchers(l, day, callsOfLead) {
+  const out = new Set(), nm = (x) => { const k = String(x || ''), u = (S.settings.users || []).find((y) => userKey(y) === k || y.username === k), n0 = nameOf(k); return String(L.resp[k] || (u && (u.label || u.name)) || (n0 !== 'חבר צוות' ? n0 : k)).trim(); };
+  /* הקצאה בלבד ("הוקצה ל…") היא לא טיפול; לפי נציג = מי שביצע את הפעולה */
+  (l.log || []).forEach((e) => { if (e && dayOf(e.at) === day && e.by && !e.auto && !LEAD_AUTO_BY.test(String(e.by)) && !LEAD_AUTO_WHO.test(String(e.who || '')) && !/^(הוקצה|שויך|הועבר) ל/.test(String(e.text || ''))) out.add(String(e.who || '').trim() || nm(e.by)); });
+  (l.stHist || []).forEach((e) => { if (e && dayOf(e.at) === day && e.by && !LEAD_AUTO_WHO.test(String(e.by))) out.add(String(e.by)); });
+  (callsOfLead || []).forEach((c) => { if (dayOf(c.at) === day && c.by) out.add(nm(c.by)); });
+  out.delete(''); return [...out];
+}
+function danDayData(t0 = today()) {
+  const m1 = t0.slice(0, 7) + '-01', w1 = weekStart(t0), divs = (S.division === 'all' ? DIVS : [S.division]).filter(canSeeDiv);
+  const money0 = divs.map((d) => withDiv(d, () => {
+    const C = live(S.clients).filter(inDiv).filter((c) => !isRejected(c)), T = live(S.transactions).filter((t) => t.nature === 'income' && inDiv(t) && !t.deletedAt);
+    const sg = (from) => C.filter((c) => signedIn(c, from, t0)), col = (from) => T.filter((t) => t.date >= from && t.date <= t0);
+    const rest = monthExpect(t0.slice(0, 7)).filter((i) => i.date >= t0 || i.late), got = r2(col(m1).reduce((a, t) => a + cashIn(t), 0));
+    const sure = r2(rest.filter((i) => i.sure).reduce((a, i) => a + i.amount, 0)), likely = r2(rest.filter((i) => !i.sure).reduce((a, i) => a + i.amount, 0));
+    return { d, signToday: sg(t0), signMonth: sg(m1), colToday: col(t0), colWeek: col(w1), colMonth: col(m1), got, sure, likely, rest };
+  }));
+  const LS = live(S.leads).filter((l) => !l.dupOf && canSeeDiv(leadDiv(l)) && (S.division === 'all' || leadDiv(l) === S.division));
+  const callsBy = new Map(); live(S.calls).forEach((c) => { if (c.leadId && dayOf(c.at) === t0) { const a = callsBy.get(c.leadId) || []; a.push(c); callsBy.set(c.leadId, a); } });
+  const inToday = LS.filter((l) => dayOf(l.createdAt) === t0), touched = [], byRep = {};
+  LS.forEach((l) => { const who = leadTouchers(l, t0, callsBy.get(l.id)); if (!who.length) return; touched.push(l); who.forEach((w) => { (byRep[w] = byRep[w] || []).push(l); }); });
+  return { t0, m1, w1, money: money0, inToday, touched, byRep };
+}
+const ddSum = (rows, f) => r2(rows.reduce((a, x) => a + f(x), 0));
+function danTopHtml() {
+  const D = danDayData(), seeMoney = S.can('money'); S._dd = D;
+  /* דן 26/12 (תשובה לשאלות): פירוט קטן לפי סוג הלקוח — כנגד נכס / עסקים / פרטיים / רכב */
+  const kindsOf = (rows, cOf) => { const m = {}; rows.forEach((x) => { const k = clientKind(cOf(x)); if (k) m[k] = (m[k] || 0) + 1; }); const t = CLIENT_KINDS.filter(([k]) => m[k]).map(([k, lb]) => lb + ' ' + m[k]).join(' · '); return t ? '<br>' + t : ''; };
+  const cOfTx = (t) => t.clientId && S.clients.get(t.clientId), cOfC = (c) => c;
+  const tile = (key, label, val, sub, tone) => '<button class="kpi" style="text-align:start;cursor:pointer" data-ddrill="' + esc(key) + '"><span class="hint">' + label + '</span><b style="font-size:20px;display:block">' + val + '</b><small class="hint">' + sub + '</small></button>';
+  const moneyRows = seeMoney ? D.money.map((M) => '<h3 class="sec" style="margin:6px 0">' + esc(L.division[M.d] || M.d) + '</h3><div class="grid4" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' +
+    tile(M.d + ':signToday', 'נחתמו היום · שכ״ט לפני מע״מ', money(ddSum(M.signToday, (c) => n(c.fee)), { tone: M.signToday.length ? 'expected' : 'muted' }), M.signToday.length + ' עסקאות' + kindsOf(M.signToday, cOfC)) +
+    tile(M.d + ':signMonth', 'נחתמו מתחילת החודש · לפני מע״מ', money(ddSum(M.signMonth, (c) => n(c.fee)), { tone: 'expected' }), M.signMonth.length + ' עסקאות' + kindsOf(M.signMonth, cOfC)) +
+    tile(M.d + ':colToday', 'נגבה היום · כולל מע״מ', money(ddSum(M.colToday, cashIn), { tone: M.colToday.length ? 'actual' : 'muted' }), M.colToday.length + ' תקבולים' + kindsOf(M.colToday, cOfTx)) +
+    tile(M.d + ':colWeek', 'נגבה השבוע · כולל מע״מ', money(ddSum(M.colWeek, cashIn), { tone: 'actual' }), M.colWeek.length + ' תקבולים' + kindsOf(M.colWeek, cOfTx)) +
+    tile(M.d + ':colMonth', 'נגבה מתחילת החודש · כולל מע״מ', money(M.got, { tone: 'actual' }), M.colMonth.length + ' תקבולים' + kindsOf(M.colMonth, cOfTx)) +
+    tile(M.d + ':forecast', 'צפי לסגירת חודש · כולל סביר', money(r2(M.got + M.sure + M.likely), { tone: 'committed' }), 'בטוח ' + plain(r2(M.got + M.sure))) + '</div>').join('') : '';
+  const reps = Object.entries(D.byRep).sort((a, b) => b[1].length - a[1].length);
+  const leadRow = '<h3 class="sec" style="margin:10px 0 6px">לידים — היום</h3><div class="grid4" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' +
+    tile('leadsIn', 'לידים שנכנסו היום', '<span class="num">' + D.inToday.length + '</span>', [...new Set(D.inToday.map(arrivalSrc))].slice(0, 3).join(' · ') || 'עוד לא נכנסו') +
+    tile('leadsTouched', 'לידים שטופלו היום', '<span class="num">' + D.touched.length + '</span>', reps.length + ' נציגים') +
+    reps.map(([w, ls]) => tile('rep:' + w, esc(w), '<span class="num">' + ls.length + '</span>', 'לידים שטיפל היום')).join('') + '</div>';
+  return '<section class="card">' + moneyRows + leadRow + '</section>';
+}
+function danDrill(key) {
+  const D = S._dd || danDayData(), [d, k] = key.includes(':') ? [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)] : ['', key];
+  const M = D.money.find((x) => x.d === d), cl = (c) => '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide">' + esc(c.name) + '</td><td>' + money(n(c.fee), { tone: 'expected' }) + '</td><td class="num">' + dLabel(c.signDate || '') + '</td></tr>';
+  const tx = (t) => '<tr class="clickable" data-edittx="' + esc(t.id) + '"><td class="wide">' + esc(cname(t.clientId) || t.counterparty || t.description || '') + '</td><td>' + money(cashIn(t), { tone: 'actual' }) + '</td><td class="num">' + dLabel(t.date) + '</td></tr>';
+  const ld = (l) => '<tr class="clickable" data-lead="' + esc(l.id) + '"><td class="wide">' + esc(l.name || '') + '</td><td>' + esc(arrivalSrc(l)) + '</td><td>' + leadPill(l) + '</td></tr>';
+  const tbl = (rows, f, head) => rows.length ? '<div class="scroll"><table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map(f).join('') + '</tbody></table></div>' : '<p class="empty">אין</p>';
+  let title = '', body = '';
+  if (M && /^sign/.test(k)) { const R = k === 'signToday' ? M.signToday : M.signMonth; title = (k === 'signToday' ? 'נחתמו היום' : 'נחתמו מתחילת החודש') + ' · ' + L.division[d]; body = tbl(R, cl, ['לקוח', 'שכ״ט', 'נחתם']); }
+  else if (M && /^col/.test(k)) { const R = M[k]; title = ({ colToday: 'נגבה היום', colWeek: 'נגבה השבוע', colMonth: 'נגבה מתחילת החודש' })[k] + ' · ' + L.division[d]; body = tbl(R, tx, ['ממי', 'סכום', 'תאריך']); }
+  else if (M && k === 'forecast') { title = 'צפי לסגירת חודש · ' + L.division[d]; body = '<p class="hint">נגבה ' + plain(M.got) + ' + צפוי בטוח ' + plain(M.sure) + ' + סביר ' + plain(M.likely) + '</p>' +
+    tbl(M.rest, (i) => '<tr' + (i.cid ? ' class="clickable" data-client="' + esc(i.cid) + '"' : '') + '><td class="wide">' + esc(i.label || '') + '</td><td>' + money(i.amount, { tone: i.sure ? 'committed' : 'expected' }) + '</td><td class="num">' + dLabel(i.date) + (i.sure ? ' · בטוח' : '') + '</td></tr>', ['מה', 'סכום', 'מתי']); }
+  else if (k === 'leadsIn') { title = 'לידים שנכנסו היום'; body = tbl(D.inToday, ld, ['שם', 'מקור הגעה', 'מצב']); }
+  else if (k === 'leadsTouched') { title = 'לידים שטופלו היום'; body = tbl(D.touched, ld, ['שם', 'מקור הגעה', 'מצב']); }
+  else if (/^rep:/.test(key)) { const w = key.slice(4); title = 'טיפל היום — ' + w; body = tbl(D.byRep[w] || [], ld, ['שם', 'מקור הגעה', 'מצב']); }
+  drawer(title, body, async () => {}, '', 'סגור');
 }
 /* תזכורות שחוזרות כל יום עד שמטפלים: חוסר להעברה לקרן, פעימה שעבר מועדה. */
 function dailyReminders(filterFn = () => true, day = today()) {
@@ -17870,7 +17978,7 @@ function render() {
   if (hideT.includes(S.view.tab) && !(['client', 'intake'].includes(S.view.tab) && S.can('clients')) && !(S.view.tab === 'lead' && S.can('leads'))) S.view.tab = 'day';
   applyBrand();
   document.body.classList.toggle('bn-money', S.can('money')); document.body.classList.toggle('bn-priv', S.can('private'));
-  const V = { day: () => approvalsCard() + myDecisionsCard() + vDay(), home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, acct: vAcct, service: vService, reports: vReports, settings: vSettings };
+  const V = { day: () => (S.isDan && !S.f.dayClassic ? '' : approvalsCard() + myDecisionsCard()) + vDay(), decisions: vDecisions, home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, acct: vAcct, service: vService, reports: vReports, settings: vSettings };
   const active = document.activeElement && document.activeElement.id, pos = active && document.activeElement.selectionStart;
   const KEEP = ['planNotes', 'planReq', 'planChatUrl'], keep = KEEP.map((id) => $(id) ? [id, $(id).value] : null).filter(Boolean); /* טיוטה שבהקלדה לא נדרסת ברינדור */
   const ikA = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ik, ikV = ikA && document.activeElement.value, ikP = ikA && (() => { try { return document.activeElement.selectionStart; } catch (e) { return null; } })();
@@ -18112,6 +18220,9 @@ document.addEventListener('click', async (e) => {
     if (d.doclink && S.view.tab === 'client') { const c = S.clients.get(S.view.clientId), f = (S.rootIdx || []).find((x) => x.id === d.doclink); if (!c || !f || !S.canWrite) return; return linkFolder(c, { id: f.id, title: f.title + ' (' + f.root + ')' }); }
     if (d.docunlink && S.view.tab === 'client') { const c = S.clients.get(S.view.clientId); if (!c || !S.canWrite) return; await write('clients/' + c.id, { driveLinks: (c.driveLinks || []).filter((l) => l.id !== d.docunlink), updatedAt: stamp() }, 'update', { journal: true }); if (S.docRes) delete S.docRes[c.id]; return toast('השיקוף הוסר (בדרייב לא נמחק כלום)'); }
     if (d.rootrm) { if (!S.canWrite) return; await write('settings/main', { driveRoots: (S.settings.driveRoots || []).filter((r) => r.id !== d.rootrm) }, 'update'); S.rootIdx = null; S.rootMatch = null; return toast('הוסרה'); }
+    if (d.ddrill) return danDrill(d.ddrill);
+    if (d.danopen) { S.f.danOpen = S.f.danOpen === d.danopen ? '' : d.danopen; return render(); }
+    if (d.dechist) { S.f.decHist = !S.f.decHist; return render(); }
     if (d.costdrill) { const [key, k, b] = d.costdrill.split('|'); S.f.leadView = 'list'; S.f.leadSt = 'all'; S.f.leadCost = { key, k, b }; if (S.division === 'all') S.division = screenDiv('mktDiv'); S.f.leadReach = null; S.f.leadWhen = ''; S.f.leadResp = ''; return go('leads'); }
     if (d.taskbucket) { S.f.taskView = 'bucket'; S.f.taskBucket = d.taskbucket; return render(); }
     if (d.taskwho != null && el.matches('[data-taskwho]')) { S.f.taskWho = d.taskwho; return render(); }
