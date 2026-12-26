@@ -11862,14 +11862,28 @@ const leadSupNow = (l) => String(leadSupOf(l) || leadChannel(l) || '').trim() ||
 /* דן 26/12: "ROI ושיווק — לפי נתונים שעלו למערכת לפי מקור ההגעה, בלי צורך באקסל: אפטר יו, פייסבוק רכב, אבינועם, אלכס וכו'".
    מקור ההגעה = הספק שממנו הליד נכנס (origin — לא משתנה). ליד בלי ספק (פייסבוק / אינסטגרם / גוגל / וואטסאפ / אתר ישירות) = הפלטפורמה + סוג הליד, למשל "פייסבוק · רכב" */
 const ARRIVAL_PLATFORM = [[/פייסבוק|facebook|\bfb\b|meta/i, 'פייסבוק'], [/אינסטגרם|instagram/i, 'אינסטגרם'], [/גוגל|google/i, 'גוגל'], [/טיקטוק|tiktok/i, 'טיקטוק'], [/וואטסאפ|whatsapp/i, 'וואטסאפ'], [/אתר|site|web/i, 'אתר']];
+/* דן 26/12: "הלידים של הרכב היו בשיט מפייסבוק" — ליד שנכנס מטבלה נרשם על הספק של הטבלה (אבינועם), אבל הקמפיין שמזין את הטבלה הוא מודעה ישירה בפייסבוק.
+   לכן בתצוגה בלבד (לא משנה origin / marketer / הספק של הטבלה): ליד שהקמפיין שלו מקושר לקמפיין מודעות שאינו של ספק לידים ("הלידים שלו מגיעים בשם") —
+   נספר באותה שורה כמו ההוצאה של הקמפיין; טבלה שבשמה פלטפורמה ("פייסבוק עסקים") — פלטפורמה + סוג מהשם. סוג = מהשם (רכב / עסקים), לא ברירת המחדל "נכסים" של הטבלה */
+const LEAD_SUPS = () => new Set(['אבינועם', AFTERU, 'אלכס', ...monthlySups(), ...Object.keys(S.settings.leadTerms || {})]);
+const arrPlat = (t) => { const hit = ARRIVAL_PLATFORM.find(([re]) => re.test(String(t || ''))); return hit ? hit[1] : null; };
+const arrType = (t) => /רכב|\bcar\b/i.test(String(t || '')) ? 'רכב' : /עסק|business/i.test(String(t || '')) ? 'עסקים' : '';
+const campNames = (c) => [c.name, c.campaign, ...(c.leadCampaigns || [])].filter(Boolean);
+const adCampOf = (l, sups) => l.campaign ? campDocsOf(l.campaign).find((c) => !sups.has(String(c.marketer || '').trim())) : null;
 function arrivalSrc(l) {
-  const sup = leadSupOrig(l), plat = (s0) => { const t = String(s0 || ''); const hit = ARRIVAL_PLATFORM.find(([re]) => re.test(t)); return hit ? hit[1] : null; };
-  const pl = plat(sup) || (/^(לא ידוע|ידני|other|none)$/i.test(sup) ? plat([l.platform, l.channel, l.campaign].join(' ')) : null);
+  const sups = LEAD_SUPS(), c = adCampOf(l, sups); if (c) { const k = campArrival(c, sups); if (k) return k; }
+  const src = l.source === 'sheet' ? srcOfLead(l) : null;
+  if (src && !srcManual(src)) { const t = [src.label, src.sheet].join(' '), pl = arrPlat(t); if (pl) { const ty = arrType(t); return ty ? pl + ' · ' + ty : pl; } }
+  const sup = leadSupOrig(l), pl = arrPlat(sup) || (/^(לא ידוע|ידני|other|none)$/i.test(sup) ? arrPlat([l.platform, l.channel, l.campaign].join(' ')) : null);
   if (!pl) return sup; const t = leadType(l); return t ? pl + ' · ' + t : pl;
 }
-const campArrival = (c) => { const m = String(c.marketer || '').trim(); if (m && !ARRIVAL_PLATFORM.some(([re]) => re.test(m))) return m;
-  const hit = ARRIVAL_PLATFORM.find(([re]) => re.test([c.platform, m].join(' '))), t = LEAD_TYPES.find((x) => String(c.name || c.campaign || '').includes(x)) || (/רכב|car/i.test(String(c.name || '')) ? 'רכב' : '');
-  return hit ? hit[1] + (t ? ' · ' + t : '') : (m || null); };
+function campArrival(c, sups0) {
+  const sups = sups0 || LEAD_SUPS(), m = String(c.marketer || '').trim(); if (m && sups.has(m)) return m;
+  const names = campNames(c), srcs = leadSources().filter((s) => names.includes(s.campaign) || names.includes(s.label)), sTxt = srcs.map((s) => [s.label, s.sheet].join(' ')).join(' ');
+  const pl = arrPlat([c.platform, m, c.name, sTxt].join(' '));
+  if (!pl) return m || null;
+  const t = arrType(c.name) || arrType(sTxt) || LEAD_TYPES.find((x) => String(c.name || '').includes(x)) || ''; return t ? pl + ' · ' + t : pl;
+}
 const leadKeyOf = (l, key) => key === 'arrival' ? arrivalSrc(l) : l[key];
 function leadMonthlyReview(sup, month, div) {
   const t = monthlyTermAt(leadMonthlyOf(sup), month); if (!t || (t.division || 'finance') !== div) return null;
