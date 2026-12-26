@@ -5189,7 +5189,9 @@ async function syncLeadSheet(src, quiet, cache) {
   const colOf = (name) => Object.keys(H).find((c) => H[c].startsWith(name));
   const C = form ? { date: colOf('תאריך') || 'A', name: colOf('שם') || 'B', phone: colOf('טלפון') || 'C', email: colOf('מייל'), status: colOf('סטטוס'), notes: colOf('הערות'), wise: colOf('נשלח ל-WISE') } : { date: 'A', name: 'B', phone: 'C' };
   const qCols = form ? Object.keys(H).filter((c) => !Object.values(C).includes(c)) : [];
-  const extraCols = ['H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'], oldCut = addDays(today(), -OLD_UNTOUCHED_DAYS), channel = srcChannel(src), ctype = src.ctype || 'נכסים';
+  /* דן 26/12: עמודת "הלוואה מבוקשת" (בטבלה של אבינועם — G, שהייתה עמודת ההערות) → הסכום בליד, לא בהערה */
+  const amtCol = Object.keys(H).find((c) => c !== C.name && c !== C.phone && REQ_AMT_HEAD.test(H[c])) || null;
+  const extraCols = ['H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'].filter((c) => c !== amtCol), oldCut = addDays(today(), -OLD_UNTOUCHED_DAYS), channel = srcChannel(src), ctype = src.ctype || 'נכסים';
   let added = 0, updated = 0, seen = 0, byPhone = null; const writes = [], usedIds = new Set();
   for (let row = head + 1; row <= rng.e.r + 1; row++) {
     const pc = ws[C.phone + row], name = cv(C.name, row); let phone = pc && pc.t === 'n' ? String(Math.round(pc.v)) : cv(C.phone, row); if (!name && !phone) continue;
@@ -5221,8 +5223,10 @@ async function syncLeadSheet(src, quiet, cache) {
       const hex = rowFill(ws, row); color = hueClass(hex); sheetStage = color;
       if (hex && !color) { const u = (S.sheetUnmapped = S.sheetUnmapped || {}); u[hex] = (u[hex] || 0) + 1; }
       ad = cv('F', row); if (/^https?:/i.test(ad)) { try { ad = new URL(ad).searchParams.get('utm_content') || 'קישור ממודעה'; } catch (e) { ad = 'קישור ממודעה'; } }
-      note = [cv('G', row), ...extraCols.map((c) => cv(c, row))].filter(Boolean).join(' · ');
+      note = [amtCol === 'G' ? '' : cv('G', row), ...extraCols.map((c) => cv(c, row))].filter(Boolean).join(' · ');
     }
+    /* הסכום המבוקש מהטבלה — רק כשאין בליד סכום שהוקלד במערכת (amountSrc אחר); תא ריק לא מוחק */
+    const ra = amtCol ? parseReqAmt(cv(amtCol, row)) : null, amtBody = ra && (!cur || !cur.amount || cur.amountSrc === 'sheet') ? { amount: ra.amount, amountMax: ra.max, amountText: ra.text, amountSrc: 'sheet' } : {};
     /* דן 17/12: תא ריק בטבלה לא מוחק את מה שכבר נשמר בליד (הערה, תשובות) */
     if (cur && !note && cur.note) note = cur.note;
     if (cur && form && answers && !Object.keys(answers).length && cur.answers && Object.keys(cur.answers).length) answers = cur.answers;
@@ -5237,14 +5241,14 @@ async function syncLeadSheet(src, quiet, cache) {
     const sName = name || phone, body = { id, name: keepName ? cur.name : sName, sheetName: sName, ...(cur && cur.phone && normPhone(cur.phone) !== np ? {} : { phone }), ...(cur && cur.city ? {} : form ? {} : { city: cv('D', row) }),
       platform: form ? (src.marketer || 'פייסבוק') : cv('E', row) || 'טבלת לידים', campaign: src.campaign || src.label || 'טבלת לידים', marketer: srcManual(src) ? (src.label || 'ידני') : (src.marketer || 'אבינועם'), channel, ctype, srcKey: srcKey(src), ad: ad || (form ? '' : 'ללא מודעה'), note, stage, ...(noteSt && stage === noteSt.stage && (!cur || changed) ? { sub: noteSt.sub || null } : {}),
       ...(form ? { sheetStatus: rawSt, answers, ...(C.email && cv(C.email, row) && !(cur && cur.email) ? { email: cv(C.email, row) } : {}), ...(wise ? { wiseSent: wise } : {}), ...(tries && (!cur || changed) ? { tries } : {}) } : { sheetColor: color, ...(noteSt && noteSt.tries && (!cur || changed) ? { tries: noteSt.tries } : {}) }),
-      sheet: src.label || 'טבלת לידים', sheetRow: row, source: 'sheet', division: src.division || 'finance', createdAt: at,
+      ...amtBody, sheet: src.label || 'טבלת לידים', sheetRow: row, source: 'sheet', division: src.division || 'finance', createdAt: at,
       ...(stage === 'won' && (!cur || cur.stage !== 'won') ? { wonAt: cur ? stamp() : at } : {}), ...(cur && stage !== cur.stage ? { stageAt: stamp() } : {}), ...(client && !(cur && cur.clientId) ? { clientId: client.id } : {}) };
     const what = noteSt && !rawSt && !color ? 'מההערה בטבלה' : form ? 'סטטוס בטבלה: ' + (rawSt || 'ריק') : 'צבע בטבלה: ' + (color ? COLOR_LABEL[color] : 'בלי צבע');
     const clog = cur && changed ? [{ at: stamp(), by: S.me.id, who: 'סנכרון', text: what + (stage !== cur.stage ? ' — סטטוס ' + (L.leadStage[stage] || stage) : ''), auto: true }, ...(cur.log || [])].slice(0, 300)
       : !cur && form && !rawSt && sheetStage === 'lost' ? [{ at: stamp(), by: S.me.id, who: 'סנכרון', text: 'יובא כלא רלוונטי — יותר מ-' + OLD_UNTOUCHED_DAYS + ' יום בלי סטטוס בטבלה', auto: true }]
       : !cur && screenFail.length ? [{ at: stamp(), by: S.me.id, who: 'סנכרון', text: 'לא עבר את שאלות הסינון: ' + screenFail.join(' · ') + ' — לא זכאי', auto: true }] : null;
     if (!cur) { writes.push(() => write('leads/' + id, { ...body, resp: defaultResp(src.division || 'finance'), ...(clog ? { log: clog } : {}), updatedAt: stamp() })); added++; }
-    else if (changed || cur.stage !== body.stage || cur.note !== body.note || cur.name !== body.name || cur.sheetName !== body.sheetName || cur.campaign !== body.campaign || cur.marketer !== body.marketer || cur.channel !== body.channel || cur.ctype !== body.ctype || cur.ad !== body.ad || (form && (cur.wiseSent || '') !== wise) || (body.clientId && !cur.clientId)) { writes.push(() => write('leads/' + id, { ...body, ...(clog ? { log: clog } : {}), updatedAt: stamp() }, 'update')); updated++; }
+    else if (changed || cur.stage !== body.stage || cur.note !== body.note || cur.name !== body.name || cur.sheetName !== body.sheetName || cur.campaign !== body.campaign || cur.marketer !== body.marketer || cur.channel !== body.channel || cur.ctype !== body.ctype || cur.ad !== body.ad || (body.amountText != null && (cur.amountText || '') !== body.amountText) || (form && (cur.wiseSent || '') !== wise) || (body.clientId && !cur.clientId)) { writes.push(() => write('leads/' + id, { ...body, ...(clog ? { log: clog } : {}), updatedAt: stamp() }, 'update')); updated++; }
   }
   for (let i = 0; i < writes.length; i += 20) await Promise.all(writes.slice(i, i + 20).map((f) => f().catch(() => null)));
   const run = { at: stamp(), seen, added, updated, label: src.label || '' };
@@ -5528,6 +5532,19 @@ const _grC = { at: 0, m: new Map() };
 /* דן 14/12: "סינון בלידים של אפטר יו לפני שיחה — סכום מבוקש מעל 100K, והאם יש הלוואות נוספות".
    מ"הכר את הלקוח" (מהספק / מהשיחה): amount = הסכום המבוקש (null = לא ידוע); loans = true / false / null (לא ידוע) —
    הלוואה בבנק, חוץ בנקאי, משכנתא או שעבוד על רכב (יתרה או החזר חודשי מעל 0) */
+/* ══ סכום מבוקש מהטבלה — טהור (דן 26/12: "יש בלידים שדה חדש — הלוואה מבוקשת"). tests/crm-lead-amount.test.ts ══
+   "350000" · "300-600 אלף ₪" · "150-300_אלף_ש\"ח" · "מעל 600 אלף ₪" · "מעל_600,000_ש\"ח" → { amount: הגבול התחתון, max: העליון (או null), text: מה שנכתב }.
+   טווח נספר לפי הגבול התחתון — "מעל 150K" לא יסומן על ליד שביקש 150–300 אלף בלי לבדוק בשיחה */
+const REQ_AMT_HEAD = /הלוואה מבוקשת|סכום מבוקש|סכום הלוואה|סכום ההלוואה/;
+function parseReqAmt(v) {
+  const text = String(v == null ? '' : v).replace(/_/g, ' ').replace(/\s+/g, ' ').trim(); if (!text) return null;
+  const k = /אלף|אלפים|\bK\b/i.test(text) ? 1000 : /מיליון|מליון/.test(text) ? 1e6 : 1;
+  const nums = (text.match(/\d[\d,.]*/g) || []).map((x) => Number(x.replace(/,/g, ''))).filter((x) => x > 0).map((x) => x < 10000 ? x * k : x);
+  if (!nums.length) return { amount: null, max: null, text };
+  const lo = Math.min(...nums), hi = nums.length > 1 ? Math.max(...nums) : null;
+  return { amount: Math.round(lo), max: hi == null || /מעל|יותר מ/.test(text) ? null : Math.round(hi), text };
+}
+/* ══ סוף סכום מבוקש מהטבלה ══ */
 function leadFacts(l) {
   const x = S.intakes.get(l.id) || (l.clientId && S.intakes.get(l.clientId)) || {}, rq = x.request || {}, car = x.car || {}, biz = x.biz || {};
   const num = (v) => v == null || v === '' ? null : Number(String(v).replace(/[^\d.]/g, '')) || 0;
@@ -9846,7 +9863,7 @@ function vLead(id) {
   const isRE = leadDiv(l) === 'realestate', noA = ['noanswer', 'אין מענה' + (l.stage === 'noanswer' ? ' (' + (n(l.tries) + 1) + ')' : '') + ' — מעקב מחר'];
   const quick = isRE ? [noA, ...['re_later', 're_call_next', 're_zoom_set', 're_zoom_again', 're_feedback', 'lost', 'invalid', 'duplicate'].map((k) => stageDefs('realestate').find((x) => x.key === k)).filter((x) => x && !x.hide).map((x) => [x.key, x.label])]
     : [noA, ...['followup', 'fin_waiting', 'fin_later', 'thinking', ...(leadType(l) === 'רכב' ? ['checking', 'fin_checked_inelig'] : []), 'fin_agreement', 'lost', 'fin_fee_high', 'ineligible', 'invalid', 'fin_denies', 'fin_arab', 'fin_noprop', 'duplicate'].map((k) => stageDefs(leadDiv(l)).find((x) => x.key === k)).filter((x) => x && !x.hide).map((x) => [x.key, crLbl(l, x.label)])];
-  const D = [[leadDiv(l) === 'realestate' ? '' : 'סוג', leadClass(l) + (leadAssetsOf(l).length >= 3 ? ' — נכס + רכב + עסקי' : '')], ['הסיווג אצל הספק', l.supplierStatus ? l.supplierStatus + (l.supplierStatusAt ? ' · עודכן ' + dLabel(dayOf(l.supplierStatusAt)) : '') : ''], ['מזהה אצל הספק', l.supplierLeadId], ['העברה', l.backfill ? 'רטרואקטיבית — מהמערכת של הספק' : ''], ['מקור / משווק', leadChannel(l)], ['נכנס מהספק', leadSupOrig(l) !== leadSupNow(l) || (l.srcHist || []).length ? leadSupOrig(l) + (l.origin && l.origin.at ? ' · ' + dLabel(dayOf(l.origin.at)) : '') + ' — נשמר כפי שנכנס' : ''], ['שינויי שיוך', srcHistText(l)], ['קמפיין', l.campaign], ['מודעה', l.ad], ['דף נחיתה', l.landing], ['בכוורת', (() => { const k = poolOf(l.phone); return k ? 'כרטיס ' + k.kid + ' · ' + k.name + (k.ok ? ' · אישר דיוור' : '') : l.kaveretId ? 'כרטיס ' + l.kaveretId : ''; })()], ...Object.entries(l.answers || {}).filter(([h]) => leadDiv(l) !== 'realestate' || !RE_LEAD_Q.some((d) => d[3].test(h))), ['סטטוס בקובץ', l.importStatus], ['נשלח ל-WISE', l.wiseSent], ['סטטוס בטבלה', l.sheetStatus], ['נכנס', l.createdAt ? dLabel(dayOf(l.createdAt)) + ' ' + leadTime(l) : ''], ['טבלה', l.sheet ? l.sheet + (l.sheetRow ? ' · שורה ' + l.sheetRow : '') : ''], ['צבע בטבלה', l.sheetColor ? COLOR_LABEL[l.sheetColor] : l.source === 'sheet' && !l.sheetStatus && leadChannel(l) === 'אבינועם' ? 'בלי צבע' : '']].filter((r) => r[0] && r[1]);
+  const D = [[leadDiv(l) === 'realestate' ? '' : 'סוג', leadClass(l) + (leadAssetsOf(l).length >= 3 ? ' — נכס + רכב + עסקי' : '')], ['הסיווג אצל הספק', l.supplierStatus ? l.supplierStatus + (l.supplierStatusAt ? ' · עודכן ' + dLabel(dayOf(l.supplierStatusAt)) : '') : ''], ['מזהה אצל הספק', l.supplierLeadId], ['העברה', l.backfill ? 'רטרואקטיבית — מהמערכת של הספק' : ''], ['הלוואה מבוקשת', l.amountText || (l.amount ? plain(l.amount) : '')], ['מקור / משווק', leadChannel(l)], ['נכנס מהספק', leadSupOrig(l) !== leadSupNow(l) || (l.srcHist || []).length ? leadSupOrig(l) + (l.origin && l.origin.at ? ' · ' + dLabel(dayOf(l.origin.at)) : '') + ' — נשמר כפי שנכנס' : ''], ['שינויי שיוך', srcHistText(l)], ['קמפיין', l.campaign], ['מודעה', l.ad], ['דף נחיתה', l.landing], ['בכוורת', (() => { const k = poolOf(l.phone); return k ? 'כרטיס ' + k.kid + ' · ' + k.name + (k.ok ? ' · אישר דיוור' : '') : l.kaveretId ? 'כרטיס ' + l.kaveretId : ''; })()], ...Object.entries(l.answers || {}).filter(([h]) => leadDiv(l) !== 'realestate' || !RE_LEAD_Q.some((d) => d[3].test(h))), ['סטטוס בקובץ', l.importStatus], ['נשלח ל-WISE', l.wiseSent], ['סטטוס בטבלה', l.sheetStatus], ['נכנס', l.createdAt ? dLabel(dayOf(l.createdAt)) + ' ' + leadTime(l) : ''], ['טבלה', l.sheet ? l.sheet + (l.sheetRow ? ' · שורה ' + l.sheetRow : '') : ''], ['צבע בטבלה', l.sheetColor ? COLOR_LABEL[l.sheetColor] : l.source === 'sheet' && !l.sheetStatus && leadChannel(l) === 'אבינועם' ? 'בלי צבע' : '']].filter((r) => r[0] && r[1]);
   return signedBanner(l, true) + '<div class="row"><button class="btn small' + (S.leadBack ? ' primary' : ' ghost') + '" data-leadback>' + (S.leadBack ? '↩ חזרה לרשימה — לאותו מקום' : '← לידים') + '</button><h1 class="grow">' + esc(l.name || '—') + '</h1>' + leadPill(l) + (delPending('leads', l.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') +
     (l.callback && l.callback.on ? '<span class="pill expected">⏰ ' + esc(String(l.callback.at).slice(11, 16)) + '</span><button class="btn small ghost" data-cboff="' + esc(l.id) + '">בטל התראה</button>' : '') + (isLeadOpen(l) ? callChip(l) : '') + '</div>' +
     '<section class="card"><div class="row" style="align-items:center">' + (l.phone ? '<a class="btn primary" href="tel:' + esc(normPhone(l.phone)) + '">חייג ' + esc(normPhone(l.phone)) + '</a>' + vcBtn(l.phone, true, 'lead:' + l.id) : '') +

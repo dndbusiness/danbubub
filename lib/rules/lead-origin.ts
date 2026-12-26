@@ -25,7 +25,8 @@ export interface LeadOrigin extends SrcSnap {
 export interface SrcChange { id: string; at: string; by: string; from: SrcSnap; to: SrcSnap }
 
 /** שם פלטפורמה, לא ספק */
-export const PLATFORM_RE = /^(פייסבוק|פייסבוק לידים|facebook|fb|גוגל|google|אינסטגרם|instagram|טיקטוק|tiktok|טבלת לידים|טבלה)$/i
+/** שם פלטפורמה או מוצר, לא ספק. דן 26/12: הטבלה של אבינועם נקראת "לידים כנגד נכס" — "כנגד נכס" שנבחר כספק = הטבלה של אבינועם */
+export const PLATFORM_RE = /^(פייסבוק|פייסבוק לידים|facebook|fb|גוגל|google|אינסטגרם|instagram|טיקטוק|tiktok|טבלת לידים|טבלה|כנגד נכס|נכסים|עסקים|פרטיים|פרטית|רכב)$/i
 const str = (v: unknown) => (v == null ? '' : String(v).trim())
 
 export function srcSnap(d: Doc | null | undefined): SrcSnap {
