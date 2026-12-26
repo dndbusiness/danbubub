@@ -5182,7 +5182,7 @@ function groupLeads(key) {
   const g = {};
   live(S.leads).forEach((l) => { const k = leadKeyOf(l, key) || 'לא ידוע'; const r = (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0, spendL: 0 }); if (key === 'arrival' && billableLead(l)) r.spendL += leadCostOf(l);
     r.leads++; if (l.stage === 'won') r.won++; if (l.stage === 'lost') r.lost++; const m = leadRevenue(l); r.fee += m.fee; r.collected += m.collected; });
-  if (key === 'arrival') { live(S.campaigns).forEach((c) => { const k = campArrival(c); if (k) (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0, spendL: 0 }).spend += n(c.spend); });
+  if (key === 'arrival') { live(S.campaigns).forEach((c) => { const k = campArrival(c); if (k) { const r = (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0, spendL: 0 }); r.spend += n(c.spend); r.spendC = (r.spendC || 0) + n(c.spend); } });
     Object.values(g).forEach((r) => { if (!r.spend) r.spend = r.spendL; }); }
   if (key === 'platform' || key === 'campaign' || key === 'marketer') live(S.campaigns).forEach((c) => { const k = c[key] || (key === 'campaign' ? c.name : null) || 'לא ידוע'; (g[k] = g[k] || { k, leads: 0, won: 0, lost: 0, fee: 0, collected: 0, spend: 0 }).spend += n(c.spend); });
   return Object.values(g).sort((a, b) => b.leads - a.leads);
@@ -6101,7 +6101,7 @@ function costTable(rows, key, label) {
   const cell = (r, b, v) => r === T ? '<b>' + v + '</b>' : '<button class="xlink num" data-costdrill="' + esc(key + '|' + r.k + '|' + b) + '">' + v + '</button>';
   return '<div class="scroll"><table><thead><tr><th>' + label + '</th><th>הוצאה</th><th>לידים</th><th>עלות לליד</th><th>רלוונטיים</th><th>עלות לליד רלוונטי</th><th>נחתמו</th><th>עלות לתיק שנחתם</th><th>בוצעו</th><th>עלות לתיק שבוצע</th><th>נגבה</th><th>ROI</th></tr></thead><tbody>' +
     [...rows, T].map((r) => { const roi = r.spend ? Math.round((r.collected - r.spend) / r.spend * 100) : null;
-      return '<tr' + (r === T ? ' style="background:var(--sunk)"' : '') + '><td class="wide">' + esc(r.k) + '</td><td>' + (r.spend ? money(-r.spend) : '<span class="hint">אין הוצאה</span>') + '</td>' +
+      return '<tr' + (r === T ? ' style="background:var(--sunk)"' : '') + '><td class="wide">' + esc(r.k) + '</td><td>' + (r.spend ? money(-r.spend) : '<span class="hint">אין הוצאה</span>') + (r === T ? '' : spendBoth(r)) + '</td>' +
         '<td>' + cell(r, 'all', r.leads) + '</td><td>' + per(r.leads, r.spend) + '</td><td>' + cell(r, 'rel', r.rel) + ' <span class="hint">' + pct(r.rel, r.leads) + '%</span></td><td>' + per(r.rel, r.spend) + '</td>' +
         '<td>' + cell(r, 'signed', r.signed) + '</td><td>' + per(r.signed, r.spend) + '</td><td>' + cell(r, 'exec', r.exec) + '</td><td>' + per(r.exec, r.spend) + '</td>' +
         '<td>' + money(r.collected, { tone: 'actual' }) + '</td><td>' + (roi == null ? '<span class="hint">—</span>' : '<span class="pill ' + (roi >= 0 ? 'actual' : 'open') + '">' + roi + '%</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
@@ -12320,13 +12320,15 @@ function vFunnel() {
         (col.length > 60 ? '<span class="hint">ועוד ' + (col.length - 60) + '</span>' : '') + '</div>'; }).join('') + '</div>'
       : '<p class="empty">עדיין אין לידים. אפשר להוסיף אחד, או להעלות קובץ בלשונית "העלאת קובץ".</p>') + '</section>';
 }
+/* דן 26/12 (בדיקה): מקור שיש לו גם קמפיינים וגם עלות לליד — ההוצאה = הקמפיינים בלבד (כמו תמיד). תצוגה בלבד: מסמנים שיש עוד עלות שלא נכללה */
+const spendBoth = (r) => r.spendC > 0 && r.spendL > 0 ? '<div class="hint" style="color:var(--open)">⚠ יש גם עלות לידים ' + plain(r2(r.spendL)) + ' שלא נכללה</div>' : '';
 function roiTable(rows, label, key) {
   if (!rows.length) return '<p class="empty">אין נתונים</p>';
   const dr = (r, b, v) => key && v ? '<button class="xlink num" data-costdrill="' + esc(key + '|' + r.k + '|' + b) + '">' + v + '</button>' : String(v);
   return '<div class="scroll"><table><thead><tr><th>' + label + '</th><th>לידים</th><th>נסגרו</th><th>המרה</th><th>הוצאה</th><th>עלות לליד</th><th>שכ״ט</th><th>נגבה</th><th>ROI</th></tr></thead><tbody>' +
     rows.map((r) => { const roi = r.spend ? Math.round((r.collected - r.spend) / r.spend * 100) : null;
       return '<tr><td class="wide">' + esc(r.k) + '</td><td class="num">' + dr(r, 'all', r.leads) + '</td><td class="num">' + dr(r, 'won', r.won) + '</td><td><span class="pill ' + (pct(r.won, r.leads) >= 10 ? 'actual' : 'muted') + '">' + pct(r.won, r.leads) + '%</span></td>' +
-        '<td>' + (r.spend ? money(-r.spend) : '—') + '</td><td>' + (r.spend && r.leads ? money(r.spend / r.leads, { tone: 'muted' }) : '—') + '</td><td>' + money(r.fee, { tone: 'committed' }) + '</td><td>' + money(r.collected, { tone: 'actual' }) + '</td>' +
+        '<td>' + (r.spend ? money(-r.spend) : '—') + spendBoth(r) + '</td><td>' + (r.spend && r.leads ? money(r.spend / r.leads, { tone: 'muted' }) : '—') + '</td><td>' + money(r.fee, { tone: 'committed' }) + '</td><td>' + money(r.collected, { tone: 'actual' }) + '</td>' +
         '<td>' + (roi == null ? '<span class="hint">אין הוצאה</span>' : '<span class="pill ' + (roi >= 0 ? 'actual' : 'open') + '">' + roi + '%</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
 /* ══ לידים — סנכרון לפי פלטפורמה והמרה קפדנית — פונקציות טהורות (דן 22/11: "לבדוק סנכרון בכל פלטפורמה · ניתוח המרה קפדני לכל קמפיין בכל פלטפורמה") ══
@@ -17899,7 +17901,7 @@ function vcStatusCard() {
       '<tr><td>' + ok(V.code) + '</td><td class="wide"><b>חיוג מהמערכת</b> — קוד וויאסנטר בשרת (VOICENTER_CODE)' + (V.code ? '' : '<div class="hint">Vercel ← danbubub ← Settings ← Environment Variables. בלי זה אין "☎ מהמרכזייה" ואין תותח שיחות</div>') + '</td></tr>' +
       '<tr><td>' + ok(V.webhook) + '</td><td class="wide"><b>מפתח לקבלת שיחות</b> (VOICENTER_WEBHOOK_SECRET)</td></tr>' +
       '<tr><td>' + ok(V.cdr.last) + '</td><td class="wide"><b>השיחות מגיעות מהמרכזייה (CDR)</b> — ' + (V.cdr.last ? 'אחרונה ' + dLabel(dayOf(V.cdr.last)) + ' ' + hm(V.cdr.last) + ' · ' + V.cdr.n24 + ' ב-24 שעות · ' + V.cdr.n7 + ' בשבוע' : '<b>אף שיחה עוד לא הגיעה</b>') +
-        (V.cdr.last ? '' : '<div class="hint">זו כנראה הסיבה שהמערכת "לא מתממשקת": בפורטל של וויאסנטר ← הגדרות ← CDR / Webhook (או לבקש מהתמיכה של וויאסנטר) — כתובת:<br><code dir="ltr" style="word-break:break-all">' + esc(hook) + '&lt;המפתח מ-VOICENTER_WEBHOOK_SECRET ב-Vercel&gt;</code><br>בפורטל: <a href="https://cpanel.voicenter.co.il/ApiManager/Index" target="_blank" rel="noopener">cpanel.voicenter.co.il ← ApiManager</a> ← CDR Notification ← להדביק את הכתובת · שיטה POST, פורמט JSON. הכתובת כוללת מפתח — לא לשלוח אותה לאף אחד. בלי זה השיחות לא נרשמות בלידים, והתותח לא יודע מתי שיחה נגמרה.</div>') +
+        (V.cdr.last ? '' : '<div class="hint">זו כנראה הסיבה שהמערכת "לא מתממשקת": בפורטל של וויאסנטר ← הגדרות ← CDR / Webhook (או לבקש מהתמיכה של וויאסנטר) — כתובת:<br><code dir="ltr" style="word-break:break-all">' + esc(hook) + '&lt;המפתח&gt;</code><br>המפתח = הערך של VOICENTER_WEBHOOK_SECRET. ב-Vercel הוא מסומן Sensitive, ולכן אי אפשר לקרוא אותו שם. אם אין לך אותו: Vercel ← Settings ← Environment Variables ← VOICENTER_WEBHOOK_SECRET ← Edit ← ערך חדש שאתה בוחר (לפחות 32 אותיות ומספרים, בלי רווחים) ← Save ← Deployments ← Redeploy, ואותו ערך בסוף הכתובת בוויאסנטר.<br>בפורטל: <a href="https://cpanel.voicenter.co.il/ApiManager/Index" target="_blank" rel="noopener">cpanel.voicenter.co.il ← ApiManager</a> ← CDR Notification ← להדביק את הכתובת · שיטה POST, פורמט JSON. הכתובת כוללת מפתח — לא לשלוח אותה לאף אחד. בלי זה השיחות לא נרשמות בלידים, והתותח לא יודע מתי שיחה נגמרה.</div>') +
         (V.cdr.lastError ? '<div class="hint" style="color:var(--open)">שגיאה אחרונה (' + dLabel(dayOf(V.cdr.lastError.at)) + '): ' + esc(V.cdr.lastError.error) + '</div>' : '') + '</td></tr>' +
       '<tr><td>' + ok(reps.length) + '</td><td class="wide"><b>שלוחות</b> — ' + (reps.length ? reps.map(([e, k]) => '<span class="chip">' + esc(e) + ' ← ' + esc(L.resp[k] || k) + '</span>').join(' ') : 'אף שלוחה לא משויכת') + (mine ? '' : '<div class="hint">לך אין שלוחה — "השלוחה של דן במרכזייה" בכרטיס המשתמשים. לכל עובד: משתמשים ← שלוחה.</div>') + '</td></tr>' +
       (V.mix7 ? '<tr><td>' + ok(V.mix7.rec) + '</td><td class="wide"><b>הקלטות וסיכום AI</b> — מתוך ' + V.mix7.n + ' שיחות בשבוע: <b>' + V.mix7.rec + '</b> עם הקלטה · <b>' + V.mix7.ai + '</b> עם סיכום AI · ' + V.mix7.linked + ' שויכו לליד / לקוח' +

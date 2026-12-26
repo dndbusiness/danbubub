@@ -26,6 +26,8 @@ const r = await page.evaluate(async (T) => {
 }, T)
 console.log(JSON.stringify(r))
 ok(r[0] === 'אפטר יו' && r[1] === 'פייסבוק · רכב' && r[2] === 'אלכס', 'מקור הגעה: ספק / פלטפורמה + סוג')
+ok(await page.evaluate(() => groupLeads('arrival').reduce((a, r) => a + r.leads, 0) === live(S.leads).length && costRows('arrival').reduce((a, r) => a + r.leads, 0) === live(S.leads).length), 'סך הלידים בטבלה = סך הלידים במערכת')
+ok(await page.evaluate(() => /לא נכללה/.test(spendBoth({ spendC: 100, spendL: 50 })) && spendBoth({ spendC: 100, spendL: 0 }) === '' && spendBoth({ spendL: 50 }) === ''), 'קמפיין + עלות לליד באותו מקור → ⚠ "יש גם עלות לידים שלא נכללה" (תצוגה בלבד)')
 await page.evaluate(() => { S.division = 'finance'; S.f.mktDiv = 'finance'; S.f.mkt = 'roi'; go('marketing') }); await page.waitForTimeout(600)
 const txt = await page.textContent('main')
 ok(/לפי מקור הגעה/.test(txt) && /פייסבוק · רכב/.test(txt), 'ROI: טבלת מקור הגעה')
