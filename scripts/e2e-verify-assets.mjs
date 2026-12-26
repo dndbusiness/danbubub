@@ -1,6 +1,6 @@
 /**
  * 🚗🏠 אימות פרטים לפני שיחה — רכב ונכס (דן 26/12, רמי: "יש רכב? כמה שווה ומה המימון עליו? יש נכס — איפה?")
- * יש רכב → כמה שווה + יש מימון → כמה נשאר + למי · יש נכס → איפה · נשמר ב"הכר את הלקוח" בשדות הקיימים (car.valueClient / pledged / lien / lienWho, property.address)
+ * יש רכב → כמה שווה + "כמה עוד חייב על הרכב?" (car.lien; 0 = לא חייב · ריק = לא נשאל) → חייב → למי · יש נכס → איפה · "משועבד" לא מסומן · ציונים של לידים אחרים לא זזים
  * "לא" נשמר כ"לא" · לא נשאל = לא נגעו · ריק לא דורס ערך קיים · "יש רכב" לא הופך להלוואת רכב (kind / ctype בלי שינוי) · 390px. נתונים סינתטיים.
  */
 import { chromium } from 'playwright'
@@ -29,30 +29,37 @@ try {
   await page.evaluate(async (RUN) => {
     const ID = (k) => 'e2eva-' + k + '-' + RUN
     const L = (k, name) => write('leads/' + ID(k), { id: ID(k), name, phone: '05' + String(Math.floor(Math.random() * 9e7) + 1e7).slice(0, 8), division: 'finance', stage: 'new', source: 'api', marketer: 'אפטר יו', createdAt: stamp(), updatedAt: stamp() })
-    await L('new', 'בדיקה רכב חדש'); await L('no', 'בדיקה בלי רכב'); await L('old', 'בדיקה רכב קיים'); await L('none', 'בדיקה לא נשאל')
+    await L('new', 'בדיקה רכב חדש'); await L('no', 'בדיקה בלי רכב'); await L('old', 'בדיקה רכב קיים'); await L('none', 'בדיקה לא נשאל'); await L('zero', 'בדיקה לא חייב')
     await write('intakes/' + ID('old'), { id: ID('old'), clientId: ID('old'), property: { type: 'apartment', address: 'רחוב הבדיקה 1, חולון' }, car: { maker: 'מאזדה', year: 2020, pledged: 'yes', lien: 30000, lienWho: 'חברת מימון בדיקה' }, borrowers: [{}, {}], updatedAt: stamp() })
     await new Promise((r) => setTimeout(r, 1000))
   }, RUN)
 
+  const gradesBefore = await page.evaluate(() => JSON.stringify(live(S.leads).filter((l) => !String(l.id).startsWith('e2e')).map((l) => { const g = leadGradeOf(l); return [l.id, g && g.g, g && g.why] })))
   await openL('new')
   ok(!(await page.$('[data-vi="' + ID('new') + '|carValue"]')) && !(await page.$('[data-vi="' + ID('new') + '|propAddr"]')), 'לפני תשובה — רק "יש לך רכב?" (בלי שאלות המשך)')
   await q('new', 'car', 'yes'); await page.waitForSelector('[data-vi="' + ID('new') + '|carValue"]')
-  ok(!(await page.$('[data-vi="' + ID('new') + '|carLien"]')), 'יש רכב → "כמה שווה" + "יש מימון?" (עוד בלי "כמה נשאר")')
-  await q('new', 'carPledged', 'yes'); await page.waitForSelector('[data-vi="' + ID('new') + '|carLien"]')
-  await fill('new', 'carValue', '85000'); await fill('new', 'carLien', '40000'); await fill('new', 'carLienWho', 'בנק בדיקה')
+  ok(/כמה עוד חייב על הרכב/.test(await page.textContent('#vcard')) && !(await page.$('[data-vi="' + ID('new') + '|carLienWho"]')), 'יש רכב → "כמה שווה" + "כמה עוד חייב על הרכב?" (עוד בלי "למי")')
+  await fill('new', 'carValue', '85000'); await fill('new', 'carLien', '40000'); await q('new', 'car', 'yes'); await q('new', 'car', 'yes')
+  await page.waitForSelector('[data-vi="' + ID('new') + '|carLienWho"]'); await fill('new', 'carLienWho', 'בנק בדיקה')
   await q('new', 'prop', 'yes'); await page.waitForSelector('[data-vi="' + ID('new') + '|propAddr"]'); await fill('new', 'propAddr', 'פתח תקווה')
   await save('new')
   const a = await ik('new'), la = await lead('new')
-  ok(a.car && a.car.has === 'yes' && a.car.valueClient === 85000 && a.car.pledged === 'yes' && a.car.lien === 40000 && a.car.lienWho === 'בנק בדיקה', 'נשמר ב"הכר את הלקוח": רכב כן · שווה 85,000 · מימון 40,000 · בנק בדיקה')
+  ok(a.car && a.car.has === 'yes' && a.car.valueClient === 85000 && a.car.lien === 40000 && a.car.lienWho === 'בנק בדיקה', 'נשמר ב"הכר את הלקוח": רכב כן · שווה 85,000 · חייב 40,000 (car.lien) · בנק בדיקה')
+  ok(a.car.pledged === undefined, '"משועבד" לא סומן — לא שאלו')
   ok(a.property && a.property.address === 'פתח תקווה', 'נכס — כן → "איפה" נשמר בכתובת הנכס')
   ok(a.kind !== 'car' && la.ctype !== 'רכב' && !la.ctype, '"יש רכב" לא הפך להלוואת רכב (סוג התיק / הסיווג בלי שינוי)')
-  ok(la.log && /רכב — כן/.test(la.log[0].text) && /נשאר 40,000/.test(la.log[0].text), 'ביומן הליד: "רכב — כן · שווה … · נשאר 40,000"')
+  ok(la.log && /רכב — כן/.test(la.log[0].text) && /חייב על הרכב 40,000/.test(la.log[0].text), 'ביומן הליד: "רכב — כן · שווה … · חייב על הרכב 40,000"')
 
   await openL('no'); await q('no', 'car', 'no'); await page.waitForTimeout(200)
   ok(!(await page.$('[data-vi="' + ID('no') + '|carValue"]')), 'אין רכב → בלי שאלות המשך')
   await save('no'); const n0 = await ik('no')
   ok(n0.car && n0.car.has === 'no' && n0.car.valueClient === undefined && n0.car.pledged === undefined, '"לא" נשמר כ"לא" (car.has = no)')
 
+  await openL('zero'); await q('zero', 'car', 'yes'); await page.waitForSelector('[data-vi="' + ID('zero') + '|carLien"]'); await fill('zero', 'carLien', '0')
+  await q('zero', 'car', 'yes'); await q('zero', 'car', 'yes'); await page.waitForTimeout(200)
+  ok(!(await page.$('[data-vi="' + ID('zero') + '|carLienWho"]')), 'לא חייב כלום (0) → בלי "למי"')
+  await save('zero'); const zz = await ik('zero'), lz = await lead('zero')
+  ok(zz.car.lien === 0 && zz.car.pledged === undefined && /לא חייב על הרכב/.test(lz.log[0].text), '0 נשמר כ-0 (לא חייב), שונה מריק · ביומן "לא חייב על הרכב"')
   await openL('old')
   const card = (await page.textContent('#vcard')).replace(/\s+/g, ' ')
   ok(/לפי הספק \/ שיחה קודמת: כן/.test(card) && /30,000/.test(card) && /חברת מימון בדיקה/.test(card) && /רחוב הבדיקה 1/.test(card), 'מה שכבר ידוע מוצג לאימות (רכב כן, מימון 30,000, למי, כתובת)')
@@ -62,6 +69,11 @@ try {
 
   await openL('none'); await fill('none', 'income', '9000'); await save('none'); const z = await ik('none')
   ok(z && z.car === undefined, 'לא נשאל על רכב → "הכר את הלקוח" בלי car (לא נשאל ≠ לא)')
+  const gradesAfter = await page.evaluate(() => JSON.stringify(live(S.leads).filter((l) => !String(l.id).startsWith('e2e')).map((l) => { const g = leadGradeOf(l); return [l.id, g && g.g, g && g.why] })))
+  ok(gradesBefore === gradesAfter, 'הסיווג A/B/C של כל שאר הלידים (' + JSON.parse(gradesAfter).length + ') — בלי שינוי')
+  /* "הכר את הלקוח" ← רכב: היתרה מהשיחה מוצגת גם בלי "משועבד" */
+  const ikCard = await page.evaluate((ids) => ids.map((id) => { const x = JSON.parse(JSON.stringify(intakeDoc(id))); return carIntakeCard(x, true).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') }), [ID('new'), ID('zero'), ID('no')])
+  ok(/יתרה על הרכב \(מהשיחה\)/.test(ikCard[0]) && /יתרה על הרכב \(מהשיחה\)/.test(ikCard[1]) && !/יתרה על הרכב \(מהשיחה\)/.test(ikCard[2]), '"הכר את הלקוח" ← רכב: היתרה מהשיחה מוצגת (גם 0) בלי "משועבד" · בלי רכב — לא')
   ok(await page.evaluate((ids) => ids.map((id) => leadGradeOf(S.leads.get(id))).every((g) => g == null || typeof g === 'object'), [ID('new'), ID('no')]), 'הסיווג הפנימי מחושב בלי שגיאה')
   /* ליד קיים עם car.valueClient בלבד (בלי יצרן / שווי מבדיקה) — הסיווג לא משתנה (דן: אם ציוני A/B/C של לידים קיימים ישתנו — לשאול קודם) */
   const gr = await page.evaluate(async (RUN) => { const id = 'e2eva-vc-' + RUN, id2 = 'e2eva-vc2-' + RUN
