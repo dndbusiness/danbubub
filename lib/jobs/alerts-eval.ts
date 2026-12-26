@@ -7,6 +7,7 @@ import { fixedExpenseMonths, listFixedExpenses } from '@/lib/queries/fixed-expen
 import { enqueueOutbox, flushOutbox } from './outbox'
 import { closeResolvedAutoTasks } from './task-autoclose'
 import { runJob } from './run'
+import { serial, guarded } from './serial'
 
 export interface AlertsEvalOutcome { rowsTouched: number; skipped?: string; detail?: Record<string, unknown>; created: number; resolved: number; active: number; queued: number }
 
@@ -30,41 +31,41 @@ export async function alertsEvalJob(asOf: string): Promise<AlertsEvalOutcome> {
     const committedOutflow30d = -in30.filter((i) => i.amount < 0).reduce((a, i) => a + i.amount, 0)
     const committedInflow30d = in30.filter((i) => i.amount > 0).reduce((a, i) => a + i.amount, 0)
 
-    const [closes, fixed, vatRows, incomeNoInv, unpaid, nissim, advMonth, decayed, failed, budgets, settings, disconnected, stuckItems, existing] = await Promise.all([
-      dailyCloses(1),
-      listFixedExpenses(),
-      sql<{ missing: number; n: number }[]>`
+    const [closes, fixed, vatRows, incomeNoInv, unpaid, nissim, advMonth, decayed, failed, budgets, settings, disconnected, stuckItems, existing] = await serial('alerts_eval', [
+      () => dailyCloses(1),
+      () => listFixedExpenses(),
+      () => sql<{ missing: number; n: number }[]>`
         select coalesce(sum(input_vat_missing_invoice), 0) as missing, coalesce(sum(missing_invoice_count), 0)::int as n
         from v_vat where vat_month >= ${monthOf(addDays(asOf, -90))}`,
-      sql<{ id: string; date: string; amount: number }[]>`
+      () => sql<{ id: string; date: string; amount: number }[]>`
         select id, to_char(date_cash, 'YYYY-MM-DD') as date, amount_net as amount from transactions
         where nature = 'income' and invoice_status in ('missing', 'unknown') and deleted_at is null and certainty = 'actual'
           and date_cash <= ${addDays(asOf, -thresholds.incomeWithoutInvoiceDays)} and date_cash >= ${addDays(asOf, -120)}`,
-      sql<{ id: string; date: string; amount: number }[]>`
+      () => sql<{ id: string; date: string; amount: number }[]>`
         select id, to_char(date, 'YYYY-MM-DD') as date, amount_gross as amount from invoices
         where direction = 'issued' and matched_tx_id is null and deleted_at is null and date <= ${addDays(asOf, -30)}`,
-      sql<{ month: string; line5_nissim_share: number; line7_closing_balance: number }[]>`
-        select month, line5_nissim_share, line7_closing_balance from v_nissim_card where month <= ${month} order by month desc limit 1`,
-      sql<{ amount: number }[]>`select coalesce(sum(amount_gross), 0) as amount from advances where period = ${month} and deleted_at is null`,
-      sql<{ id: string; client_name: string; days: number; owner_user_id: string | null }[]>`
+      () => guarded('alerts_eval', 'nissimCard', (tx) => tx<{ month: string; line5_nissim_share: number; line7_closing_balance: number }[]>`
+        select month, line5_nissim_share, line7_closing_balance from v_nissim_card where month <= ${month} order by month desc limit 1`),
+      () => sql<{ amount: number }[]>`select coalesce(sum(amount_gross), 0) as amount from advances where period = ${month} and deleted_at is null`,
+      () => sql<{ id: string; client_name: string; days: number; owner_user_id: string | null }[]>`
         select id, client_name, (${asOf}::date - last_activity_at::date)::int as days, owner_user_id from deals
         where status = 'open' and division = 'finance' and deleted_at is null and last_activity_at is not null
           and last_activity_at::date <= ${addDays(asOf, -30)}`,
-      sql<{ job_name: string; started_at: string; error: string | null }[]>`
+      () => sql<{ job_name: string; started_at: string; error: string | null }[]>`
         select job_name, to_char(started_at, 'YYYY-MM-DD') as started_at, error from scheduled_jobs_log
         where status = 'failed' and started_at > now() - interval '24 hours' and job_name <> 'alerts_eval'`,
-      sql<{ category_id: string; category_name: string; budget: number; spent: number }[]>`
+      () => sql<{ category_id: string; category_name: string; budget: number; spent: number }[]>`
         select b.category_id, c.name as category_name, b.amount_net as budget,
                coalesce((select abs(sum(t.amount_net)) from v_tx_classified t
                          where t.category_id = b.category_id and t.nature = 'expense' and to_char(t.date_cash, 'YYYY-MM') = b.period), 0) as spent
         from budgets b join categories c on c.id = b.category_id where b.period = ${month} and b.deleted_at is null`,
-      settingValues(['notify_whatsapp_dan', 'notify_email_dan']),
-      sql<{ provider: string; account_label: string; status: string }[]>`
+      () => settingValues(['notify_whatsapp_dan', 'notify_email_dan']),
+      () => sql<{ provider: string; account_label: string; status: string }[]>`
         select provider, account_label, status from integrations where deleted_at is null and status <> 'connected'`,
-      sql<{ deal_id: string; client_name: string; label: string; stuck_days: number; owner_user_id: string | null }[]>`
+      () => sql<{ deal_id: string; client_name: string; label: string; stuck_days: number; owner_user_id: string | null }[]>`
         select p.deal_id, p.client_name, p.next_missing as label, p.stuck_days::int, p.owner_user_id
         from v_execution_pipeline p where p.stuck_days >= 7 and p.next_missing is not null`,
-      sql<{ id: string; rule_key: string; snoozed_until: string | null }[]>`
+      () => sql<{ id: string; rule_key: string; snoozed_until: string | null }[]>`
         select id, rule_key, to_char(snoozed_until, 'YYYY-MM-DD') as snoozed_until from alerts where resolved_at is null and deleted_at is null`,
     ])
 
