@@ -2145,8 +2145,13 @@ function waOwnerCopy(kind, rcpt, subject, html, text, ref) {
   const body = mailToWa(subject, html || text || '');
   fetch('/api/crm/whatsapp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'owner', text: body, dedup: kind + ':' + (ref || '') + ':' + S.me.id + ':' + body.length }) }).catch(() => {});
 }
+/* דן 26/12: "למחוק התראות של המשימות מהמיילים — יעברו למייל אך ורק סיכומים". מיילים על משימות, שיוך תיק, "לחזור ללקוח" וההתראות השעתיות — כבויים.
+   המשימות עצמן לא נמחקות ולא משתנות. אפשר להחזיר בהגדרות ← גיבוי ואוטומציות (settings.taskMails). תקציר בוקר, סיכום יום, דוחות וגיבוי — כרגיל */
+const TASK_MAIL_KINDS = ['alert', 'callback'];
+const taskMailsOn = () => S.settings.taskMails === true;
 async function sendMail({ to, cc, subject, html, text, kind, ref, attachments }) {
   const rcpt = [...new Set((to || []).filter((x) => /.+@.+\..+/.test(String(x || ''))))];
+  if (TASK_MAIL_KINDS.includes(kind) && !taskMailsOn()) return { ok: false, off: true, why: 'מיילים על משימות כבויים (הגדרות ← גיבוי ואוטומציות)' };
   try { waOwnerCopy(kind, rcpt, subject, html, text, ref); } catch (e) {}
   const ccs = [...new Set((cc || []).filter((x) => /.+@.+\..+/.test(String(x || '')) && !rcpt.includes(x)))];
   const id = uid();
@@ -2171,7 +2176,7 @@ const mailTable = (head, rows) => rows.length ? '<table style="border-collapse:c
   rows.map((r) => '<tr>' + r.map((c) => '<td style="text-align:right;padding:5px 6px;border-bottom:1px solid #E6E8EC">' + c + '</td>').join('') + '</tr>').join('') + '</table>' : '<p style="color:#9CA3AF">אין</p>';
 
 async function notify(userId, subject, lines, ref) {
-  if (!userId || userId === S.me.id) return;
+  if (!userId || userId === S.me.id || !taskMailsOn()) return; /* דן 26/12: רק סיכומים במייל */
   const to = mailOf(userId);
   const html = mailWrap(subject, lines.map((l) => '<p style="margin:0 0 8px">' + l + '</p>').join('') + '<p style="color:#6B7280;font-size:12px">נשלח מהר-אל CRM על ידי ' + esc(nameOf(S.me.id)) + '</p>');
   const r = await sendMail({ to: [to], subject: '[הר-אל] ' + subject, html, text: lines.join('\n').replace(/<[^>]+>/g, ''), kind: 'alert', ref });
@@ -3266,8 +3271,19 @@ function teamTable(rows, compact) {
 function vClients() {
   const miss = S.isOwner && S.canWrite && S.mcp ? live(S.clients).filter(inDiv).filter((c) => !c.driveFolder && ['open', 'hold'].includes(c.status)).length : 0;
   const fold = miss ? '<div class="notice info"><b>תיקיות דרייב</b><span class="grow">' + miss + ' לקוחות פעילים עוד בלי תיקייה בדרייב. כל מסמך, סריקה וקובץ מהמייל נשמר בתיקייה של הלקוח.</span><button class="btn small" data-act="mkFolders">צור תיקיות לכולם</button></div>' : '';
-  if (S.division === 'realestate' && S.isOwner && !S.f.clientQ) return fold + rePotentialCard(false) + vClientsInner();
-  return fold + vClientsInner();
+  if (S.division === 'realestate' && S.isOwner && !S.f.clientQ) return fold + balloonHotCard() + rePotentialCard(false) + vClientsInner();
+  return fold + balloonHotCard() + vClientsInner();
+}
+/* דן 26/12: לידים חמים מבלון — מודגש בראש הלקוחות (גם תיק שהסתיים) · תיקים שהסתיימו ב-30 הימים האחרונים ועוד לא נשאלו · קיצור לאזורי הבלונים והתזכורות */
+function balloonHotCard() {
+  const t0 = today(), L0 = live(S.clients).filter(inDiv), hot = L0.filter((c) => balloonHot(c, t0)), ask = L0.filter((c) => balloonAsk(c) && dayOf(c.wonAt || c.updatedAt || '') >= addDays(t0, -30));
+  const fin = S.division !== 'realestate', links = fin ? '<button class="btn small ghost" data-go="lenders" data-lendview="balloons">🎈 בלונים</button><button class="btn small ghost" data-go="lenders" data-lendview="remort">🏠 הר-אל נדל״ן ← משכנתא</button>' : '';
+  if (!hot.length && !ask.length) return links ? '<div class="row" style="gap:6px;margin:0 0 8px;justify-content:flex-end">' + links + '</div>' : '';
+  return '<section class="card" style="border:2px solid var(--open)"><header><h2>🔥 לידים חמים — בלון</h2>' + (hot.length ? '<span class="pill open">' + hot.length + '</span>' : '') + '<span class="grow"></span>' + links + '</header>' +
+    (hot.length ? hot.map((c) => '<div class="row" style="align-items:center;gap:6px;margin:4px 0"><button class="xlink" data-client="' + esc(c.id) + '"><b style="font-size:16px">' + esc(c.name) + '</b></button><span class="hint">הבלון מסתיים · ' + dLabel(c.balloonQ.remindAt) + (c.balloonQ.note ? ' · ' + esc(c.balloonQ.note) : '') + '</span><span class="grow"></span>' +
+      (S.canTask ? '<button class="btn small primary" data-refitask="' + esc(c.id) + '|q">משימה</button><button class="btn small ghost" data-refidone="' + esc(c.id) + '|q">טופל</button>' : '') + '</div>').join('') : '<p class="hint" style="margin:0">אין כרגע ליד חם מבלון.</p>') +
+    (ask.length ? '<p class="hint" style="margin:8px 0 2px">🎈 תיקים שהסתיימו — לשאול אם המשכנתא נלקחה בבלון:</p>' + ask.map((c) => '<div class="row" style="align-items:center;gap:6px"><button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button><span class="grow"></span>' +
+      (S.canTask ? '<button class="btn small" data-balqyes="' + esc(c.id) + '">בבלון</button><button class="btn small ghost" data-balqno="' + esc(c.id) + '">לא</button>' : '') + '</div>').join('') : '') + '</section>';
 }
 async function mkFolders() { const list = live(S.clients).filter(inDiv).filter((c) => !c.driveFolder && ['open', 'hold'].includes(c.status)); let k = 0; toast('יוצר ' + list.length + ' תיקיות…');
   for (const c of list) { if (await driveFolderFor('proc', c.id, c.name)) k++; } toast(k + ' תיקיות נוצרו בדרייב'); render(); }
@@ -3559,7 +3575,7 @@ function vClient(id) {
   const st0 = c.division === 'realestate' ? null : procSteps(c), cur0 = st0 ? procCur(c) : null, ci0 = st0 ? procIdx(c, cur0) : -1, hist0 = (c.proc || {}).hist || {};
   const since0 = st0 && hist0[cur0] && hist0[cur0].start, days0 = since0 ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(dayOf(since0))) / 864e5)) : null;
   const wa0 = c.phone && waLink(c.phone), stTone = { open: 'committed', won: 'actual', hold: 'expected' }[c.status] || 'muted';
-  const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) +
+  const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) + balloonBanner(c) +
     '<section class="card chead"><div class="chtop">' + avaOf(c.name) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1><span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span></div>' +
         '<div class="chsub">' + '<span class="chip ch-div">' + IC('pin') + L.division[c.division || 'finance'] + '</span>' + '<span class="chip">' + (L.product[c.product] || esc(c.product || 'ללא מוצר')) + '</span>' +
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
@@ -4191,7 +4207,10 @@ function buildSubData(c) {
     prop: { typeLabel: IK.prop[P.type] || '', value: n(P.value) || '', ...PA, isHome: P.isHome === 'yes' ? true : P.isHome === 'no' ? false : '', hasMortgage: x.balMortgage != null ? hasMort : '', appraisal: P.source ? P.source === 'appraisal' : '',
       appraisedValue: P.source === 'appraisal' ? (n(P.value) || '') : '', gush: P.gush || '', helka: P.helka || '', subHelka: P.subHelka || '', lienRank: x.balMortgage != null ? (hasMort ? 'שנייה' : 'ראשונה') : '' },
     obl: { balOther: (r2(n(x.balLoans) + n(x.balNonbank) + n(x.balOverdraft)) || ''), payOther: (r2(n(x.oblLoans) + n(x.oblNonbank)) || ''), balMort: n(x.balMortgage) || '', payMort: n(x.oblMortgage) || '',
-      hasOther: x.oblLoans != null || x.oblNonbank != null ? r2(n(x.oblLoans) + n(x.oblNonbank)) > 0 : '' },
+      hasOther: x.oblLoans != null || x.oblNonbank != null ? r2(n(x.oblLoans) + n(x.oblNonbank)) > 0 : '',
+      /* דן 26/12: "להוסיף לתבנית הגשה — יתרת משכנתא לסילוק, יתרת הלוואות לסילוק, החזר חודשי הלוואות + הוצאות משק בית". ערך שהוזן בהגשה גובר */
+      monthTotal: (() => { const sv = x.subVals || {}, ovN = (k, d) => { const o = sv[k]; return o != null && String(o).trim() !== '' ? n(String(o).replace(/[^\d.]/g, '')) : d; }, hh = ovN('x.householdExp', null);
+        return hh == null ? '' : (r2(ovN('obl.payOther', r2(n(x.oblLoans) + n(x.oblNonbank))) + ovN('obl.payMort', n(x.oblMortgage)) + hh) || ''); })() },
     credit: { mortReturns: K.mortReturns != null && K.mortReturns !== '' ? n(K.mortReturns) > 0 : '', checks: K.checks ?? '', execution: K.execution ?? '', restricted: K.restricted ?? '' },
     biz: { name: Z.name || '', entity: BIZ_ENTITY[Z.entity] || '', turnover: n(Z.turnover) || '', years: n(Z.years) || '', amount: n(Z.amount) || '', purpose: Z.purpose || '' },
     adv: { id: adv.advisor_id, name: adv.advisor_name, phone: adv.advisor_phone, email: adv.advisor_email, license: adv.advisor_license },
@@ -4200,15 +4219,40 @@ function buildSubData(c) {
 const subFlowFor = (c) => { const pick = (S.f.subLender || {})[c.id]; if (pick) return SUBMIT_FLOWS.find((f) => f.key === pick);
   const banks = [...(c.submissions || []).map((s) => s.bank), ...(c.lendersApproved || []), ...String(c.lenders || '').split(',')].filter(Boolean).join(' ');
   return SUBMIT_FLOWS.find((f) => f.alias.test(banks)) || SUBMIT_FLOWS[0]; };
+/* דן 26/12: סיכום ההתחייבויות — בכל גוף, לפני המסמכים */
+const SUB_FIN_STEP = { t: 'סיכום התחייבויות להגשה', f: [{ l: 'יתרת משכנתא לסילוק', s: 'obl.balMort' }, { l: 'יתרת הלוואות לסילוק', s: 'obl.balOther' }, { l: 'החזר חודשי — הלוואות', s: 'obl.payOther' },
+  { l: 'החזר חודשי — משכנתא', s: 'obl.payMort' }, { l: 'הוצאות משק בית (חודשי)', s: 'x.householdExp', t: 'manual', h: 'סכום חודשי — נשמר בתיק לכל הגופים' }, { l: 'סה״כ חודשי — החזרים + משק בית', s: 'obl.monthTotal', h: 'מחושב: החזר הלוואות + משכנתא + משק בית' }] };
+const subSteps = (F) => { const st = F.steps.slice(), di = st.findIndex((x) => /מסמכים/.test(x.t)); st.splice(di < 0 ? st.length : di, 0, SUB_FIN_STEP); return st; };
 /** השורות לפי סדר ההגשה — כל שלב "per" פעם לכל לווה */
 function subRows(F, D) {
   const out = [];
-  F.steps.forEach((st, si) => { const reps = st.per ? D.b.length : 1;
+  subSteps(F).forEach((st, si) => { const reps = st.per ? D.b.length : 1;
     for (let bi = 0; bi < reps; bi++) { const title = st.t + (st.per && reps > 1 ? ' — לווה ' + (bi + 1) + (D.b[bi].full ? ' (' + D.b[bi].full + ')' : '') : '');
       out.push({ step: title, per: !!st.per, bi, rows: st.f.map((f) => ({ f, ...subValue(f, D, bi, F.key) })) }); } });
   return out;
 }
 const subShow = (v) => typeof v === 'number' ? v.toLocaleString('he-IL') : String(v);
+/* דן 26/12: "פורמט הגשה לגופים — קישור ישיר לנתונים בכרטיס הלקוח ב-WISE + דרייב מסמכי הלקוח + מסמך ההגשה שייכלל גם במסמכים" */
+function subLinksRow(c, F) {
+  const w = S.canTask, wu = /^https:\/\//i.test(String(c.wiseUrl || '')) ? c.wiseUrl : '';
+  return '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 8px">' +
+    (wu ? '<a class="btn small" href="' + esc(wu) + '" target="_blank" rel="noopener">🔗 הכרטיס ב-WISE ↗</a>' + (w ? '<button class="btn small ghost" data-subwise="' + esc(c.id) + '" title="עדכן את הקישור">✎</button>' : '')
+      : (w ? '<button class="btn small ghost" data-subwise="' + esc(c.id) + '">🔗 קישור לכרטיס ב-WISE</button>' : '<span class="hint">אין קישור ל-WISE</span>')) +
+    (c.driveFolder ? '<a class="btn small" href="' + folderUrl(c.driveFolder) + '" target="_blank" rel="noopener">📁 מסמכי הלקוח בדרייב ↗</a>' : '<span class="hint">אין עדיין תיקייה בדרייב</span>') +
+    (w && S.mcp ? '<button class="btn small" data-subdoc="' + esc(c.id + '|' + F.key) + '" title="PDF עם כל הנתונים לפי סדר הטופס — נשמר ב״מסמכים נוספים״ בתיק">📄 מסמך ההגשה ← למסמכים</button>' : '') + '</div>';
+}
+/** מסמך ההגשה: כל השורות של הגוף, לפי הסדר — PDF לתיקיית "מסמכים נוספים" של הלקוח */
+function subDocHtml(c, F) {
+  const D = buildSubData(c), steps = subRows(F, D);
+  return '<div dir="rtl" style="width:720px;padding:22px;font-family:Arial,sans-serif;color:#101828;background:#fff"><div style="font-size:12px;color:#475467">מסמך הגשה · ' + esc(F.name) + ' · ' + dLabel(today()) + '</div>' +
+    '<h2 style="margin:4px 0 12px">' + esc(c.name) + '</h2>' + steps.map((st) => '<h3 style="font-size:14px;margin:12px 0 4px;border-bottom:1px solid #E6E8EC">' + esc(st.step) + '</h3><table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      st.rows.filter((r) => r.kind !== 'upload').map((r) => '<tr><td style="padding:3px 4px;width:55%;color:#475467">' + esc(r.f.l) + '</td><td style="padding:3px 4px"><b>' + (r.kind === 'ok' || r.kind === 'check' ? esc(subShow(r.v)) : '<span style="color:#B42318">חסר</span>') + '</b></td></tr>').join('') + '</table>').join('') + '</div>';
+}
+async function subDocSave(c, F) {
+  let bytes; try { toast('מכין את מסמך ההגשה…'); bytes = await pdfFromHtml(subDocHtml(c, F)); } catch (e) { return toast('לא הצלחתי להכין PDF — נסה לרענן'); }
+  const file = new File([bytes], 'מסמך הגשה — ' + F.name + ' — ' + c.name + ' — ' + today() + '.pdf', { type: 'application/pdf' });
+  return docUpload(c, 'other', [file]);
+}
 function submitCard(c) {
   const F = subFlowFor(c), D = buildSubData(c), steps = subRows(F, D), vals = (S._subVals = []), all = steps.flatMap((s) => s.rows), w = S.canWrite;
   const FM = (S._subFields = {}), cnt = (k) => all.filter((r) => r.kind === k).length, miss = all.filter((r) => r.kind === 'missing' && r.f.r).length;
@@ -4232,6 +4276,7 @@ function submitCard(c) {
   const toFill = all.filter((r) => (r.kind === 'manual' || r.kind === 'missing') && r.key).length;
   return '<section class="card" id="subcard"><header><h2>📋 הגשה לגוף — לפי הסדר של הטופס</h2><span class="grow"></span><button class="btn small primary" data-subnext="' + esc(c.id + '|' + F.key) + '">העתק הבא</button><button class="btn small" data-suball="1">העתק הכל</button></header>' +
     '<div class="seg" role="group" aria-label="גוף" style="flex-wrap:wrap;margin-bottom:8px">' + SUBMIT_FLOWS.map((f) => '<button data-subl="' + esc(c.id + '|' + f.key) + '" aria-pressed="' + (f.key === F.key) + '">' + esc(f.name) + '</button>').join('') + '</div>' +
+    subLinksRow(c, F) +
     '<p class="hint" style="margin:0 0 8px">' + esc(F.note || '') + ' · לחיצה על ערך מעתיקה אותו. "העתק הבא" מעתיק לפי הסדר — מדביקים בטופס ולוחצים שוב. ✎ — הזנה או עריכה; נשמר בתיק ומשמש את כל הגופים.</p>' +
     '<div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="pill actual">' + (cnt('ok') + cnt('check')) + ' מוכנים להעתקה</span>' + (miss ? '<span class="pill open">' + miss + ' חובה וחסרים בתיק</span>' : '') + '<span class="pill muted">' + cnt('manual') + ' להזין</span>' + (cnt('upload') ? '<span class="pill committed">' + cnt('upload') + ' מסמכים</span>' : '') +
       '<span class="grow"></span>' + (w && toFill ? '<button class="btn small" data-act="subEditAll">✎ הזן את החסרים (' + toFill + ')</button>' : '') + (w ? '<button class="btn small" data-act="subScan" title="Claude קורא ת״ז, תלושים, דפי עו״ש ונסח מהתיק ומציע ערכים — נשמר רק מה שתאשר">✨ מילוי מהמסמכים</button>' : '') + '</div>' +
@@ -5619,10 +5664,19 @@ const refiDue = () => live(S.clients).flatMap((c) => refiOf(c)).filter((x) => x.
    כל הגשה שבוצעה ומסומנת "בלון": מתי הכסף הועבר, לכמה חודשים, מתי הבלון נגמר, ומתי מתחילים להציע מחזור (3 חודשים לפני).
    state: missing = חסר תאריך העברה / חודשים · done = טופל · past = הבלון כבר הסתיים · due = הגיע הזמן (3 חודשים לפני) ·
           soon = עד חצי שנה לפני התזכורת · later = רחוק */
+/* דן 26/12: "כל תיק שמסתיים נשאל האם המשכנתא נלקחה בבלון. מי שמצוין שכן — הדס מעדכנת בכרטיס למתי לתזכר. ליד חם: בלון הסתיים — מופיע בלקוחות מודגש,
+   כי זה ליד חם שחייב לסגור לעוד תהליך". c.balloonQ = { ans: 'yes' | 'no', at, by, remindAt?, done?, doneAt? } — בשתי החברות */
+const balloonMortgage = (c) => !!c && ((c.division || 'finance') === 'realestate' || MORTGAGE_PRODUCTS.includes(c.product));
+const balloonAsk = (c) => !!c && !c.deletedAt && c.status === 'won' && balloonMortgage(c) && !(c.balloonQ && c.balloonQ.ans);
+const balloonHot = (c, t0) => !!c && !c.deletedAt && !!c.balloonQ && c.balloonQ.ans === 'yes' && !!c.balloonQ.remindAt && c.balloonQ.remindAt <= t0 && !c.balloonQ.done;
 function balloonRows(clients, t0) {
   const out = [];
   for (const c of clients || []) {
-    if (!c || c.deletedAt || (c.division || 'finance') !== 'finance') continue;
+    if (!c || c.deletedAt) continue;
+    const q = c.balloonQ; if (q && q.ans === 'yes') { const done = !!q.done, end = q.remindAt || null, bank = ((c.submissions || []).filter((s) => s && s.status === 'executed').pop() || {}).bank || '';
+      out.push({ c, i: 'q', q: true, bank, amount: Number(c.baseAmount) || 0, start: String(q.at || '').slice(0, 10) || null, months: 0, end, from: end, left: end ? Math.round((Date.parse(end) - Date.parse(t0)) / (30.44 * 864e5)) : null,
+        state: done ? 'done' : !end ? 'missing' : end <= t0 ? 'due' : addMonths(end, -6) <= t0 ? 'soon' : 'later' }); }
+    if ((c.division || 'finance') !== 'finance') continue;
     (c.submissions || []).forEach((s, i) => {
       if (!s || s.status !== 'executed' || !s.balloon) return;
       const months = Number(s.months) || 0, start = s.transferredAt || null, done = !!((c.refi || {})[i] && c.refi[i].done);
@@ -6434,6 +6488,39 @@ function signedDoc(x, lead) {
     const e = Array.isArray(L0) ? L0.find((v) => v.category === 'agreement' && (v.state === 'completed' || v.status === 'completed')) : null;
     if (e) return { url: e.drive_url || (e.pdf_file_id ? '/api/files/' + e.pdf_file_id : ''), at: e.completed_at || '' }; }
   return x.agreementStatus === 'signed' ? { url: '', at: x.agreementSignedAt || '' } : null;
+}
+async function balloonAnswer(c, yes) {
+  const q = { ...(c.balloonQ || {}), ans: yes ? 'yes' : 'no', at: stamp(), by: S.me.id };
+  await write('clients/' + c.id, { balloonQ: q, updatedAt: stamp() }, 'update', { journal: true });
+  await logClient(c.id, yes ? '🎈 המשכנתא נלקחה בבלון — הדס מעדכנת למתי לתזכר' : 'המשכנתא לא נלקחה בבלון').catch(() => {});
+  if (yes) await procTask(c, 'balloonDate', '🎈 בלון — לעדכן בכרטיס הלקוח למתי לתזכר (סוף הבלון)', 'hadas', { due: addDays(today(), 1) }).catch(() => {});
+  toast(yes ? 'נרשם בלון — נפתחה משימה להדס לעדכן מועד' : 'נרשם'); if (yes) balloonDateForm(S.clients.get(c.id) || c);
+}
+function balloonDateForm(c) {
+  const q = c.balloonQ || {};
+  drawer('🎈 בלון — למתי לתזכר · ' + c.name, '<p class="hint full" style="margin:0">ביום הזה הלקוח יופיע בראש רשימת הלקוחות כ"🔥 ליד חם — בלון" ובמסך הבלונים, כדי לסגור איתו תהליך נוסף. מומלץ: 3 חודשים לפני סוף הבלון.</p>' +
+    fi('remindAt', 'לתזכר ב- *', q.remindAt || addMonths(today(), 12), 'date', 'required') + fi('note', 'הערה (סוף הבלון, גוף, סכום)', q.note || ''), async (d) => {
+    if (!d.remindAt) return 'בחר תאריך';
+    await write('clients/' + c.id, { balloonQ: { ...(S.clients.get(c.id).balloonQ || q), ans: 'yes', remindAt: d.remindAt, note: String(d.note || '').trim() || null, done: false, setBy: S.me.id, setAt: stamp() }, updatedAt: stamp() }, 'update', { journal: true });
+    const t = live(S.tasks).find((x) => x.procKey === c.id + ':balloonDate' && x.status !== 'done'); if (t) await write('tasks/' + t.id, { status: 'done', doneAt: stamp(), doneBy: S.me.id, doneNote: 'עודכן מועד: ' + dLabel(d.remindAt) }, 'update').catch(() => {});
+    await logClient(c.id, '🎈 תזכורת בלון: ' + dLabel(d.remindAt) + (d.note ? ' · ' + String(d.note).trim() : '')).catch(() => {}); toast('נשמר — תזכורת ב-' + dLabel(d.remindAt));
+  });
+}
+async function balloonHotTask(c) {
+  const q = c.balloonQ || {}, id = 'balhot-' + slug(c.id + '|' + (q.remindAt || ''));
+  if (!S.tasks.has(id)) await write('tasks/' + id, { id, title: '🔥 ליד חם — בלון: לסגור תהליך נוסף — ' + c.name, clientId: c.id, resp: c.resp || 'dan', assigneeId: userOfResp(c.resp || 'dan') || null, due: today(), priority: 'high', status: 'open', ruleKey: 'balhot:' + c.id + ':' + (q.remindAt || ''), notes: q.note || '', createdAt: stamp(), createdBy: S.me.id });
+  await logClient(c.id, '🔥 בלון: נפתחה משימה לסגירת תהליך נוסף').catch(() => {}); return toast('נפתחה משימה');
+}
+async function balloonDone(c) { await write('clients/' + c.id, { balloonQ: { ...(c.balloonQ || {}), done: true, doneAt: stamp(), doneBy: S.me.id }, updatedAt: stamp() }, 'update', { journal: true }); await logClient(c.id, '🎈 בלון: סומן כטופל').catch(() => {}); return toast('סומן כטופל'); }
+/** בראש כרטיס הלקוח: שאלת הבלון כשהתיק הסתיים · חסר מועד · ליד חם */
+function balloonBanner(c) {
+  if (!c || !balloonMortgage(c)) return ''; const q = c.balloonQ || {}, w = S.canTask, t0 = today();
+  if (balloonAsk(c)) return '<div class="notice warn" style="align-items:center;flex-wrap:wrap"><b>🎈 התיק הסתיים — האם המשכנתא נלקחה בבלון?</b><span class="grow"></span>' + (w ? '<button class="btn small primary" data-balqyes="' + esc(c.id) + '">כן, בבלון</button><button class="btn small" data-balqno="' + esc(c.id) + '">לא</button>' : '') + '</div>';
+  if (q.ans !== 'yes') return '';
+  if (balloonHot(c, t0)) return '<div class="notice" style="align-items:center;flex-wrap:wrap;border-color:var(--open);background:var(--open-soft, #FEF3F2)"><b style="color:var(--open)">🔥 ליד חם — הבלון מסתיים (' + dLabel(q.remindAt) + '): לסגור תהליך נוסף</b>' + (q.note ? '<span class="hint">' + esc(q.note) + '</span>' : '') + '<span class="grow"></span>' +
+    (w ? '<button class="btn small primary" data-refitask="' + esc(c.id) + '|q">פתח משימה</button><button class="btn small ghost" data-refidone="' + esc(c.id) + '|q">טופל</button>' : '') + '</div>';
+  if (!q.remindAt) return '<div class="notice warn" style="align-items:center;flex-wrap:wrap"><b>🎈 בלון — עוד לא נקבע למתי לתזכר</b><span class="grow"></span>' + (w ? '<button class="btn small primary" data-balqdate="' + esc(c.id) + '">קבע מועד</button>' : '') + '</div>';
+  return '<p class="hint" style="margin:0 0 8px">🎈 בלון — ' + (q.done ? 'טופל' + (w ? ' <button class="xlink" data-balqundo="' + esc(c.id) + '">החזר לתזכורת</button>' : '') : 'תזכורת ב-' + dLabel(q.remindAt)) + (w ? ' · <button class="xlink" data-balqdate="' + esc(c.id) + '">שנה</button>' : '') + '</p>';
 }
 function signedBanner(x, lead) {
   const d = signedDoc(x, lead); if (!d) return '';
@@ -8789,11 +8876,11 @@ function cbTick() {
 }
 /* מייל אחד לכל תזכורת — מכל דף פתוח של מנהל או מהשומר בשרת, כדי שיגיע גם כשהמסמן לא במערכת */
 async function cbMail() {
-  if (!S.mcp || S._cbMailing) return; const mine = (l) => l.callback.by === S.myKey; if (!(S.isOwner || window.__CRM_KEEPER)) { if (!cbDue(false).some((l) => !l.callback.mailed)) return; }
+  if (!S.mcp || S._cbMailing || !taskMailsOn()) return; /* דן 26/12: רק סיכומים במייל */ const mine = (l) => l.callback.by === S.myKey; if (!(S.isOwner || window.__CRM_KEEPER)) { if (!cbDue(false).some((l) => !l.callback.mailed)) return; }
   S._cbMailing = true;
   try { for (const l of cbDue(true).filter((x) => !x.callback.mailed && (S.isOwner || window.__CRM_KEEPER || mine(x)))) { const to = emailOf(l.callback.by); if (!to) continue;
       await write('leads/' + l.id, { callback: { ...l.callback, mailed: l.callback.at } }, 'update').catch(() => {});
-      await sendMail({ to: [to], subject: '⏰ לחזור ל' + (l.name || '') + ' · ' + normPhone(l.phone), html: mailWrap('לחזור ללקוח', '<p><b>' + esc(l.name || '') + '</b> · <a href="tel:' + esc(normPhone(l.phone)) + '">' + esc(normPhone(l.phone)) + '</a></p><p>סימנת "לחזור מאוחר יותר" — הגיע הזמן (' + esc(String(l.callback.at).slice(11, 16)) + ').</p><p>סטטוס: ' + esc(leadStageLabel(l)) + '</p>' + (leadLast(l) ? '<p>אחרון: ' + esc(String(leadLast(l)).slice(0, 200)) + '</p>' : '')), kind: 'callback', ref: 'callback:' + l.id + ':' + l.callback.at }).catch(() => null); } }
+      await sendMail({ kind: 'callback', to: [to], subject: '⏰ לחזור ל' + (l.name || '') + ' · ' + normPhone(l.phone), html: mailWrap('לחזור ללקוח', '<p><b>' + esc(l.name || '') + '</b> · <a href="tel:' + esc(normPhone(l.phone)) + '">' + esc(normPhone(l.phone)) + '</a></p><p>סימנת "לחזור מאוחר יותר" — הגיע הזמן (' + esc(String(l.callback.at).slice(11, 16)) + ').</p><p>סטטוס: ' + esc(leadStageLabel(l)) + '</p>' + (leadLast(l) ? '<p>אחרון: ' + esc(String(leadLast(l)).slice(0, 200)) + '</p>' : '')), kind: 'callback', ref: 'callback:' + l.id + ':' + l.callback.at }).catch(() => null); } }
   finally { S._cbMailing = false; }
 }
 setInterval(cbTick, 20000);
@@ -10378,6 +10465,15 @@ async function apprBook(c, date, time) {
   await journeyQueue(c, 'apprVisit', { suffix: '-' + date, vars: { 'מועד': dLabel(date) + (time ? ' בשעה ' + time : ''), 'שמאי': a.appraiser || '' } }).catch(() => {});
   await logClient(c.id, '🏠 ביקור שמאי נקבע ל-' + dLabel(date) + (time ? ' ' + time : '') + (a.appraiser ? ' · ' + a.appraiser : '') + ' — משימה ל' + (L.resp[who] || who)).catch(() => {});
 }
+/* דן 26/12: "כשמגדירים שם של שמאי — באופן אוטומטי נפתחת משימה להדס לתעד חשבונית". פעם אחת לכל שמאי בתיק (גם אחרי שבוצעה) */
+async function apprInvoiceTask(c, name) {
+  name = String(name || '').trim(); if (!c || !name) return false;
+  const pk = c.id + ':apprInv:' + name.replace(/\s+/g, ' ').toLowerCase(); if (live(S.tasks).some((t) => t.procKey === pk)) return false;
+  const a = ((c.proc || {}).appr) || {}, id = uid();
+  await write('tasks/' + id, { id, title: 'לתעד חשבונית שמאי (' + name + ') — ' + c.name, resp: 'hadas', assigneeId: userOfResp('hadas') || null, due: addDays(today(), 1), priority: 'normal', status: 'open', clientId: c.id,
+    notes: 'שמאי: ' + name + (a.phone ? ' · ' + a.phone : '') + (n(a.price) ? ' · מחיר: ' + plain(a.price) : '') + ' — לבקש חשבונית ולתעד אותה בכספים', procKey: pk, createdAt: stamp(), createdBy: S.me.id });
+  await logClient(c.id, '🧾 משימה להדס: לתעד חשבונית שמאי (' + name + ')').catch(() => {}); return true;
+}
 async function apprValueIn(c) { await apprCloseTask(c, 'apprVisit', 'התקבל שווי');
   const a = ((c.proc || {}).appr) || {}; if (!a.fundOk) await procTask(c, 'apprFund', 'לוודא שהשמאות הגיעה ואושרה בקרן' + (a.fund ? ' (' + a.fund + ')' : ''), procOwner(c, 'appraisal') || 'nissim', { due: addDays(today(), 2), priority: 'high', notes: 'שווי שהתקבל: ' + plain(a.value || 0) }); }
 /** מצב המשימות של השמאות בתיק — שרואים מה פתוח אצל מי, ומה חסר */
@@ -10767,11 +10863,22 @@ const procNote = (c, k) => String((((c.proc || {})[k]) || {}).note || '').trim()
 /* ההגשות של התיק בשלבי ההגשה: מה מחכה לאישור, מה אושר ומחכה לשליחה, מה נשלח */
 function subsReview(c) { const L0 = subsOfClient(c); return L0.length ? '<div>' + L0.map((a) => '<div class="row" style="gap:6px;align-items:center;margin-top:4px"><span class="pill ' + subStatePill(a)[1] + '">' + subStatePill(a)[0] + '</span><span class="grow">' + esc(a.label) + ' · ' + (a.files || []).length + ' קבצים</span>' + subActions(a) + '</div>').join('') + '</div>' : '<p class="empty" style="margin:4px 0">עוד אין הגשה מוכנה — מסמכי הלקוח ← סימון ← "הכן לביקורת".</p>'; }
 /* דן, 20/10: מקום ייעודי לתוכנית שדן מעלה אחרי ההכנה — מופיע מהתוכנית ועד אישור ההגשה, כדי שהדס תעבוד לפיה */
+/* דן 26/12: "אחרי שמעלים תכנית להגשה — לא ניתן למחוק או להחליף קובץ, להוסיף עריכה": ✏️ שם · ↻ החלף (הישן עובר ל"הוסרו") · 🗑 הסר (נשאר בדרייב, ↺ מחזיר) */
 function planBox(c, w, edit) {
-  const L2 = scansOf(c, 'plan');
+  const L0 = scansOf(c, 'plan'), L2 = L0.filter((f) => !f.hiddenAt), gone = L0.filter((f) => f.hiddenAt), ed = w && edit && S.canTask;
+  const link = (f) => '<a class="lnk" href="' + esc(f.url) + '" target="_blank" rel="noopener">📄 ' + esc(String(f.title || f.name).slice(0, 40)) + '</a> <span class="hint">' + dLabel(dayOf(f.at)) + '</span>';
   return '<div class="notice' + (L2.length ? '' : ' warn') + '" style="margin:0 0 8px;flex-wrap:wrap;align-items:center"><b>התוכנית של דן</b><span class="grow">' +
-    (L2.length ? L2.map((f) => '<a class="lnk" href="' + esc(f.url) + '" target="_blank" rel="noopener">📄 ' + esc(String(f.name).slice(0, 40)) + '</a> <span class="hint">' + dLabel(dayOf(f.at)) + '</span>').join(' · ') : 'עוד לא הועלתה תוכנית') + '</span>' +
-    (w && edit ? scanBtn('proc', 'plan', L2.length ? 'העלה גרסה חדשה' : 'העלה את התוכנית') : '') + '</div>';
+    (L2.length ? L2.map((f) => link(f) + (ed ? ' <button class="btn small ghost" data-planren="' + esc(c.id) + '|' + esc(f.id) + '" title="שנה את השם">✏️</button>' +
+      '<label class="btn small ghost" title="החלף בקובץ אחר — הישן נשמר ב״הוסרו״">↻ החלף<input type="file" data-planrep="' + esc(f.id) + '" accept="application/pdf,image/*" hidden></label>' +
+      '<button class="btn small ghost" data-planhide="' + esc(c.id) + '|' + esc(f.id) + '" title="הסר מהתיק — הקובץ נשאר בדרייב ואפשר להחזיר">🗑</button>' : '')).join(' · ') : 'עוד לא הועלתה תוכנית') + '</span>' +
+    (ed ? scanBtn('proc', 'plan', L2.length ? 'העלה גרסה נוספת' : 'העלה את התוכנית') : '') +
+    (gone.length ? '<details style="flex-basis:100%;margin-top:4px"><summary class="hint">הוסרו / הוחלפו (' + gone.length + ') — נשמרים בדרייב</summary>' + gone.map((f) => '<div class="row" style="gap:6px;align-items:center">' + link(f) +
+      '<span class="hint">' + (f.replacedBy ? 'הוחלף' : 'הוסר') + ' ' + dLabel(dayOf(f.hiddenAt)) + (f.hiddenBy ? ' · ' + esc(nameOf(f.hiddenBy)) : '') + '</span>' + (ed ? '<button class="btn small ghost" data-planback="' + esc(c.id) + '|' + esc(f.id) + '">↺ החזר</button>' : '') + '</div>').join('') + '</details>' : '') + '</div>';
+}
+/** שינוי בקובץ סרוק בלי למחוק אותו: הסתרה / החזרה / שם — הרשימה לא מתקצרת (השומר לא נדרש) */
+async function scanPatch(cid, sid, patch, logLine) {
+  const c = S.clients.get(cid); if (!c) return; const scans = (c.scans || []).map((f) => f.id === sid ? { ...f, ...patch } : f);
+  await write('clients/' + cid, { scans, updatedAt: stamp() }, 'update', { journal: true }); if (logLine) await logClient(cid, logLine).catch(() => {});
 }
 /* ══ איסוף מסמכים — פונקציות טהורות (דן 22/11: "השלב מגדיר את המסמכים הנדרשים כמו בהכר את הלקוח · חלון שליחה במייל / וואטסאפ / העתקה · בדיקה מה הועלה ומה חסר") ══ */
 const DOC_TOK_STOP = new Set(['אחרון', 'אחרונה', 'אחרונים', 'חודשים', 'שנה', 'שנתיים', 'כל', 'החשבונות', 'אם', 'אין', 'אנחנו', 'מוציאים', 'חתום', 'נוכחית', 'קודמת', 'לווה']);
@@ -12637,7 +12744,7 @@ function vBalloons() {
       rows.map((r) => '<tr><td class="wide"><button class="xlink" data-client="' + esc(r.c.id) + '"><b>' + esc(r.c.name) + '</b></button><div class="hint">' + esc(L.product[r.c.product] || '') + (r.c.resp ? ' · ' + esc(L.resp[r.c.resp] || '') : '') + '</div></td><td>' + esc(r.bank) + '</td>' +
         '<td>' + (r.amount ? money(r.amount, { tone: 'muted' }) : '—') + '</td><td class="num">' + (r.start ? dLabel(r.start) : '—') + '</td><td class="num">' + (r.months || '—') + '</td><td class="num">' + (r.end ? dLabel(r.end) : '—') + '</td>' +
         '<td class="num">' + (r.left == null ? '—' : r.left < 0 ? 'עבר' : r.left + ' חוד׳') + '</td><td><span class="pill ' + BAL_STATE[r.state][0] + '">' + BAL_STATE[r.state][1] + '</span></td>' +
-        '<td>' + (S.canTask && ['due', 'past', 'soon'].includes(r.state) ? '<button class="btn small" data-refitask="' + esc(r.c.id) + '|' + r.i + '">משימה</button><button class="btn small ghost" data-refidone="' + esc(r.c.id) + '|' + r.i + '">טופל</button>' : r.state === 'missing' ? '<button class="btn small ghost" data-client="' + esc(r.c.id) + '">להשלים</button>' : '') + '</td></tr>').join('') +
+        '<td>' + (S.canTask && r.q && r.state === 'missing' ? '<button class="btn small" data-balqdate="' + esc(r.c.id) + '">למתי לתזכר</button>' : S.canTask && ['due', 'past', 'soon'].includes(r.state) ? '<button class="btn small" data-refitask="' + esc(r.c.id) + '|' + r.i + '">משימה</button><button class="btn small ghost" data-refidone="' + esc(r.c.id) + '|' + r.i + '">טופל</button>' : r.state === 'missing' ? '<button class="btn small ghost" data-client="' + esc(r.c.id) + '">להשלים</button>' : '') + '</td></tr>').join('') +
       '</tbody><tfoot><tr><td colspan="2">' + rows.length + ' בלונים</td><td>' + money(rows.reduce((a, r) => a + r.amount, 0), { tone: 'muted' }) + '</td><td colspan="6"></td></tr></tfoot></table></div></div>'
       : '<p class="empty">' + (f ? 'אין בלונים במצב הזה.' : 'אין עדיין הגשות שבוצעו עם בלון. מסמנים בכרטיס הלקוח ← עריכת הגשות ← "בלון".') + '</p>') +
     (f !== 'done' && cnt('done') ? '<button class="btn small ghost" data-balstate="done">טופלו (' + cnt('done') + ')</button>' : '');
@@ -13043,7 +13150,7 @@ function vOutbox() {
 /* ═════════════════════════ הגדרות ═════════════════════════ */
 const JOBS = [
   ['morning', 'תקציר בוקר', 'א׳–ה׳ 08:00', 'לכל עובד: משימות להיום ובאיחור, תיקים שהצעד הבא שלהם הגיע, גביה צפויה, פניות פתוחות.'],
-  ['alerts', 'התראות', 'א׳–ה׳ כל שעה 09:00–17:00', 'משימה שעבר זמנה, פנייה דחופה פתוחה, תשלום צפוי שלא נכנס. כל התראה פעם אחת בלבד.'],
+  ['alerts', 'התראות', 'א׳–ה׳ כל שעה 09:00–17:00', 'משימה שעבר זמנה, פנייה דחופה פתוחה, תשלום צפוי שלא נכנס. כל התראה פעם אחת בלבד. כבוי כברירת מחדל (דן 26/12) — ראו למטה.'],
   ['evening', 'סיכום יום', 'א׳–ה׳ 18:30', 'לכל מי שלא שלח סיכום בעצמו, ולמנהל: סיכום צוות — מי סגר יום ומי לא.'],
   ['weekly', 'דוח שבועי', 'יום א׳ 07:30', 'השבוע שעבר, מפורט.'],
   ['monthly', 'דוח חודשי', 'ב-1 לחודש 07:00', 'החודש שעבר, כולל התחשבנות עם ניסים.'],
@@ -13141,6 +13248,8 @@ function vAutomations() {
     '<div class="tlist">' + driveRow() + JOBS.map(([k, t, when, what]) => { const o = last(k);
       return '<div class="trow"><div class="tname"><b>' + t + '</b> <span class="hint">· ' + when + '</span><div class="hint">' + what + '</div></div><div class="row">' +
         (o ? '<span class="pill ' + (o.status === 'ok' ? 'actual' : 'open') + '"' + (o.error ? ' title="' + esc(o.error) + '"' : '') + '>' + (o.status === 'ok' ? 'תקין' : 'נכשל') + ' · ' + dLabel(dayOf(o.at)) + ' ' + new Date(o.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '<span class="pill muted">עוד לא רץ</span>') + '</div></div>'; }).join('') +
+    '<div class="trow"><div class="tname"><b>📧 מיילים על משימות</b><div class="hint">משימה חדשה, "בוצע", שיוך תיק, "לחזור ללקוח" וההתראות השעתיות. דן 26/12: במייל רק סיכומים — המשימות עצמן נשארות במערכת.</div></div><div class="row">' +
+    '<span class="pill ' + (taskMailsOn() ? 'actual' : 'muted') + '">' + (taskMailsOn() ? 'פועל' : 'כבוי') + '</span>' + (S.isOwner ? '<button class="btn small" data-act="taskMailsToggle">' + (taskMailsOn() ? 'כבה' : 'הפעל') + '</button>' : '') + '</div></div>' +
     '</div></section>';
 }
 function linksBlock(compact) {
@@ -13338,10 +13447,14 @@ function nextTaskDrawer(prev) {
   const c = S.clients.get(prev.clientId); if (!c) return;
   drawer('המשימה הבאה — ' + c.name, '<p class="hint" style="margin:0 0 8px">בוצע: <b>' + esc(prev.title) + '</b>. מה הצעד הבא בתיק ולמי?</p>' +
     fi('title', 'המשימה הבאה *', '', 'text', 'required placeholder="למשל: לשלוח מסמכים לפמה"', true) + fs('resp', 'למי', Object.entries(L.resp), taskResp(prev) || 'dan') + fi('due', 'עד מתי', today(), 'date') +
+    /* דן 26/12: "אופציה למשימה עם התראה של שעון מעורר — בסיום המשימה" — גם במשימה הבאה: שעה + ⏰ */
+    fi('time', 'שעה', '', 'time') + '<label class="check" style="align-self:end"><input type="checkbox" name="alarm"> ⏰ שעון מעורר — מסך מלא וצליל בשעה</label>' +
+    fs('alarmBefore', 'התראה מראש', [['0', 'רק בשעה'], ['5', '5 דק׳ לפני'], ['10', '10 דק׳ לפני'], ['30', 'חצי שעה לפני']], '0') +
     fs('priority', 'עדיפות', Object.entries(L.priority), 'normal') + ft('notes', 'הערות', ''), async (d) => {
     const title = String(d.title || '').trim(); if (!title) return 'מה המשימה הבאה?';
+    if (d.alarm && (!d.due || !d.time)) return 'לשעון מעורר צריך תאריך ושעה';
     const id = uid(), au = userOfResp(d.resp);
-    await write('tasks/' + id, { id, title, resp: d.resp, assigneeId: au || null, due: d.due || null, priority: d.priority || 'normal', status: 'open', clientId: c.id, notes: d.notes || '', prevId: prev.id, createdAt: stamp(), createdBy: S.me.id, updatedAt: stamp() });
+    await write('tasks/' + id, { id, title, resp: d.resp, assigneeId: au || null, due: d.due || null, time: d.time || null, alarm: !!d.alarm, alarmBefore: d.alarm ? Number(d.alarmBefore || 0) : 0, priority: d.priority || 'normal', status: 'open', clientId: c.id, notes: d.notes || '', prevId: prev.id, createdAt: stamp(), createdBy: S.me.id, updatedAt: stamp() });
     await write('clients/' + c.id, { nextAction: { text: title, date: d.due || null }, updatedAt: stamp() }, 'update', { journal: true }).catch(() => {});
     await logClient(c.id, 'המשימה הבאה: ' + title + ' → ' + (L.resp[d.resp] || '') + (d.due ? ' · ' + dLabel(d.due) : '') + ' · ' + (nameOf(S.me.id) || '')).catch(() => {});
     if (au && au !== S.me.id) notify(au, 'משימה חדשה: ' + title, ['<b>' + esc(title) + '</b>', 'לקוח: ' + esc(c.name) + ' · עד ' + dLabel(d.due)], id);
@@ -13775,6 +13888,7 @@ window.HAREL_JOBS = {
       add('r-team-' + day, [ownerMail], teamDayMail(day), 'team');
     } else if (job === 'weekly') { const from = addDays(weekStart(day), -7), R = reportMail('weekly', from); add('r-week-' + from, [ownerMail], { subject: '[הר-אל] ' + R.title, html: R.html }, 'weekly'); }
     else if (job === 'monthly') { const m = addDays(day.slice(0, 7) + '-01', -1).slice(0, 7), R = reportMail('monthly', m); add('r-month-' + m, [ownerMail], { subject: '[הר-אל] ' + R.title, html: R.html }, 'monthly'); }
+    else if (job === 'alerts' && !taskMailsOn()) skipped.push({ keys: ['r-alerts-' + day], why: 'מיילים על משימות כבויים (דן 26/12)' });
     else if (job === 'alerts') {
       const by = {};
       for (const a of alertsPlan(day)) { if (sent(a.key)) continue; const to = mailFor(a.uid) || ownerMail; (by[to] = by[to] || []).push(a); }
@@ -17843,6 +17957,11 @@ document.addEventListener('click', async (e) => {
     if (d.subcp != null && el.matches('[data-subcp]')) { const v = (S._subVals || [])[Number(d.subcp)]; if (v) return copyText(v.v, 'הועתק: ' + v.l); return; }
     if (d.subnext) { const V = S._subVals || []; if (!V.length) return toast('אין ערכים להעתקה — להשלים את התיק'); const m0 = S.f.subNext = S.f.subNext || {}, i = Math.min(n(m0[d.subnext.replace('|', '')]), V.length - 1);
       await copyText(V[i].v, (i + 1) + '/' + V.length + ' הועתק: ' + V[i].l); m0[d.subnext.replace('|', '')] = i + 1 >= V.length ? 0 : i + 1; return render(); }
+    if (d.subwise) { const c0 = S.clients.get(d.subwise); if (!c0 || !S.canTask) return; const v = prompt('הקישור לכרטיס הלקוח ב-WISE (מהדפדפן, מתחיל ב-https://)', c0.wiseUrl || ''); if (v == null) return;
+      const u = v.trim(); if (u && !/^https:\/\/\S+$/i.test(u)) return toast('קישור לא תקין — צריך להתחיל ב-https://');
+      if (!u && c0.wiseUrl && !confirm('להסיר את הקישור ל-WISE?')) return;
+      await write('clients/' + c0.id, { wiseUrl: u || null, updatedAt: stamp() }, 'update'); await logClient(c0.id, u ? '🔗 קישור לכרטיס ב-WISE עודכן' : '🔗 הקישור ל-WISE הוסר').catch(() => {}); return toast('נשמר'); }
+    if (d.subdoc) { const [cid, fk] = d.subdoc.split('|'), c0 = S.clients.get(cid), F0 = SUBMIT_FLOWS.find((f) => f.key === fk); if (!c0 || !F0 || !S.canTask) return; return subDocSave(c0, F0); }
     if (d.substep != null && el.matches('[data-substep]')) { const c0 = S.clients.get(S.view.clientId); if (!c0) return; const st = subRows(subFlowFor(c0), buildSubData(c0))[Number(d.substep)]; if (!st) return;
       return copyText(st.rows.filter((r) => r.kind === 'ok' || r.kind === 'check').map((r) => r.f.l + ': ' + r.v).join('\n'), 'השלב הועתק'); }
     if (d.suball != null && el.matches('[data-suball]')) { const c0 = S.clients.get(S.view.clientId); if (!c0) return; const F = subFlowFor(c0);
@@ -17879,7 +17998,7 @@ document.addEventListener('click', async (e) => {
     if (d.profpdf) return profilePdf(d.profpdf);
     if (d.profsend) return profileSend(d.profsend);
     if (d.d) { if (d.d !== 'all' && !(S.allowedDivs || DIVS).includes(d.d)) return; S.division = d.d; if (d.d !== 'all') setLastDiv(d.d); return render(); }
-    if (d.go) { if (d.rep) S.f.rep = d.rep; const [tab, sub] = d.go.split(':'); if (sub && tab === 'tasks') { S.f.taskView = 'bucket'; S.f.taskBucket = sub; } else if (sub) S.f.money = sub; return go(tab); }
+    if (d.go) { if (d.rep) S.f.rep = d.rep; if (d.lendview) S.f.lendView = d.lendview; const [tab, sub] = d.go.split(':'); if (sub && tab === 'tasks') { S.f.taskView = 'bucket'; S.f.taskBucket = sub; } else if (sub) S.f.money = sub; return go(tab); }
     if (d.attfix) { const a = S.attendance.get(d.attfix); if (!a || !S.isOwner) return; const loc = (iso) => iso ? locIso(iso).slice(0, 16) : '';
       return drawer('תיקון שעות — ' + a.label + ' · ' + dLabel(a.date), '<p class="full hint">השעות לפי שעון ישראל. התיקון נשמר עם השעות הקודמות והסיבה.</p>' + fi('tin', 'כניסה', loc(a.in && a.in.at), 'datetime-local') + fi('tout', 'יציאה', loc(a.out && a.out.at), 'datetime-local') + ft('why', 'סיבת התיקון (למשל: שכח לצאת)', ''),
         async (x) => { const iso = (v) => { if (!v) return null; const t = new Date(v); return isNaN(t) ? null : t.toISOString(); }, tin = iso(x.tin), tout = iso(x.tout);
@@ -18013,6 +18132,10 @@ document.addEventListener('click', async (e) => {
     if (d.boardst) { const [k, perFlag] = d.boardst.split('@'); if (S.division === 'all') { const md = DIVS.filter(canSeeDiv); S.division = md.includes(S.f.boardDiv) ? S.f.boardDiv : md[0]; } S.f.leadView = 'list'; S.f.leadWhen = perFlag || k.startsWith('reach:') ? ({ today: 'd1', week: 'd7', month: 'dm', all: '' }[S.f.boardPer || 'month']) : ''; S.f.leadSt = k.startsWith('reach:') ? 'all' : k; S.f.leadReach = k.startsWith('reach:') ? Number(k.slice(6)) : null; if (!S.isCenter) S.f.leadResp = S.f.boardWho || ''; return render(); }
     if (d.restep && S.view.tab === 'client') { const c = S.clients.get(S.view.clientId); if (!c || !S.canTask) return; const lbl = (RE_STEPS.find((x) => x[0] === d.restep) || [])[1];
       return reSet(c, { step: d.restep, ...(d.restep === 'closed' ? { devSigned: true, devPaid: true } : {}) }, 'שלב: ' + lbl); }
+    if ((d.refitask || d.refidone) && String(d.refitask || d.refidone).endsWith('|q')) { const cid = String(d.refitask || d.refidone).slice(0, -2), c = S.clients.get(cid); if (!c || !S.canTask) return; return d.refitask ? balloonHotTask(c) : balloonDone(c); }
+    if (d.balqyes || d.balqno) { const c = S.clients.get(d.balqyes || d.balqno); if (!c || !S.canTask) return; return balloonAnswer(c, !!d.balqyes); }
+    if (d.balqdate) { const c = S.clients.get(d.balqdate); if (!c || !S.canTask) return; return balloonDateForm(c); }
+    if (d.balqundo) { const c = S.clients.get(d.balqundo); if (!c || !S.canTask) return; await write('clients/' + c.id, { balloonQ: { ...(c.balloonQ || {}), done: false, doneAt: null }, updatedAt: stamp() }, 'update', { journal: true }); return toast('הוחזר לתזכורת'); }
     if (d.refitask || d.refidone) { const [cid, i] = (d.refitask || d.refidone).split('|'), c = S.clients.get(cid); if (!c) return; const x = refiOf(c).find((r) => String(r.i) === i);
       if (d.refitask) { const id = 'refi-' + slug(cid + '|' + i + '|' + (x && x.end)); if (!S.tasks.has(id)) await write('tasks/' + id, { id, title: 'להציע מחזור — ' + (x ? x.bank + ', ' + (x.balloon ? 'בלון' : 'הלוואה') + ' מסתיים ' + dLabel(x.end) : ''), clientId: cid, resp: c.resp || 'dan', due: today(), priority: 'high', status: 'open', ruleKey: 'refi:' + cid + ':' + i, createdAt: stamp(), createdBy: S.me.id });
         await write('clients/' + cid, { refi: { ...(c.refi || {}), [i]: { taskAt: stamp(), done: true } }, updatedAt: stamp() }, 'update', { journal: true }); await logClient(cid, 'מחזור: נפתחה משימה'); return toast('נפתחה משימה'); }
@@ -18060,7 +18183,7 @@ document.addEventListener('click', async (e) => {
         /* דן, 20/10: לא עוברים להגשה בלי הנחיות להגשה; בלי תוכנית — רק אחרי אישור */
         if (procCur(c) === 'prep' && procType(c) === 'mortgage') {
           if (!String(procNote(c, 'prep') || '').trim()) return toast('כתוב "הנחיות להגשה" לפני שעוברים לשלב ההגשה');
-          if (!scansOf(c, 'plan').length && !confirm('לא הועלתה תוכנית. לעבור להגשה בכל זאת?')) return;
+          if (!scansOf(c, 'plan').filter((f) => !f.hiddenAt).length && !confirm('לא הועלתה תוכנית. לעבור להגשה בכל זאת?')) return;
         }
         return procAdvance(c);
       }
@@ -18146,10 +18269,16 @@ document.addEventListener('click', async (e) => {
       else { if (funds[key] === what) delete funds[key]; else funds[key] = what; next = { ...a, funds, pref: what === 'no' ? pref : a.pref || [] }; }
       await write('settings/main', { appraisers: L0.map((x) => x.id === aid ? { ...next, updatedAt: stamp() } : x) }, 'update');
       return toast(a.name + ' · ' + f + ': ' + (what === 'pref' ? (next.pref.length > pref.length ? '⭐ מועדף' : 'לא מועדף') : next.funds[key] === 'yes' ? '✓ מאושר' : next.funds[key] === 'no' ? '✗ לא מאושר' : 'לא ידוע')); }
+    if (d.planhide || d.planback || d.planren) { if (!S.canTask) return; const [cid, sid] = (d.planhide || d.planback || d.planren).split('|'), c = S.clients.get(cid), f = c && (c.scans || []).find((x) => x.id === sid); if (!f) return;
+      if (d.planhide) { await scanPatch(cid, sid, { hiddenAt: stamp(), hiddenBy: S.me.id }, '🗑 התוכנית הוסרה מהתיק (נשארת בדרייב): ' + (f.title || f.name)); return toast('הוסר — אפשר להחזיר מ״הוסרו״'); }
+      if (d.planback) { await scanPatch(cid, sid, { hiddenAt: null, hiddenBy: null, replacedBy: null }, '↺ התוכנית הוחזרה: ' + (f.title || f.name)); return toast('הוחזר'); }
+      const v = prompt('שם הקובץ בתיק', f.title || f.name); if (v == null || !v.trim() || v.trim() === (f.title || f.name)) return;
+      await scanPatch(cid, sid, { title: v.trim() }, '✏️ שם התוכנית: ' + (f.title || f.name) + ' ← ' + v.trim()); return toast('השם עודכן'); }
     if (d.apedit) return apprEditForm(d.apedit);
     if (d.apchoose && (d.apcid || S.view.tab === 'client')) { const c = S.clients.get(d.apcid || S.view.clientId), a = appraisers().find((x) => x.id === d.apchoose); if (!c || !a || !S.canTask) return; const sv = c.apprSurvey || {}, qt = (sv.quotes || {})[a.id] || {};
       const P = JSON.parse(JSON.stringify(c.proc || {})); P.appr = { ...(P.appr || {}), appraiser: a.name, phone: a.phone || '', ...(n(qt.price) ? { price: n(qt.price) } : n(a.price) ? { price: n(a.price) } : {}), ...(d.apfundsel ? { fund: d.apfundsel } : {}) };
       await write('clients/' + c.id, { apprSurvey: { ...sv, chosen: a.id, chosenAt: stamp() }, proc: P, updatedAt: stamp() }, 'update', { journal: true });
+      await apprInvoiceTask({ ...c, proc: P }, a.name).catch(() => {});
       await logClient(c.id, 'שמאי נבחר: ' + a.name + (n(qt.price) ? ' · ' + plain(qt.price) : '') + (n(qt.days) ? ' · ' + qt.days + ' ימים' : '') + ' (מתוך ' + Object.values(sv.quotes || {}).filter((x) => n(x.price)).length + ' הצעות)').catch(() => {}); await apprCloseTask(c, 'apprPre', 'נבחר שמאי: ' + a.name); return toast('נבחר ' + a.name + ' — משימת התיאום נסגרה'); }
     if (d.apprpre) { const c = S.clients.get(d.apprpre); if (!c || !S.canTask) return; await procTask(c, 'apprPre', 'תיאום שמאי לפי השווי הנדרש (שמאי שמסכים לשווי — יישלח אחרי האישור)', procOwner(c, 'appraisal') || 'nissim', { due: addDays(today(), 1) }); return toast('נפתחה משימת תיאום שמאי'); }
     if (d.apcopy) { const [cid, aid] = d.apcopy.split(':'), c = S.clients.get(cid), a = appraisers().find((x) => x.id === aid); if (c) { copyText(apprText(c, a), 'ההודעה הועתקה'); await apprMarkSent(c, aid); } return; }
@@ -18736,6 +18865,7 @@ document.addEventListener('click', async (e) => {
         case 'driveNow': return driveBackup(true);
         case 'nisWeekNow': return nisWeekSave(true);
         case 'mailMorning': { const m = morningMail(S.me.id, today()); const r = await sendMail({ to: [mailOf(S.me.id)], subject: m.subject, html: m.html, kind: 'morning', ref: today() }); return toast(r.ok ? 'התקציר נשלח' : 'לא נשלח: ' + r.why); }
+        case 'taskMailsToggle': { if (!S.isOwner) return; await write('settings/main', { taskMails: !taskMailsOn() }, 'update'); toast(taskMailsOn() ? 'מיילים על משימות — פועל' : 'מיילים על משימות — כבוי'); return render(); }
         case 'mailTeamDay': { const m = teamDayMail(today()); const r = await sendMail({ to: [mailOf(S.me.id)], subject: m.subject, html: m.html, kind: 'team', ref: today() }); return toast(r.ok ? 'סיכום הצוות נשלח' : 'לא נשלח: ' + r.why); }
         case 'mailMonthly': return mailReport('monthly');
         case 'doImport': return doImport();
@@ -18860,6 +18990,10 @@ document.addEventListener('change', async (e) => {
     if (el.dataset.cbase) { const c = S.clients.get(el.dataset.cbase); if (!c) return; const v = el.value === '' ? null : r2(el.value); await write('clients/' + c.id, { baseAmount: v, updatedAt: stamp() }, 'update', { journal: true }); return logClient(c.id, 'שווי הדירה: ' + (v == null ? '—' : plain(v))); }
     if (el.dataset.meetrec && el.files && el.files[0]) { const [r, id, k] = el.dataset.meetrec.split('|'), f = el.files[0]; el.value = ''; return meetRecUpload(r, id, k, f); }
     if (el.dataset.meetin) { const [r, id] = el.dataset.meetin.split('|'); return meetSet(r, id, { analystIn: el.checked }, el.checked ? 'האנליסט עלה לפגישה' : 'בוטל: האנליסט עלה'); }
+    if (el.dataset.planrep && el.files && el.files[0]) { const old = el.dataset.planrep, f = el.files[0], cid = S.view.clientId; el.value = ''; const before = new Set(scansOf(S.clients.get(cid), 'plan').map((x) => x.id));
+      await scanUpload('proc', 'plan', f); const c = S.clients.get(cid), nu = c && scansOf(c, 'plan').find((x) => !before.has(x.id)), was = c && (c.scans || []).find((x) => x.id === old);
+      if (nu && was) await scanPatch(cid, old, { hiddenAt: stamp(), hiddenBy: S.me.id, replacedBy: nu.id }, '↻ התוכנית הוחלפה: ' + (was.title || was.name) + ' ← ' + nu.name);
+      return; }
     if (el.dataset.scan && el.files && el.files[0]) { const [sc, k] = el.dataset.scan.split('|'), f = el.files[0]; el.value = ''; return scanUpload(sc, k, f); }
     if (el.id === 'bankFile' && el.files && el.files[0]) return parseBankFile(el.files[0]);
     if (el.id === 'ictlFile' && el.files && el.files.length) return ictlLoad([...el.files]);
@@ -18954,6 +19088,7 @@ document.addEventListener('change', async (e) => {
       const c3 = { ...c2, proc: P };
       if ((k === 'appr.date' || k === 'appr.time') && P.appr && P.appr.date) await apprBook(c3, P.appr.date, P.appr.time || '');
       if (k === 'appr.value' && v) await apprValueIn(c3);
+      if (k === 'appr.appraiser' && v) await apprInvoiceTask(c3, v);
       if (k === 'appr.fundOk' && v) await apprCloseTask(c3, 'apprFund', 'השמאות אושרה בקרן');
       return; }
     if (el.dataset.pmgr != null && S.view.tab === 'client' && el.value) { const c2 = S.clients.get(S.view.clientId), x = S.contacts && S.contacts.get(el.value); if (!c2 || !x) return; const P = JSON.parse(JSON.stringify(c2.proc || {}));
