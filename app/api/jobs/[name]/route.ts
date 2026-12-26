@@ -1,5 +1,6 @@
 import { leadOriginJob } from '@/lib/jobs/lead-origin'
 import { leadSrcCheckJob } from '@/lib/jobs/lead-src-check'
+import { statusScanJob } from '@/lib/jobs/status-scan'
 import { NextResponse } from 'next/server'
 import { envSecret, secretEq } from '@/lib/secret'
 import { githubOidc } from '@/lib/gh-oidc'
@@ -89,6 +90,7 @@ const JOBS = {
   rami_leads: (d: string) => ramiLeadsJob(d, true),
   rami_check: (d: string) => ramiCheckJob(d),
   lead_src_check: (d: string) => leadSrcCheckJob(d),
+  status_scan: () => statusScanJob(),
   lead_origin_scan: () => leadOriginJob(false),
   lead_origin_fill: () => leadOriginJob(true),
   rami_na: (d: string) => ramiNoAnswerJob(d),
