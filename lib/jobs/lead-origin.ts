@@ -2,7 +2,7 @@
  * lead_origin_scan / lead_origin_fill — ידני (דן 25/12: "לא לגרוס כלום מכל מקור — מה היה, איך היה, מדויק").
  * ללידים שנכנסו לפני שנשמר להם הספק המקורי: מיומן השינויים (audit_log) — הרשומה הראשונה = הספק כפי שהליד נכנס,
  * וכל שינוי בשדות השיוך = שורה ב-srcHist. fill רק מוסיף (origin לליד שאין לו, ושורות היסטוריה) — לא מוחק ולא משנה שום שדה אחר.
- * scan — אותו חישוב בלי לכתוב. כל ריצה עד BATCH לידים; מריצים שוב עד remaining = 0 (ריצה חוזרת = 0 חדשים).
+ * scan — אותו חישוב בלי לכתוב, על כל הלידים. fill — עד BATCH לידים בריצה; מריצים שוב עד remaining = 0 (ריצה חוזרת = 0 חדשים).
  * הלוג של GitHub ציבורי — רק ספירות, ושמות ספקים כקבוצות (avinoam / afteru / manual / other / none).
  */
 import { sql } from '@/lib/db'
@@ -19,7 +19,7 @@ export async function leadOriginJob(write: boolean, now = new Date()) {
     const [st] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'settings' and doc_id = 'main' and deleted_at is null`
     const apiSup = apiSupOf(st?.data ?? {})
     const [tot] = await sql<{ all: number; has: number }[]>`select count(*)::int as all, count(*) filter (where jsonb_typeof(data->'origin') = 'object')::int as has from crm_docs where coll = 'leads'`
-    const todo = await sql<{ id: string; data: Doc }[]>`select doc_id as id, data from crm_docs where coll = 'leads' and jsonb_typeof(data->'origin') is distinct from 'object' order by created_at limit ${BATCH}`
+    const todo = await sql<{ id: string; data: Doc }[]>`select doc_id as id, data from crm_docs where coll = 'leads' and jsonb_typeof(data->'origin') is distinct from 'object' order by created_at limit ${write ? BATCH : 5000}`
     const rowIds = todo.map((t) => 'leads/' + t.id)
     const keyDiff = sql`(old_value->'data'->>'source') is distinct from (new_value->'data'->>'source') or (old_value->'data'->>'marketer') is distinct from (new_value->'data'->>'marketer')
       or (old_value->'data'->>'platform') is distinct from (new_value->'data'->>'platform') or (old_value->'data'->>'channel') is distinct from (new_value->'data'->>'channel')
