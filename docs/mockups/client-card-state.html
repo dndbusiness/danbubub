@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>הדמיה — כרטיס לקוח: מצב אחד</title>
+<!-- הדמיה בלבד (דן 26/12) — נתונים סינתטיים. הצבעים = הטוקנים של המערכת (UIUX §2) -->
+<style>
+:root{--bg:#F7F8FA;--surface:#FFF;--sunk:#F1F3F6;--border:#E6E8EC;--text:#111827;--text-2:#4B5563;--text-3:#6B7280;
+--actual:#16A34A;--actual-bg:#ECFDF5;--committed:#2563EB;--committed-bg:#EFF6FF;--expected:#F59E0B;--expected-bg:#FFFBEB;--open:#DC2626;--open-bg:#FEF2F2;--locked:#6B7280;--locked-bg:#F3F4F6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Segoe UI",Arial,sans-serif;padding:16px}
+.wrap{max-width:1180px;margin:auto;display:grid;gap:14px}.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+.hdr{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.hdr h1{margin:0;font-size:22px}.grow{flex:1}
+.state{display:inline-flex;gap:8px;align-items:center;border-radius:999px;padding:6px 14px;font-weight:700;font-size:15px;border:0;cursor:pointer}
+.s-committed{background:var(--committed-bg);color:var(--committed)}.s-actual{background:var(--actual-bg);color:var(--actual)}
+.sub{color:var(--text-2);font-size:13px;margin-top:6px}.btn{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:7px 12px;font:inherit;font-size:14px}
+.btn.primary{background:var(--committed);color:#fff;border-color:var(--committed)}.btn.ghost{background:transparent}
+.miss{display:flex;gap:10px;align-items:center;background:var(--open-bg);color:var(--open);border-radius:10px;padding:8px 12px;margin-top:10px;font-size:14px;flex-wrap:wrap}
+.miss b{font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.kpi{background:var(--sunk);border-radius:10px;padding:10px}
+.kpi small{color:var(--text-3);display:block;font-size:12px}.kpi b{font-size:17px}.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+.menu{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}.menu button{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:8px;font:inherit;font-size:13px}
+.menu button[aria-pressed=true]{outline:2px solid var(--committed)}.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.label{font-size:12px;color:var(--text-3);margin:2px 0}.note{font-size:12px;color:var(--text-3)}
+.win{max-width:460px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+.win h2{margin:0 0 10px;font-size:18px}.fl{display:block;font-size:13px;color:var(--text-2);margin:8px 0 3px}.f{width:100%;border:1px solid var(--border);border-radius:10px;padding:8px;font:inherit}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}.hint{font-size:12px;color:var(--text-3)}.foot{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.chip{display:inline-block;background:var(--sunk);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--text-2)}
+.side{display:grid;grid-template-columns:1fr 460px;gap:14px;align-items:start}
+@media (max-width:760px){.grid{grid-template-columns:1fr 1fr}.menu{grid-template-columns:repeat(2,1fr)}.side{grid-template-columns:1fr}.win{max-width:none}}
+</style></head><body>
+<div class="wrap">
+ <p class="note">הדמיה לאישור דן · נתונים סינתטיים · שום פעולה לא משתנה — רק איך רואים ומשנים את המצב</p>
+ <div class="side">
+ <section class="card" id="top">
+  <div class="hdr"><h1>ישראל ישראלי</h1><span class="chip">💳 הלוואה פרטית</span><span class="grow"></span>
+   <button class="state s-actual" title="מקום אחד לשנות את המצב"><span class="dot" style="background:var(--actual)"></span>בביצוע ▾</button></div>
+  <div class="sub">שלב: העברה וביצוע · הצעד הבא: גבייה וסיום (דן) · אחראי: הדס</div>
+  <div class="miss" role="status">⚠ <b>חסרים פרטים:</b> סכום ביצוע · תאריך ביצוע <span class="grow"></span><button class="btn">השלם עכשיו</button></div>
+  <div class="grid">
+   <div class="kpi"><small>סכום מבוקש</small><b class="num">120,000</b></div>
+   <div class="kpi"><small>בוצע ב</small><b>קרן בדיקה</b></div>
+   <div class="kpi"><small>שכ״ט</small><b class="num">3,600</b></div>
+   <div class="kpi"><small>פתוח לגבייה</small><b class="num" style="color:var(--open)">3,600</b></div>
+  </div>
+  <p class="label" style="margin-top:14px">שינוי מצב — מקום אחד:</p>
+  <div class="menu">
+   <button><span class="dot" style="background:var(--committed)"></span> פתוח</button><button><span class="dot" style="background:var(--committed)"></span> הוגש</button>
+   <button><span class="dot" style="background:var(--actual)"></span> אושר</button><button aria-pressed="true"><span class="dot" style="background:var(--actual)"></span> בביצוע</button>
+   <button><span class="dot" style="background:var(--open)"></span> נדחה</button><button><span class="dot" style="background:var(--expected)"></span> מדף</button>
+   <button><span class="dot" style="background:var(--locked)"></span> הסתיים בהצלחה</button><button><span class="dot" style="background:var(--locked)"></span> הסתיים — נגבה</button>
+   <button><span class="dot" style="background:var(--locked)"></span> ללא הצלחה</button><button><span class="dot" style="background:var(--locked)"></span> בוטל</button>
+  </div>
+  <p class="hint" style="margin-top:8px">ההגשות לגופים, הציר, הגבייה, המשימות והיומן — מתחת, כמו היום. "עריכת לקוח" עם כל השדות הישנים — נשארת.</p>
+ </section>
+ <section class="win" id="execWin" role="dialog" aria-label="ביצוע">
+  <h2>✓ ביצוע — ישראל ישראלי</h2>
+  <label class="fl">באיזה גוף / קרן בוצע (מההגשות של התיק)</label>
+  <select class="f"><option>קרן בדיקה — אושר עקרונית</option><option>Bank Test Ltd — הוגש</option></select>
+  <div class="row"><div><label class="fl">כמה בוצע (₪)</label><input class="f num" value="120,000"><div class="hint">מוכן מהסכום המבוקש — לאישור</div></div>
+   <div><label class="fl">מתי</label><input class="f num" value="26/12/2026"><div class="hint">היום — לאישור או לתיקון</div></div></div>
+  <div class="row"><div><label class="fl">תקופה (חודשים)</label><input class="f num" placeholder="למשל 36"></div><div><label class="fl">בלון</label><select class="f"><option>לא</option><option>כן</option></select></div></div>
+  <p class="hint">בציר נרשם: 115,000 · 24/12 — מוצג להשוואה בלבד, לא נמחק ולא מועתק</p>
+  <p class="hint">סכום הביצוע לא משנה שכ״ט, גבייה או התחשבנות.</p>
+  <div class="foot"><button class="btn primary">שמור</button><button class="btn">להשלים אחר כך</button><button class="btn ghost">ביטול</button></div>
+ </section>
+ </div>
+</div></body></html>
