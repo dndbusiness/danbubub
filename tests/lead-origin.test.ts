@@ -14,6 +14,10 @@ describe('הספק המקורי', () => {
     expect((stampLead(null, { source: 'api', marketer: 'חיבור 1' }, ctx('2026-12-25T10:00:00Z')).origin as any).sup).toBe('ספק API')
     expect(originSup({ source: 'api', marketer: 'חיבור 1' }, null)).toBe('חיבור 1')
     expect(originSup({ source: 'sheet' }, null)).toBe('אבינועם')
+    /* בייבוא הראשון נרשם שם הפלטפורמה במקום הספק — הספק של הטבלה */
+    expect(originSup({ source: 'sheet', marketer: 'פייסבוק' }, null)).toBe('אבינועם')
+    expect(originSup({ source: 'sheet', marketer: 'פייסבוק', sheet: 'לידים אפטר יו' }, null)).toBe('אפטר יו')
+    expect(originSup({ source: 'sheet', marketer: 'ספק ג' }, null)).toBe('ספק ג')
     expect(originSup({}, null)).toBe('ידני')
   })
   it('לא משתנה: לא בשינוי ספק, לא כשנשלח אחר, לא כשנשלח null', () => {

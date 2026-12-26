@@ -24,6 +24,8 @@ export interface LeadOrigin extends SrcSnap {
 
 export interface SrcChange { id: string; at: string; by: string; from: SrcSnap; to: SrcSnap }
 
+/** שם פלטפורמה, לא ספק */
+export const PLATFORM_RE = /^(פייסבוק|פייסבוק לידים|facebook|fb|גוגל|google|אינסטגרם|instagram|טיקטוק|tiktok|טבלת לידים|טבלה)$/i
 const str = (v: unknown) => (v == null ? '' : String(v).trim())
 
 export function srcSnap(d: Doc | null | undefined): SrcSnap {
@@ -37,7 +39,9 @@ export function srcSnap(d: Doc | null | undefined): SrcSnap {
     טבלה → הספק שנרשם בליד מהטבלה (ברירת מחדל אבינועם) · API → הספק שכל לידי ה-API שלו (allApi), אחרת שם החיבור · אחר → המשווק */
 export function originSup(f: SrcSnap, apiSup: string | null): string {
   if (f.source === 'api') return apiSup || f.marketer || f.platform || f.channel || 'API'
-  if (f.source === 'sheet') return f.marketer || 'אבינועם'
+  /* טבלה: הספק שנרשם בליד. בייבוא הראשון (אוקטובר–נובמבר) נרשם לפעמים שם הפלטפורמה ("פייסבוק") במקום הספק — אז הספק של הטבלה,
+     כמו בדף (supOfSrc): טבלה ששמה מצביע על אפטר יו → אפטר יו, אחרת אבינועם */
+  if (f.source === 'sheet') return f.marketer && !PLATFORM_RE.test(f.marketer) ? f.marketer : /אפטר[\s־-]*יו|after[\s-]*you/i.test(f.sheet ?? '') ? 'אפטר יו' : 'אבינועם'
   return f.marketer || f.channel || f.platform || 'ידני'
 }
 
