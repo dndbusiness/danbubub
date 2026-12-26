@@ -623,7 +623,7 @@ body.locked { padding-inline-start: 0; }
 .pxa svg, .pxa img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .pxa.k-highlight { background: rgba(255, 225, 77, .45); mix-blend-mode: multiply; }
 .pxa.k-redact { background: #000; }
-.vq { margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; } /* אימות פרטים לפני שיחה */ /* השחרה: בקובץ — מלבן שחור, ומה שמתחתיו נמחק מהקובץ */
+.vq { margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; } .vq.vsub { padding-inline-start: 14px; border-inline-start: 2px solid var(--border); } /* אימות פרטים לפני שיחה */ /* השחרה: בקובץ — מלבן שחור, ומה שמתחתיו נמחק מהקובץ */
 .pdfbar .hist { min-width: 34px; }
 .pxa.k-text, .pxa.k-date { line-height: 1.25; white-space: pre; }
 .pxa .mvh { position: absolute; top: -15px; font: 700 12px/14px Arial, sans-serif; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0 3px; cursor: move; display: none; user-select: none; }
@@ -5633,7 +5633,9 @@ function leadGradeOf(l) {
   const num = (v) => v == null || v === '' ? null : Number(String(v).replace(/[^\d.]/g, '')) || 0;
   const amount = [rq.amount, car.amount, biz.amount, l.amount].map(num).find((v) => v != null) ?? null, as = leadAssetsOf(l);
   const property = as.includes('property') || !!(pr.type || num(pr.value)) || biz.property === true ? true : (pr.type === '' || x.property) ? false : null;
-  const carHas = as.includes('car') || !!(car.maker || num(car.value)) ? true : x.car ? false : null;
+  /* דן 26/12: "יש רכב — כן" מהשיחה (car.has — שדה חדש, לא קיים בשום ליד ישן) = יש רכב. בלי זה "הכר את הלקוח" עם car מהשיחה נקרא "אין רכב".
+     car.valueClient לבד — במכוון לא נספר (היה משנה סיווג של לידים קיימים — לשאול את דן) */
+  const carHas = as.includes('car') || !!(car.maker || num(car.value)) || car.has === 'yes' ? true : x.car ? false : null;
   const cs = [[x.balMortgage, x.oblMortgage], [x.balLoans, x.oblLoans], [x.balNonbank, x.oblNonbank], [x.balOverdraft], [car.lien]], known = cs.some((c) => c.some((v) => v != null && v !== ''));
   const credits = known ? cs.filter((c) => c.some((v) => num(v) > 0)).length : null;
   const crKnown = ['execution', 'restricted', 'checks', 'bankruptcy', 'mortReturns', 'bdi'].some((k) => cr[k] != null && cr[k] !== '');
@@ -10022,7 +10024,9 @@ const vRoute = (purpose, amount) => { const p = VP.find((x) => x[0] === purpose)
 /* מה כבר ידוע (מהספק / משיחה קודמת) — לאימות */
 function vKnown(l) {
   const x = S.intakes.get(l.id) || {}, pr = x.property || {}, b0 = (x.borrowers || [])[0] || {}, F = leadFacts(l), v = l.verify || {};
-  return { prop: pr.type ? 'yes' : x.property && pr.type === '' ? 'no' : '', income: b0.income || '', loans: x.balLoans != null && x.balLoans !== '' ? x.balLoans : '', pay: x.oblLoans != null && x.oblLoans !== '' ? x.oblLoans : '', amount: F.amount || '', need: v.need || '', purpose: v.purpose || '' };
+  const car = x.car || {}, carYes = car.has === 'yes' || !!(car.maker || n(car.value) || n(car.valueClient) || car.pledged === 'yes' || n(car.lien));
+  const vx = { car: carYes ? 'yes' : car.has === 'no' ? 'no' : '', carValue: car.valueClient || '', carLien: car.lien != null && car.lien !== '' ? car.lien : '', carLienWho: car.lienWho || '', propAddr: pr.address || '' };
+  return { ...vx, prop: pr.type ? 'yes' : x.property && pr.type === '' ? 'no' : '', income: b0.income || '', loans: x.balLoans != null && x.balLoans !== '' ? x.balLoans : '', pay: x.oblLoans != null && x.oblLoans !== '' ? x.oblLoans : '', amount: F.amount || '', need: v.need || '', purpose: v.purpose || '' };
 }
 function leadVerifyCard(l) {
   if (leadDiv(l) !== 'finance') return '';
@@ -10036,7 +10040,7 @@ function leadVerifyCard(l) {
   const extra = C.extra.map((q, i) => '<div class="vq"><b>' + esc(q) + '</b><input class="f" data-vi="' + esc(l.id) + '|x' + i + '" value="' + esc(F['x' + i] !== undefined ? F['x' + i] : ((v.extra || {})[q] || '')) + '"' + dis + '></div>').join('');
   const pur = val('purpose'), R = vRoute(pur, n(String(val('amount') || '').replace(/[^\d.]/g, '')));
   return '<section class="card" id="vcard"><header><h2>✅ אימות פרטים לפני שיחה</h2>' + (v.at ? '<span class="pill actual">אומת ' + dLabel(dayOf(v.at)) + ' · ' + esc(v.who || '') + '</span>' : '<span class="pill expected">עוד לא אומת</span>') + (l.hot ? '<span class="pill open">🔥 ליד רותח → ' + esc(L.resp[l.hot.to] || l.hot.to) + '</span>' : '') + '</header>' +
-    '<p class="hint" style="margin:-4px 0 8px;white-space:pre-wrap">' + esc(fill(C.intro)) + '</p>' + VQ.map(row).join('') + extra +
+    '<p class="hint" style="margin:-4px 0 8px;white-space:pre-wrap">' + esc(fill(C.intro)) + '</p>' + VQ.map(row).join('') + vAssetRows(l, K, val, lab, dis) + extra +
     '<div class="vq"><b>מה הוא רוצה?</b><div class="seg" role="group" style="flex-wrap:wrap">' + VP.map(([k, t]) => '<button type="button" data-vq="' + esc(l.id) + '|purpose|' + k + '" aria-pressed="' + (pur === k) + '"' + dis + '>' + t + '</button>').join('') + '</div></div>' +
     (R ? '<div class="notice ' + (R.kind === 'hot' ? 'warn' : 'info') + '" style="display:block;margin-top:8px">' + (R.kind === 'hot'
         ? '<b>🔥 ליד רותח לניסים</b>' + (R.why ? ' <span class="hint">(' + esc(R.why) + ')</span>' : '') + '<p style="margin:4px 0 6px;white-space:pre-wrap">' + esc(fill(C.hot)) + '</p>'
@@ -10044,6 +10048,32 @@ function leadVerifyCard(l) {
       (w ? '<div class="row" style="gap:6px;flex-wrap:wrap">' + (R.kind === 'hot' ? '<button class="btn small primary" data-vhot="' + esc(l.id) + '">🔥 העבר לניסים — ליד רותח</button>' + (R.alt ? '<button class="btn small" data-vsign="' + esc(l.id) + '|' + esc(R.alt) + '">בכל זאת — הסכם ' + esc(R.alt) + '</button>' : '')
         : '<button class="btn small primary" data-vsign="' + esc(l.id) + '|' + esc(R.type) + '">✍️ שמור והחתם על הסכם</button><button class="btn small ghost" data-vhot="' + esc(l.id) + '">העבר לניסים</button>') + '</div>' : '') + '</div>' : '') +
     (w ? '<div class="row" style="margin-top:8px"><button class="btn small" data-vsave="' + esc(l.id) + '">שמור את האימות</button><span class="hint">נשמר ב"הכר את הלקוח" — נכס, הכנסה, הלוואות, סכום, ומה שהוא אמר</span></div>' : '') + '</section>';
+}
+/* 🚗🏠 דן 26/12 (רמי): "יש רכב? כמה שווה ומה המימון עליו? יש נכס — איפה?" — נשמר בשדות הקיימים ב"הכר את הלקוח" (car.*, property.address).
+   "לא" ≠ "לא נשאל"; ריק לא דורס ערך קיים; "יש רכב" לא הופך את הליד להלוואת רכב (x.kind לא נוגעים) */
+/* "מה המימון" = כמה הלקוח עוד חייב על הרכב (לא הסכום שהוא מבקש) → car.lien. 0 = לא חייב כלום · ריק = לא נשאל. לא מסמנים "משועבד" (car.pledged) — לא שאלו */
+const VQ_CAR = [['carValue', 'כמה שווה הרכב? (₪)', 'num'], ['carLien', 'כמה עוד חייב על הרכב? (₪ · לא חייב כלום = 0)', 'num'], ['carLienWho', 'למי? (בנק / חברת מימון)', 'str']];
+function vAssetRows(l, K, val, lab, dis) {
+  const id = esc(l.id), yn = (k) => '<div class="seg" role="group">' + [['yes', 'כן'], ['no', 'לא']].map(([o, tx]) => '<button type="button" data-vq="' + id + '|' + k + '|' + o + '" aria-pressed="' + (val(k) === o) + '"' + dis + '>' + tx + '</button>').join('') + '</div>';
+  const known = (k, t) => K[k] !== '' && K[k] != null ? ' <span class="hint">לפי הספק / שיחה קודמת: ' + esc(t === 'yn' ? (K[k] === 'yes' ? 'כן' : 'לא') : t === 'num' ? plain(K[k]) : String(K[k])) + '</span>' : '';
+  const field = ([k, d, t]) => '<div class="vq vsub"><b>' + esc(lab(k, d)) + '</b>' + known(k, t) + (t === 'yn' ? yn(k)
+    : '<input class="f' + (t === 'num' ? ' num' : '') + '"' + (t === 'num' ? ' inputmode="numeric" dir="ltr"' : '') + ' data-vi="' + id + '|' + k + '" value="' + esc(val(k) === '' || val(k) == null ? '' : t === 'num' ? plain(val(k)).replace(/[^\d,]/g, '') : val(k)) + '" style="max-width:' + (t === 'num' ? 160 : 260) + 'px"' + dis + '></div>');
+  const owes = n(String(val('carLien') ?? '').replace(/[^\d.]/g, '')) > 0;
+  const car = val('car') === 'yes' ? VQ_CAR.filter(([k]) => k !== 'carLienWho' || owes).map(field).join('') : '';
+  return (val('prop') === 'yes' ? field(['propAddr', 'איפה הנכס? (עיר / כתובת)', 'str']) : '') +
+    '<div class="vq"><b>' + esc(lab('car', 'יש לך רכב?')) + '</b>' + known('car', 'yn') + yn('car') + '</div>' + car;
+}
+function vAssetSave(x, val) {
+  const has = (v) => v != null && String(v).trim() !== '', num = (k) => { const v = String(val(k) ?? '').replace(/[^\d.]/g, ''); return v === '' ? null : Number(v); };
+  if (has(val('propAddr')) && val('prop') === 'yes') x.property = { ...(x.property || {}), address: String(val('propAddr')).trim() };
+  const c = val('car'); if (c !== 'yes' && c !== 'no') return [];
+  const car = { ...(x.car || {}), has: c }, said = [c === 'yes' ? 'רכב — כן' : 'רכב — לא'];
+  if (c === 'yes') {
+    if (num('carValue') != null) { car.valueClient = num('carValue'); said.push('שווה ' + plain(car.valueClient)); }
+    if (num('carLien') != null) { car.lien = num('carLien'); said.push(car.lien > 0 ? 'חייב על הרכב ' + plain(car.lien) : 'לא חייב על הרכב'); }
+    if (num('carLien') > 0 && has(val('carLienWho'))) car.lienWho = String(val('carLienWho')).trim();
+  }
+  x.car = car; return said;
 }
 /* שמירה: "הכר את הלקוח" + lead.verify */
 async function vSave(l) {
@@ -10057,9 +10087,10 @@ async function vSave(l) {
   const PUR = { consolidation: 'consolidation', property: 'any', business: 'business', private: 'any' }; if (PUR[pur]) rq.purpose = PUR[pur]; x.request = rq;
   const need = String(val('need') || '').trim(), C = vsCfg(), extra = {}; C.extra.forEach((q, i) => { const v0 = F['x' + i] !== undefined ? F['x' + i] : ((l.verify || {}).extra || {})[q]; if (String(v0 || '').trim()) extra[q] = String(v0).trim(); });
   if (need && need !== (l.verify || {}).need) x.freeText = ((x.freeText ? x.freeText + '\n' : '') + dLabel(today()) + ' (' + whoAmI() + '): ' + need);
+  const assets = vAssetSave(x, val);
   await write('intakes/' + l.id, { ...x, id: l.id, clientId: l.id, updatedAt: stamp(), by: S.me.id, createdAt: x.createdAt || stamp(), createdBy: x.createdBy || S.me.id });
   const verify = { at: stamp(), by: S.myKey || S.me.id, who: whoAmI(), purpose: pur || null, need, extra };
-  await leadPatch(l.id, { verify }, '✅ אימות פרטים: ' + [val('prop') ? 'נכס — ' + (val('prop') === 'yes' ? 'כן' : 'לא') : '', num('income') != null ? 'הכנסה ' + plain(num('income')) : '', num('loans') != null ? 'הלוואות ' + plain(num('loans')) : '', num('amount') != null ? 'צריך ' + plain(num('amount')) : '', pur ? (VP.find((p) => p[0] === pur) || [])[1] : ''].filter(Boolean).join(' · ') + (need ? ' · "' + need.slice(0, 160) + '"' : ''));
+  await leadPatch(l.id, { verify }, '✅ אימות פרטים: ' + [val('prop') ? 'נכס — ' + (val('prop') === 'yes' ? 'כן' : 'לא') : '', num('income') != null ? 'הכנסה ' + plain(num('income')) : '', num('loans') != null ? 'הלוואות ' + plain(num('loans')) : '', num('amount') != null ? 'צריך ' + plain(num('amount')) : '', pur ? (VP.find((p) => p[0] === pur) || [])[1] : '', ...assets].filter(Boolean).join(' · ') + (need ? ' · "' + need.slice(0, 160) + '"' : ''));
   if (S.vf) delete S.vf[l.id]; return { pur, amount: num('amount') };
 }
 /* 🔥 ליד רותח → ניסים: עובר אליו, משימה עכשיו (גבוהה) עם מה שנאמר, ווואטסאפ */
@@ -16173,7 +16204,9 @@ function carIntakeCard(x, w) {
     (v.gov ? '<p class="hint" style="margin:0 0 6px">משרד התחבורה (' + dLabel(dayOf(v.gov.at)) + '): ' + esc([v.maker, v.model, v.trim, v.year, v.fuel, v.color].filter(Boolean).join(' · ')) + (v.onRoad ? ' · על הכביש מ-' + esc(v.onRoad) : '') + (v.testValidUntil ? ' · טסט עד ' + esc(dLabel(v.testValidUntil)) : '') +
       (v.ownership ? ' · בעלות: <span class="pill ' + (/ליסינג|השכרה/.test(v.ownership) ? 'open' : /חברה/.test(v.ownership) ? 'expected' : 'actual') + '">' + esc(v.ownership) + '</span>' : '') + '</p>' : '') +
     '<div class="row">' + sel('car.pledged', 'משועבד?', { no: 'לא משועבד', yes: 'משועבד' }, v.pledged) +
-      (v.pledged === 'yes' ? inp('car.lienWho', 'משועבד ל-', v.lienWho, 'text') + inp('car.lien', 'יתרת ההלוואה', v.lien, 'number', 'step="1000"') + inp('car.lienMonthly', 'החזר חודשי', v.lienMonthly, 'number', 'step="100"') : '') + '</div>' +
+      (v.pledged === 'yes' ? inp('car.lienWho', 'משועבד ל-', v.lienWho, 'text') + inp('car.lien', 'יתרת ההלוואה', v.lien, 'number', 'step="1000"') + inp('car.lienMonthly', 'החזר חודשי', v.lienMonthly, 'number', 'step="100"')
+        /* דן 26/12: היתרה מהשיחה ("כמה עוד חייב על הרכב") — מוצגת גם בלי "משועבד" מסומן (לא מסמנים בלי ששאלו) */
+        : v.lien != null && v.lien !== '' ? inp('car.lien', 'יתרה על הרכב (מהשיחה)', v.lien, 'number', 'step="1000"') + (n(v.lien) > 0 ? inp('car.lienWho', 'למי', v.lienWho, 'text') : '') : '') + '</div>' +
     '<h3 class="sec">שווי הרכב</h3><div class="row">' + inp('car.valueClient', 'שווי לפי הלקוח', v.valueClient, 'number', 'step="1000"') + inp('car.value', 'שווי לפי בדיקה', v.value, 'number', 'step="1000"') +
       sel('car.valueSrc', 'נבדק ב', CAR_VALUE_SRC, v.valueSrc) + inp('car.valueLink', 'קישור למודעה / לבדיקה', v.valueLink, 'url', 'dir="ltr"') + '</div>' +
     carValBlock(x, w) +
