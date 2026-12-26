@@ -17889,11 +17889,31 @@ function wiseCard() {
 }
 /* הגדרות ← "מרכזייה (וויאסנטר) — מצב החיבור" (דן 2/12: "המערכת עוד לא מתממשקת לוויאסנטר — צריך בדיקה") */
 function vcStatusLoad() { S.vcStatus = null; fetch('/api/voicenter/status', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.vcStatus = j; render(); }).catch(() => { S.vcStatus = { ok: false, error: 'השרת לא ענה' }; render(); }); }
+/* 📋 דן 26/12: המפתח מסומן Sensitive ב-Vercel ואי אפשר לקרוא אותו שם — הכתובת המלאה מהשרת (רק לבעלים, רק עם קוד האישור — נבדק בשרת),
+   נכנסת ללוח ולא מוצגת. ביומן השרת: רק מי ומתי */
+async function vcCopyCdr() {
+  const ask = window.__crmApprove || ((r, p, w) => Promise.resolve(window.prompt((w ? 'קוד שגוי. ' : '') + 'נדרש קוד אישור')));
+  let wrong = false;
+  for (let i = 0; i < 3; i++) {
+    const code = await ask(['העתקת כתובת המרכזייה עם המפתח (לא מוצגת על המסך)'], 'מרכזייה', wrong); if (!code) return toast('לא הועתק');
+    const r = await fetch('/api/voicenter/cdr-url', { method: 'POST', cache: 'no-store', headers: { 'x-crm-approve-code': String(code).trim() } }).then((x) => x.json()).catch(() => ({ message: 'אין חיבור לשרת' }));
+    if (r && r.ok && r.url) {
+      let done = false;
+      try { await navigator.clipboard.writeText(r.url); done = true; } catch (e) {
+        const t = document.createElement('textarea'); t.value = r.url; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+        document.body.appendChild(t); t.select(); try { done = document.execCommand('copy'); } catch (e2) { done = false; } t.value = ''; t.remove(); }
+      return toast(done ? '✓ הכתובת הועתקה — בוויאסנטר: ApiManager ← CDR Notification ← הדבק · POST · JSON. לא לשלוח אותה לאף אחד' : 'הדפדפן לא איפשר העתקה ללוח');
+    }
+    if (r && r.code === 'approval_denied') { wrong = true; continue; }
+    return toast((r && r.message) || 'לא הועתק');
+  }
+  toast('קוד שגוי — לא הועתק');
+}
 function vcStatusCard() {
   if (!S.isDan || !window.__harelServer || isInvest()) return ''; if (S.vcStatus === undefined) setTimeout(vcStatusLoad, 0);
   const V = S.vcStatus, ok = (b) => b ? '<span class="pill actual">✓</span>' : '<span class="pill open">✗</span>', reps = V && V.reps ? Object.entries(V.reps) : [], mine = reps.find(([, k]) => k === 'dan');
   const hook = location.origin + '/api/voicenter/cdr?key=';
-  return '<section class="card" id="vcStatusCard"><header><h2>מרכזייה (וויאסנטר) — מצב החיבור</h2><span class="grow"></span><button class="btn small ghost" data-act="vcStatusReload">רענן</button></header>' +
+  return '<section class="card" id="vcStatusCard"><header><h2>מרכזייה (וויאסנטר) — מצב החיבור</h2><span class="grow"></span><button class="btn small" data-act="vcCopyCdr" title="מעתיק ללוח את כתובת ה-CDR המלאה, עם המפתח — להדבקה בוויאסנטר. המפתח לא מוצג">📋 העתק כתובת CDR</button><button class="btn small ghost" data-act="vcStatusReload">רענן</button></header>' +
     (!V ? '<p class="hint">בודק…</p>' : !V.ok ? '<p class="hint" style="color:var(--open)">' + esc(V.error || '') + '</p>' :
     '<table><tbody>' +
       '<tr><td>' + ok(V.code) + '</td><td class="wide"><b>חיוג מהמערכת</b> — קוד וויאסנטר בשרת (VOICENTER_CODE)' + (V.code ? '' : '<div class="hint">Vercel ← danbubub ← Settings ← Environment Variables. בלי זה אין "☎ מהמרכזייה" ואין תותח שיחות</div>') + '</td></tr>' +
@@ -18642,6 +18662,7 @@ document.addEventListener('click', async (e) => {
         case 'reMortNew': return reMortForm();
         case 'cannon': return cannonOpen();
         case 'vcStatusReload': return vcStatusLoad();
+        case 'vcCopyCdr': return vcCopyCdr();
         case 'wiseReload': return wiseLoad();
         case 'auditLoad': S.f.auditLim = 60; return auditLoad();
         case 'fgLoad': return finGapsLoad();
