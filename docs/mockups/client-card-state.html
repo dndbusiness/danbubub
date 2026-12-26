@@ -1,64 +1,74 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>הדמיה — כרטיס לקוח: מצב אחד</title>
-<!-- הדמיה בלבד (דן 26/12) — נתונים סינתטיים. הצבעים = הטוקנים של המערכת (UIUX §2) -->
+<title>הדמיה — כרטיס לקוח: מצב אחד, פרטים, WISE וציר התהליך</title>
+<!-- הדמיה בלבד (דן 26/12) — נתונים סינתטיים. הצבעים = הטוקנים של המערכת (UIUX §2). הציר = procCard הקיים (PROC / BIZ_FUNDS), בלי שינוי -->
 <style>
 :root{--bg:#F7F8FA;--surface:#FFF;--sunk:#F1F3F6;--border:#E6E8EC;--text:#111827;--text-2:#4B5563;--text-3:#6B7280;
 --actual:#16A34A;--actual-bg:#ECFDF5;--committed:#2563EB;--committed-bg:#EFF6FF;--expected:#F59E0B;--expected-bg:#FFFBEB;--open:#DC2626;--open-bg:#FEF2F2;--locked:#6B7280;--locked-bg:#F3F4F6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,"Segoe UI",Arial,sans-serif;padding:16px}
-.wrap{max-width:1180px;margin:auto;display:grid;gap:14px}.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
-.hdr{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.hdr h1{margin:0;font-size:22px}.grow{flex:1}
-.state{display:inline-flex;gap:8px;align-items:center;border-radius:999px;padding:6px 14px;font-weight:700;font-size:15px;border:0;cursor:pointer}
-.s-committed{background:var(--committed-bg);color:var(--committed)}.s-actual{background:var(--actual-bg);color:var(--actual)}
-.sub{color:var(--text-2);font-size:13px;margin-top:6px}.btn{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:7px 12px;font:inherit;font-size:14px}
-.btn.primary{background:var(--committed);color:#fff;border-color:var(--committed)}.btn.ghost{background:transparent}
-.miss{display:flex;gap:10px;align-items:center;background:var(--open-bg);color:var(--open);border-radius:10px;padding:8px 12px;margin-top:10px;font-size:14px;flex-wrap:wrap}
-.miss b{font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}.kpi{background:var(--sunk);border-radius:10px;padding:10px}
-.kpi small{color:var(--text-3);display:block;font-size:12px}.kpi b{font-size:17px}.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
-.menu{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}.menu button{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:8px;font:inherit;font-size:13px}
-.menu button[aria-pressed=true]{outline:2px solid var(--committed)}.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
-.label{font-size:12px;color:var(--text-3);margin:2px 0}.note{font-size:12px;color:var(--text-3)}
-.win{max-width:460px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.12)}
-.win h2{margin:0 0 10px;font-size:18px}.fl{display:block;font-size:13px;color:var(--text-2);margin:8px 0 3px}.f{width:100%;border:1px solid var(--border);border-radius:10px;padding:8px;font:inherit}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}.hint{font-size:12px;color:var(--text-3)}.foot{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
-.chip{display:inline-block;background:var(--sunk);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--text-2)}
-.side{display:grid;grid-template-columns:1fr 460px;gap:14px;align-items:start}
-@media (max-width:760px){.grid{grid-template-columns:1fr 1fr}.menu{grid-template-columns:repeat(2,1fr)}.side{grid-template-columns:1fr}.win{max-width:none}}
-</style></head><body>
-<div class="wrap">
- <p class="note">הדמיה לאישור דן · נתונים סינתטיים · שום פעולה לא משתנה — רק איך רואים ומשנים את המצב</p>
- <div class="side">
- <section class="card" id="top">
-  <div class="hdr"><h1>ישראל ישראלי</h1><span class="chip">💳 הלוואה פרטית</span><span class="grow"></span>
-   <button class="state s-actual" title="מקום אחד לשנות את המצב"><span class="dot" style="background:var(--actual)"></span>בביצוע ▾</button></div>
-  <div class="sub">שלב: העברה וביצוע · הצעד הבא: גבייה וסיום (דן) · אחראי: הדס</div>
-  <div class="miss" role="status">⚠ <b>חסרים פרטים:</b> סכום ביצוע · תאריך ביצוע <span class="grow"></span><button class="btn">השלם עכשיו</button></div>
-  <div class="grid">
-   <div class="kpi"><small>סכום מבוקש</small><b class="num">120,000</b></div>
-   <div class="kpi"><small>בוצע ב</small><b>קרן בדיקה</b></div>
-   <div class="kpi"><small>שכ״ט</small><b class="num">3,600</b></div>
-   <div class="kpi"><small>פתוח לגבייה</small><b class="num" style="color:var(--open)">3,600</b></div>
-  </div>
-  <p class="label" style="margin-top:14px">שינוי מצב — מקום אחד:</p>
-  <div class="menu">
-   <button><span class="dot" style="background:var(--committed)"></span> פתוח</button><button><span class="dot" style="background:var(--committed)"></span> הוגש</button>
-   <button><span class="dot" style="background:var(--actual)"></span> אושר</button><button aria-pressed="true"><span class="dot" style="background:var(--actual)"></span> בביצוע</button>
-   <button><span class="dot" style="background:var(--open)"></span> נדחה</button><button><span class="dot" style="background:var(--expected)"></span> מדף</button>
-   <button><span class="dot" style="background:var(--locked)"></span> הסתיים בהצלחה</button><button><span class="dot" style="background:var(--locked)"></span> הסתיים — נגבה</button>
-   <button><span class="dot" style="background:var(--locked)"></span> ללא הצלחה</button><button><span class="dot" style="background:var(--locked)"></span> בוטל</button>
-  </div>
-  <p class="hint" style="margin-top:8px">ההגשות לגופים, הציר, הגבייה, המשימות והיומן — מתחת, כמו היום. "עריכת לקוח" עם כל השדות הישנים — נשארת.</p>
- </section>
- <section class="win" id="execWin" role="dialog" aria-label="ביצוע">
-  <h2>✓ ביצוע — ישראל ישראלי</h2>
-  <label class="fl">באיזה גוף / קרן בוצע (מההגשות של התיק)</label>
-  <select class="f"><option>קרן בדיקה — אושר עקרונית</option><option>Bank Test Ltd — הוגש</option></select>
-  <div class="row"><div><label class="fl">כמה בוצע (₪)</label><input class="f num" value="120,000"><div class="hint">מוכן מהסכום המבוקש — לאישור</div></div>
-   <div><label class="fl">מתי</label><input class="f num" value="26/12/2026"><div class="hint">היום — לאישור או לתיקון</div></div></div>
-  <div class="row"><div><label class="fl">תקופה (חודשים)</label><input class="f num" placeholder="למשל 36"></div><div><label class="fl">בלון</label><select class="f"><option>לא</option><option>כן</option></select></div></div>
-  <p class="hint">בציר נרשם: 115,000 · 24/12 — מוצג להשוואה בלבד, לא נמחק ולא מועתק</p>
-  <p class="hint">סכום הביצוע לא משנה שכ״ט, גבייה או התחשבנות.</p>
-  <div class="foot"><button class="btn primary">שמור</button><button class="btn">להשלים אחר כך</button><button class="btn ghost">ביטול</button></div>
- </section>
+.wrap{max-width:1180px;margin:auto;display:grid;gap:18px}.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+.hdr{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.hdr h1{margin:0;font-size:21px}.grow{flex:1}
+.state{display:inline-flex;gap:8px;align-items:center;border-radius:999px;padding:5px 13px;font-weight:700;border:0}
+.s-committed{background:var(--committed-bg);color:var(--committed)}.s-actual{background:var(--actual-bg);color:var(--actual)}.s-locked{background:var(--locked-bg);color:var(--locked)}.s-open{background:var(--open-bg);color:var(--open)}
+.btn{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:6px 11px;font:inherit;font-size:13px}.btn.primary{background:var(--committed);color:#fff;border-color:var(--committed)}
+.miss{display:flex;gap:10px;align-items:center;background:var(--open-bg);color:var(--open);border-radius:10px;padding:7px 12px;margin-top:10px;font-size:14px;flex-wrap:wrap}
+.cols{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;margin-top:12px}.box{background:var(--sunk);border-radius:12px;padding:10px 12px}
+.box h3{margin:0 0 6px;font-size:14px}.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:13px}.kv span:nth-child(odd){color:var(--text-3)}
+.lack{color:var(--open)}.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}.hint{font-size:12px;color:var(--text-3)}
+.chip{display:inline-block;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:1px 9px;font-size:12px;color:var(--text-2)}
+.proc{margin-top:12px;border:2px solid var(--committed);border-radius:12px;padding:10px 12px}.proc h3{margin:0 0 8px;font-size:15px}
+.steps{display:flex;gap:4px;flex-wrap:wrap}.st{font-size:12px;border-radius:8px;padding:4px 8px;background:var(--sunk);color:var(--text-3)}
+.st.done{background:var(--actual-bg);color:var(--actual)}.st.cur{background:var(--committed);color:#fff;font-weight:700}
+.next{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap;font-size:14px}
+.menu{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px}.menu button{border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:7px 4px;font:inherit;font-size:12.5px}
+.menu button[aria-pressed=true]{outline:2px solid var(--committed)}.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.win{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.12);max-width:520px}
+.win h2{margin:0 0 8px;font-size:17px}.fl{display:block;font-size:13px;color:var(--text-2);margin:8px 0 3px}.f{width:100%;border:1px solid var(--border);border-radius:10px;padding:8px;font:inherit}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}.foot{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.tag{font-size:12px;color:var(--text-3);margin:0 0 6px}
+@media (max-width:760px){.cols{grid-template-columns:1fr}.menu{grid-template-columns:repeat(2,1fr)}}
+</style></head><body><div class="wrap" id="app"></div>
+<script>
+const SHORT=['פתיחת כרטיס לקוח','חתימה על ההסכם','העברה לגורם המממן','אושר / לא אושר','חתימה בקרן','העברה וביצוע','גבייה וסיום','התיק הסתיים'];
+const MORT=['שיחת מכירה והקמת הלקוח','איסוף מסמכים','בדיקת המסמכים ואישור','תוכנית ותמהיל','הכנת התיק להגשה','הגשת התיק — ביצוע טכני','אישור ההגשה','שליחת המסמכים לגופים','מעקב אישור','השלמות לאישור עקרוני','שמאות','ביטוחים','סגירה: בטחונות והסמכתאות','ביצוע תיק','פעימות והתניות','התיק הסתיים'];
+const STATE=['השלמת מסמכים','שאלון + תוכנית פיננסית + תצהירים','הגשה לגוף המתאם','בדיקת כלכלן הגוף המתאם','העברה לבנק / גוף מממן ובדיקתו','אישור ההלוואה','הון עצמי ובטחונות','חתימה בבנק','העמדת ההלוואה','התיק הסתיים'];
+const STATES=[['פתוח','committed'],['הוגש','committed'],['אושר','actual'],['בביצוע','actual'],['נדחה','open'],['מדף','expected'],['הסתיים בהצלחה','locked'],['הסתיים — הגבייה בוצעה','locked'],['ללא הצלחה','locked'],['הסתיים בהפסד','locked'],['בוטל','locked']];
+const col={committed:'var(--committed)',actual:'var(--actual)',open:'var(--open)',expected:'var(--expected)',locked:'var(--locked)'};
+const C=[
+ {tag:'משכנתא · ציר PROC.mortgage', name:'ישראל ישראלי', kind:'🏠 משכנתא', st:'הוגש', tone:'committed', steps:MORT, cur:8, who:'הדס', miss:'',
+  d:{phone:'050-000-0001', mail:'israel@example.com', about:'זוג, שני ילדים · דירה ראשונה · הכנסה משותפת 24,000 (מ"הכר את הלקוח")', src:'טבלת לידים · קמפיין "משכנתא חורף" · פייסבוק · משווק: ספק בדיקה · 03/12/2026'},
+  w:{sent:'נשלח 04/12 10:32', manual:'', url:true, drive:2}},
+ {tag:'עסקים · ערבות מדינה · ציר BIZ_FUNDS.state', name:'Test Bakery בע״מ', kind:'💼 ערבות מדינה', st:'אושר', tone:'actual', steps:STATE, cur:6, who:'הדס', miss:'',
+  d:{phone:'050-000-0002', mail:'', about:'מאפייה · מחזור שנתי 3.2 מ׳ · מבקשים 400,000 להון חוזר', src:'API · אפטר יו · קמפיין "עסקים" · גוגל · 18/11/2026'},
+  w:{sent:'', manual:'סומן ידנית', url:false, drive:0}},
+ {tag:'הלוואה פרטית · ציר SHORT_STEPS', name:'דנה דוגמה', kind:'💳 הלוואה פרטית', st:'בביצוע', tone:'actual', steps:SHORT, cur:5, who:'דן', miss:'סכום ביצוע · תאריך ביצוע',
+  d:{phone:'050-000-0003', mail:'dana@example.com', about:'', src:'וואטסאפ · ליד ישיר · 21/12/2026'},
+  w:{sent:'', manual:'', url:false, drive:0}}];
+const lack='<span class="lack">חסר, להשלים</span>';
+const card=(c)=>`<p class="tag">${c.tag}</p><section class="card">
+ <div class="hdr"><h1><bdi>${c.name}</bdi></h1><span class="chip">${c.kind}</span><span class="grow"></span><span class="state s-${c.tone}"><span class="dot" style="background:${col[c.tone]}"></span>${c.st} ▾</span></div>
+ ${c.miss?`<div class="miss">⚠ <b>חסרים פרטים:</b> ${c.miss}<span class="grow"></span><button class="btn">השלם עכשיו</button></div>`:''}
+ <div class="proc"><h3>ציר התהליך — כמו היום</h3><div class="steps">${c.steps.map((s,i)=>`<span class="st ${i<c.cur?'done':i===c.cur?'cur':''}">${i<c.cur?'✓ ':''}${s}</span>`).join('')}</div>
+  <div class="next"><b>הצעד הבא:</b> ${c.steps[c.cur]} · אחראי: ${c.who}<span class="grow"></span><button class="btn primary">✓ סיים שלב</button></div></div>
+ <div class="cols">
+  <div class="box"><h3>👤 פרטי הלקוח</h3><div class="kv">
+   <span>טלפון</span><span class="num" style="text-align:right">${c.d.phone}</span><span>מייל</span><span>${c.d.mail||lack}</span>
+   <span>אודות</span><span>${c.d.about||lack}</span><span>מאיפה הגיע</span><span>${c.d.src} · <a href="#">לליד ↗</a></span></div></div>
+  <div class="box"><h3>↗ WISE</h3><div class="kv">
+   <span>נשלח</span><span>${c.w.sent||(c.w.manual?'—':'<span class="hint">לא נשלח</span> <button class="btn">↗ ל-WISE</button>')}</span>
+   <span>ידני</span><span>${c.w.manual||'—'}</span><span>כרטיס ב-WISE</span><span>${c.w.url?'<a href="#">פתח ↗</a>':lack}</span>
+   <span>תיקיות WISE</span><span>${c.w.drive?c.w.drive+' תיקיות בדרייב ↗':'—'}</span></div>
+   <p class="hint" style="margin:6px 0 0">המערכת שולחת ל-WISE ולא מושכת ממנו. נתונים מ-WISE נכנסים רק מקובץ ייצוא שמעלים ביד.</p></div>
  </div>
-</div></body></html>
+ <p class="hint" style="margin:10px 0 2px">שינוי מצב — מקום אחד:</p>
+ <div class="menu">${STATES.map(([t,k])=>`<button aria-pressed="${t===c.st}"><span class="dot" style="background:${col[k]}"></span> ${t}</button>`).join('')}</div>
+</section>`;
+document.getElementById('app').innerHTML='<p class="hint">הדמיה לאישור דן · נתונים סינתטיים · שום פעולה לא משתנה — הציר, האחראים, "סיים שלב", המשימות וההודעות כמו היום</p>'+C.map(card).join('')+
+`<p class="tag">החלון של "בביצוע"</p><section class="win" id="execWin"><h2>✓ בביצוע — דנה דוגמה</h2>
+ <label class="fl">באיזה גוף / קרן בוצע (מההגשות של התיק)</label><select class="f"><option>קרן בדיקה — אושר</option><option>Fund Test Ltd — הוגש</option></select>
+ <div class="row"><div><label class="fl">כמה בוצע (₪)</label><input class="f num" placeholder="להקליד"><div class="hint">הסכום המבוקש: <span class="num">80,000</span> — להשוואה, לא ממולא</div></div>
+ <div><label class="fl">מתי</label><input class="f num" value="26/12/2026"><div class="hint">היום — לאישור או לתיקון</div></div></div>
+ <div class="row"><div><label class="fl">תקופה (חודשים)</label><input class="f num" placeholder="למשל 36"></div><div><label class="fl">בלון</label><select class="f"><option>לא</option><option>כן</option></select></div></div>
+ <p class="hint">בציר נרשם: 78,000 · 24/12 — מוצג להשוואה בלבד, לא נמחק ולא מועתק · סכום הביצוע לא משנה שכ״ט, גבייה או התחשבנות.</p>
+ <div class="foot"><button class="btn primary">שמור</button><button class="btn">להשלים אחר כך</button><button class="btn">ביטול</button></div></section>`;
+</script></body></html>
