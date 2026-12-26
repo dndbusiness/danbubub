@@ -18,6 +18,8 @@ describe('הספק המקורי', () => {
     expect(originSup({ source: 'sheet', marketer: 'פייסבוק' }, null)).toBe('אבינועם')
     expect(originSup({ source: 'sheet', marketer: 'פייסבוק', sheet: 'לידים אפטר יו' }, null)).toBe('אפטר יו')
     expect(originSup({ source: 'sheet', marketer: 'ספק ג' }, null)).toBe('ספק ג')
+    /* דן 26/12: "כנגד נכס" שנבחר כספק של הטבלה = שם הטבלה של אבינועם, לא ספק */
+    expect(originSup({ source: 'sheet', marketer: 'כנגד נכס' }, null)).toBe('אבינועם')
     expect(originSup({}, null)).toBe('ידני')
   })
   it('לא משתנה: לא בשינוי ספק, לא כשנשלח אחר, לא כשנשלח null', () => {
