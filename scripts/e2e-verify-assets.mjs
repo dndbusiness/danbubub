@@ -63,6 +63,13 @@ try {
   await openL('none'); await fill('none', 'income', '9000'); await save('none'); const z = await ik('none')
   ok(z && z.car === undefined, 'לא נשאל על רכב → "הכר את הלקוח" בלי car (לא נשאל ≠ לא)')
   ok(await page.evaluate((ids) => ids.map((id) => leadGradeOf(S.leads.get(id))).every((g) => g == null || typeof g === 'object'), [ID('new'), ID('no')]), 'הסיווג הפנימי מחושב בלי שגיאה')
+  /* ליד קיים עם car.valueClient בלבד (בלי יצרן / שווי מבדיקה) — הסיווג לא משתנה (דן: אם ציוני A/B/C של לידים קיימים ישתנו — לשאול קודם) */
+  const gr = await page.evaluate(async (RUN) => { const id = 'e2eva-vc-' + RUN, id2 = 'e2eva-vc2-' + RUN
+    for (const [i, car] of [[id, { valueClient: 90000 }], [id2, {}]]) { await write('leads/' + i, { id: i, name: 'בדיקה סיווג', phone: '0509' + String(Date.now()).slice(-6), division: 'finance', stage: 'new', source: 'api', marketer: 'אפטר יו', amount: 120000, createdAt: stamp() }, 'set'); await write('intakes/' + i, { id: i, clientId: i, car, property: { type: 'apartment' }, borrowers: [{}, {}] }, 'set') }
+    await new Promise((r) => setTimeout(r, 2500)); const a = leadGradeOf(S.leads.get(id)), b2 = leadGradeOf(S.leads.get(id2))
+    for (const i of [id, id2]) { await write('leads/' + i, { deletedAt: stamp() }, 'update'); await write('intakes/' + i, { deletedAt: stamp() }, 'update') }
+    return [a && a.g, b2 && b2.g, JSON.stringify(a && a.why) === JSON.stringify(b2 && b2.why)] }, RUN)
+  ok(gr[0] === gr[1] && gr[2], 'ליד קיים עם "שווי לפי הלקוח" בלבד — אותו סיווג (' + gr[0] + ') ואותן סיבות כמו בלי רכב: ציונים קיימים לא משתנים')
 
   await page.setViewportSize({ width: 390, height: 844 }); await openL('new'); await page.waitForTimeout(300)
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= 392), '390px — בלי גלילה לרוחב')

@@ -5633,8 +5633,9 @@ function leadGradeOf(l) {
   const num = (v) => v == null || v === '' ? null : Number(String(v).replace(/[^\d.]/g, '')) || 0;
   const amount = [rq.amount, car.amount, biz.amount, l.amount].map(num).find((v) => v != null) ?? null, as = leadAssetsOf(l);
   const property = as.includes('property') || !!(pr.type || num(pr.value)) || biz.property === true ? true : (pr.type === '' || x.property) ? false : null;
-  /* דן 26/12: "יש רכב — כן" / שווי לפי הלקוח מהשיחה (אימות פרטים) = יש רכב, כמו יצרן / שווי מבדיקה */
-  const carHas = as.includes('car') || !!(car.maker || num(car.value)) || car.has === 'yes' || num(car.valueClient) > 0 ? true : x.car ? false : null;
+  /* דן 26/12: "יש רכב — כן" מהשיחה (car.has — שדה חדש, לא קיים בשום ליד ישן) = יש רכב. בלי זה "הכר את הלקוח" עם car מהשיחה נקרא "אין רכב".
+     car.valueClient לבד — במכוון לא נספר (היה משנה סיווג של לידים קיימים — לשאול את דן) */
+  const carHas = as.includes('car') || !!(car.maker || num(car.value)) || car.has === 'yes' ? true : x.car ? false : null;
   const cs = [[x.balMortgage, x.oblMortgage], [x.balLoans, x.oblLoans], [x.balNonbank, x.oblNonbank], [x.balOverdraft], [car.lien]], known = cs.some((c) => c.some((v) => v != null && v !== ''));
   const credits = known ? cs.filter((c) => c.some((v) => num(v) > 0)).length : null;
   const crKnown = ['execution', 'restricted', 'checks', 'bankruptcy', 'mortReturns', 'bdi'].some((k) => cr[k] != null && cr[k] !== '');
