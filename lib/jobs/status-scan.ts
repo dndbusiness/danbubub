@@ -13,6 +13,7 @@ export async function statusScanJob() {
     const q = async (coll: string) => (await sql<{ data: Doc }[]>`select data from crm_docs where coll = ${coll} and deleted_at is null`).map((r) => r.data)
     const clients = await q('clients'), files = await q('files'), tickets = await q('tickets'), leads = await q('leads')
     const fm = new Map(files.map((f) => [String(f.id ?? f.clientId ?? ''), f]))
-    return { rowsTouched: 0, detail: statusScan(clients, fm, tickets, leads) }
+    const [st] = await sql<{ data: Doc }[]>`select data from crm_docs where coll = 'settings' and doc_id = 'main' and deleted_at is null`
+    return { rowsTouched: 0, detail: statusScan(clients, fm, tickets, leads, ((st?.data ?? {}) as Doc).leadSheets as Doc[] ?? []) }
   })
 }

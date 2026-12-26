@@ -29,21 +29,42 @@ export function contradiction(c: Doc, fileStatus?: string): string | null {
 }
 const live = (d: Doc) => !d.deletedAt
 const phone = (v: unknown) => s(v).replace(/\D/g, '').replace(/^972/, '0')
-const procType = (c: Doc) => s((c.proc as Doc | undefined)?.type) || (s(c.product) === 'private_loan' ? 'private' : s(c.product) === 'car_loan' ? 'car' : '')
-/** "נדחו בהלוואה מהירה" (סעיף 4): לקוח בתהליך private עם approval = rejected, וליד מסוג פרטית ב-fin_checked_inelig. שורה אחת לאדם (לפי טלפון, אחרת המזהה) */
-export function rejectedQuick(clients: Doc[], leads: Doc[], kind: 'private' | 'car' = 'private') {
-  const people = new Set<string>(), ctype = kind === 'private' ? 'פרטית' : 'רכב'
-  let fromClients = 0, fromLeads = 0
-  for (const c of clients.filter(live)) if (procType(c) === kind && s(c.approval) === 'rejected') { fromClients++; people.add(phone(c.phone) || 'c:' + s(c.id)) }
-  for (const l of leads.filter(live)) if (s(l.stage) === 'fin_checked_inelig' && s(l.ctype) === ctype) { fromLeads++; people.add(phone(l.phone) || 'l:' + s(l.id)) }
-  return { fromClients, fromLeads, people: people.size }
+/** כמו procType במסך: proc.type → המוצר → הסיווג (פרטית / רכב) → משכנתא */
+const PROC_OF_PRODUCT: Record<string, string> = { private_loan: 'private', car_loan: 'car', vehicle_lien: 'car', business_nonbank: 'business', state_guarantee: 'business', business_credit: 'business' }
+export const procTypeOf = (c: Doc) => s((c.proc as Doc | undefined)?.type) || PROC_OF_PRODUCT[s(c.product)] || ({ 'פרטית': 'private', 'רכב': 'car' } as Record<string, string>)[s(c.ctype)] || 'mortgage'
+/** כמו leadType במסך: ctype → טבלה של אבינועם (לא ידנית) = נכסים → לפי קמפיין / מודעה / פלטפורמה */
+export function leadTypeOf(l: Doc, sheets: Doc[] = []): string {
+  if (l.ctype) return s(l.ctype)
+  const src = sheets.find((x) => l.srcKey ? s(x.key || s(x.fileId).slice(0, 12)) === s(l.srcKey) : s(x.label || 'טבלת לידים') === s(l.sheet))
+  const manual = !!(src && (src.manual || src.marketer === 'ידני'))
+  if (l.source === 'sheet' && (!l.marketer || l.marketer === 'אבינועם') && !manual) return 'נכסים'
+  const t = [l.campaign, l.ad, l.platform].map(s).join(' ')
+  return /רכב/.test(t) ? 'רכב' : /עסק/.test(t) ? 'עסקים' : /נכס|משכנתא|דירה/.test(t) ? 'נכסים' : ''
+}
+/** "נבדק — לא זכאי" נשמר כ-stage = ineligible + sub = fin_checked_inelig (stagePatch) */
+export const isCheckedInelig = (l: Doc) => s(l.sub) === 'fin_checked_inelig' || s(l.stage) === 'fin_checked_inelig'
+export type RejKind = 'private' | 'car'
+/** סעיף 4 (דן 26/12: "גם רכב"): לקוח בתהליך private / car עם approval = rejected · ליד פרטית / רכב ב"נבדק — לא זכאי". שורה אחת לאדם (טלפון, אחרת המזהה) + ממה נדחה */
+export function rejectedPeople(clients: Doc[], leads: Doc[], sheets: Doc[] = []) {
+  const people = new Map<string, { key: string; kinds: Set<RejKind>; clientIds: string[]; leadIds: string[] }>()
+  const at = (k: string) => { let p = people.get(k); if (!p) people.set(k, p = { key: k, kinds: new Set(), clientIds: [], leadIds: [] }); return p }
+  for (const c of clients.filter(live)) { const t = procTypeOf(c); if ((t === 'private' || t === 'car') && s(c.approval) === 'rejected') { const p = at(phone(c.phone) || 'c:' + s(c.id)); p.kinds.add(t); p.clientIds.push(s(c.id)) } }
+  for (const l of leads.filter(live)) { if (!isCheckedInelig(l)) continue; const t = leadTypeOf(l, sheets), k: RejKind | null = t === 'פרטית' ? 'private' : t === 'רכב' ? 'car' : null
+    if (k) { const p = at(phone(l.phone) || 'l:' + s(l.id)); p.kinds.add(k); p.leadIds.push(s(l.id)) } }
+  return [...people.values()]
+}
+/** ספירה בלבד */
+export function rejectedQuick(clients: Doc[], leads: Doc[], sheets: Doc[] = []) {
+  const P = rejectedPeople(clients, leads, sheets)
+  return { people: P.length, private: P.filter((p) => p.kinds.has('private')).length, car: P.filter((p) => p.kinds.has('car')).length,
+    fromClients: P.reduce((a, p) => a + p.clientIds.length, 0), fromLeads: P.reduce((a, p) => a + p.leadIds.length, 0) }
 }
 /** סיכום לספירה בלבד */
-export function statusScan(clients: Doc[], files: Map<string, Doc>, tickets: Doc[], leads: Doc[]) {
+export function statusScan(clients: Doc[], files: Map<string, Doc>, tickets: Doc[], leads: Doc[], sheets: Doc[] = []) {
   const C = clients.filter(live), byKind: Record<string, number> = {}
   for (const c of C) { const k = contradiction(c, s(files.get(s(c.id))?.status) || undefined); if (k) byKind[k] = (byKind[k] ?? 0) + 1 }
   const T = tickets.filter(live)
   return { clients: C.length, contradictory: Object.values(byKind).reduce((a, b) => a + b, 0), byKind,
     tickets: { all: T.length, open: T.filter((t) => s(t.status) !== 'closed').length },
-    rejectedQuick: rejectedQuick(clients, leads, 'private'), rejectedCar: rejectedQuick(clients, leads, 'car') }
+    rejected: rejectedQuick(clients, leads, sheets) }
 }
