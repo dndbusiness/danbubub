@@ -8,6 +8,7 @@ import { closingBlockers } from '@/lib/queries/nissim'
 import { googleIntegration, hasScope } from '@/lib/google/store'
 import { cancelExpiredCalendar, enqueueOutbox, flushOutbox } from './outbox'
 import { runJob } from './run'
+import { serial, guarded } from './serial'
 
 export interface CalendarPayload { event: CalendarEvent; fingerprint: string; calendarIds: string[] }
 
@@ -26,27 +27,27 @@ export async function calendarSyncJob(asOf: string): Promise<{ rowsTouched: numb
     const month = monthOf(asOf)
     const months = [addMonths(month, -1), month, addMonths(month, 1), addMonths(month, 2)]
 
-    const [card, advances, payroll, checklist, vat, cards, receipts, decayed, anchor] = await Promise.all([
-      sql<{ month: string; line8_transfer_due: number }[]>`select month, line8_transfer_due from v_nissim_card where month = ${addMonths(month, -1)}`,
-      sql<{ id: string; date: string; amount_gross: number; method: 'cash' | 'credit_card' | 'transfer'; period: string }[]>`select id, to_char(date,'YYYY-MM-DD') as date, amount_gross, method, period from advances where deleted_at is null`,
-      sql<{ period: string; name: string; status: string; employer_cost_est: number | null; gross_total: number | null }[]>`
+    const [card, advances, payroll, checklist, vat, cards, receipts, decayed, anchor] = await serial('calendar_sync', [
+      () => guarded('calendar_sync', 'nissimCard', (tx) => tx<{ month: string; line8_transfer_due: number }[]>`select month, line8_transfer_due from v_nissim_card where month = ${addMonths(month, -1)}`),
+      () => sql<{ id: string; date: string; amount_gross: number; method: 'cash' | 'credit_card' | 'transfer'; period: string }[]>`select id, to_char(date,'YYYY-MM-DD') as date, amount_gross, method, period from advances where deleted_at is null`,
+      () => sql<{ period: string; name: string; status: string; employer_cost_est: number | null; gross_total: number | null }[]>`
         select p.period, e.name, p.status, p.employer_cost_est, p.gross_total from payroll_months p join employees e on e.id = p.employee_id where p.deleted_at is null and p.period = any(${months})`,
-      sql<{ period: string; label: string; is_done: boolean }[]>`select period, label, is_done from month_close_checklist where deleted_at is null and period = any(${months}) order by period, created_at`,
-      sql<{ vat_month: string; liability: number }[]>`select vat_month, coalesce(sum(liability), 0) as liability from v_vat where vat_month = any(${months}) group by 1`,
-      sql<{ id: string; name: string; billing_day: number; expected: number; details: string[] }[]>`
+      () => sql<{ period: string; label: string; is_done: boolean }[]>`select period, label, is_done from month_close_checklist where deleted_at is null and period = any(${months}) order by period, created_at`,
+      () => sql<{ vat_month: string; liability: number }[]>`select vat_month, coalesce(sum(liability), 0) as liability from v_vat where vat_month = any(${months}) group by 1`,
+      () => sql<{ id: string; name: string; billing_day: number; expected: number; details: string[] }[]>`
         select a.id, a.name, a.billing_day,
                coalesce((select sum(abs(f.amount_net)) from fixed_expenses f where f.account_id = a.id and f.active and f.deleted_at is null and f.frequency = 'monthly'), 0) as expected,
                coalesce((select array_agg(f.name || ' ' || abs(f.amount_net)::text) from fixed_expenses f where f.account_id = a.id and f.active and f.deleted_at is null), '{}') as details
         from accounts a where a.type = 'credit_card' and a.billing_day is not null and a.active and a.deleted_at is null`,
-      sql<{ id: string; date: string; client: string; amount: number; next_missing: string | null }[]>`
+      () => sql<{ id: string; date: string; client: string; amount: number; next_missing: string | null }[]>`
         select p.id, to_char(p.expected_date, 'YYYY-MM-DD') as date, d.client_name as client, p.amount_net as amount, x.next_missing
         from deal_payments_plan p join deals d on d.id = p.deal_id left join v_execution_pipeline x on x.deal_id = d.id
         where p.certainty = 'committed' and p.matched_tx_id is null and p.deleted_at is null and d.deleted_at is null
           and p.expected_date between ${asOf} and ${addDays(asOf, 60)}`,
-      sql<{ id: string; client_name: string; days: number; email: string | null }[]>`
+      () => sql<{ id: string; client_name: string; days: number; email: string | null }[]>`
         select d.id, d.client_name, (${asOf}::date - d.last_activity_at::date)::int as days, u.email from deals d left join users u on u.id = d.owner_user_id
         where d.status = 'open' and d.division = 'finance' and d.deleted_at is null and d.last_activity_at is not null and d.last_activity_at::date <= ${addDays(asOf, -30)}`,
-      (async () => { const a = await bankAccount(); return a ? latestAnchor(a.id, asOf) : null })(),
+      () => (async () => { const a = await bankAccount(); return a ? latestAnchor(a.id, asOf) : null })(),
     ])
     const blockers = await closingBlockers(month)
 

@@ -3,6 +3,7 @@ import { averageRecentAdvances, computeCashflow13w, type CashflowItem, type Cash
 import { addDays, addMonths, dayInMonth, monthOf } from '@/lib/rules/period.js'
 import { DEFAULT_THRESHOLDS, type AlertThresholds } from '@/lib/rules/alerts.js'
 import type { Balance, Deal, DealPaymentPlan, FixedExpense } from '@/lib/rules/types.js'
+import { serial } from '@/lib/jobs/serial'
 
 export interface AnchorRow { id: string; date: string; account_id: string; balance: number; available_credit: number | null; source: string; updated_at: string }
 
@@ -68,21 +69,21 @@ export async function loadCashflow(asOf: string, anchorOverride?: AnchorRow): Pr
   const anchor = anchorOverride ?? (await latestAnchor(account.id, asOf))
   if (!anchor) return { error: 'עדיין לא הוזן עוגן. הזינו את יתרת הבנק כדי לקבל תזרים.' }
 
-  const [plans, deals, fixed, advances, probSetting] = await Promise.all([
-    sql<{ id: string; deal_id: string; label: string; amount_net: number; expected_date: string; certainty: 'committed' | 'expected'; probability: number; matched_tx_id: string | null }[]>`
+  const [plans, deals, fixed, advances, probSetting] = await serial(null, [
+    () => sql<{ id: string; deal_id: string; label: string; amount_net: number; expected_date: string; certainty: 'committed' | 'expected'; probability: number; matched_tx_id: string | null }[]>`
       select id, deal_id, label, amount_net, to_char(expected_date, 'YYYY-MM-DD') as expected_date, certainty, probability, matched_tx_id
       from deal_payments_plan where matched_tx_id is null and deleted_at is null`,
-    sql<{ id: string; client_name: string; division: 'finance' | 'realestate'; product: string; stage: string; collection_status: string; fee_agreed_net: number; status: string; probability_override: number | null; last_activity_at: string | null }[]>`
+    () => sql<{ id: string; client_name: string; division: 'finance' | 'realestate'; product: string; stage: string; collection_status: string; fee_agreed_net: number; status: string; probability_override: number | null; last_activity_at: string | null }[]>`
       select id, client_name, division, product, stage, collection_status, fee_agreed_net, status, probability_override,
              to_char(last_activity_at, 'YYYY-MM-DD') as last_activity_at
       from deals where deleted_at is null and status not in ('lost', 'cancelled')`,
-    sql<{ id: string; name: string; category_id: string; division: string; division_split: Record<string, number> | null; amount_net: number; vat_mode: string; frequency: string; day_of_month: number; account_id: string; variable: boolean; approved_by_nissim: boolean; start_date: string; end_date: string | null; active: boolean }[]>`
+    () => sql<{ id: string; name: string; category_id: string; division: string; division_split: Record<string, number> | null; amount_net: number; vat_mode: string; frequency: string; day_of_month: number; account_id: string; variable: boolean; approved_by_nissim: boolean; start_date: string; end_date: string | null; active: boolean }[]>`
       select id, name, category_id, division, division_split, amount_net, vat_mode, frequency, day_of_month, account_id, variable, approved_by_nissim,
              to_char(start_date, 'YYYY-MM-DD') as start_date, to_char(end_date, 'YYYY-MM-DD') as end_date, active
       from fixed_expenses where deleted_at is null and active`,
-    sql<{ id: string; date: string; amount_gross: number; method: 'cash' | 'credit_card' | 'transfer'; period: string }[]>`
+    () => sql<{ id: string; date: string; amount_gross: number; method: 'cash' | 'credit_card' | 'transfer'; period: string }[]>`
       select id, to_char(date, 'YYYY-MM-DD') as date, amount_gross, method, period from advances where deleted_at is null`,
-    sql<{ value: Record<string, number> }[]>`select value from settings where key = 'stage_probabilities'`,
+    () => sql<{ value: Record<string, number> }[]>`select value from settings where key = 'stage_probabilities'`,
   ])
 
   // מע"מ לתשלום: חבות החודש הקודם, ב-15 לחודש (הנחה — שאלה #27).
