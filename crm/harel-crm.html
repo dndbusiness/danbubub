@@ -14209,7 +14209,8 @@ const LEAD_AUTO_BY = /^(api|voicenter|system|bot|sync|jobs?)$/i, LEAD_AUTO_WHO =
 /** מי טיפל בליד ביום: הערה / פעולה ביומן הליד, שינוי שלב, שיחה מהמרכזייה — בלי פעולות אוטומטיות. מחזיר שמות */
 function leadTouchers(l, day, callsOfLead) {
   const out = new Set(), nm = (x) => { const k = String(x || ''), u = (S.settings.users || []).find((y) => userKey(y) === k || y.username === k), n0 = nameOf(k); return String(L.resp[k] || (u && (u.label || u.name)) || (n0 !== 'חבר צוות' ? n0 : k)).trim(); };
-  (l.log || []).forEach((e) => { if (e && dayOf(e.at) === day && e.by && !e.auto && !LEAD_AUTO_BY.test(String(e.by)) && !LEAD_AUTO_WHO.test(String(e.who || ''))) out.add(nm(e.by)); });
+  /* הקצאה בלבד ("הוקצה ל…") היא לא טיפול; לפי נציג = מי שביצע את הפעולה */
+  (l.log || []).forEach((e) => { if (e && dayOf(e.at) === day && e.by && !e.auto && !LEAD_AUTO_BY.test(String(e.by)) && !LEAD_AUTO_WHO.test(String(e.who || '')) && !/^(הוקצה|שויך|הועבר) ל/.test(String(e.text || ''))) out.add(String(e.who || '').trim() || nm(e.by)); });
   (l.stHist || []).forEach((e) => { if (e && dayOf(e.at) === day && e.by && !LEAD_AUTO_WHO.test(String(e.by))) out.add(String(e.by)); });
   (callsOfLead || []).forEach((c) => { if (dayOf(c.at) === day && c.by) out.add(nm(c.by)); });
   out.delete(''); return [...out];
@@ -14232,14 +14233,17 @@ function danDayData(t0 = today()) {
 const ddSum = (rows, f) => r2(rows.reduce((a, x) => a + f(x), 0));
 function danTopHtml() {
   const D = danDayData(), seeMoney = S.can('money'); S._dd = D;
+  /* דן 26/12 (תשובה לשאלות): פירוט קטן לפי סוג הלקוח — כנגד נכס / עסקים / פרטיים / רכב */
+  const kindsOf = (rows, cOf) => { const m = {}; rows.forEach((x) => { const k = clientKind(cOf(x)); if (k) m[k] = (m[k] || 0) + 1; }); const t = CLIENT_KINDS.filter(([k]) => m[k]).map(([k, lb]) => lb + ' ' + m[k]).join(' · '); return t ? '<br>' + t : ''; };
+  const cOfTx = (t) => t.clientId && S.clients.get(t.clientId), cOfC = (c) => c;
   const tile = (key, label, val, sub, tone) => '<button class="kpi" style="text-align:start;cursor:pointer" data-ddrill="' + esc(key) + '"><span class="hint">' + label + '</span><b style="font-size:20px;display:block">' + val + '</b><small class="hint">' + sub + '</small></button>';
   const moneyRows = seeMoney ? D.money.map((M) => '<h3 class="sec" style="margin:6px 0">' + esc(L.division[M.d] || M.d) + '</h3><div class="grid4" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' +
-    tile(M.d + ':signToday', 'נחתמו היום', money(ddSum(M.signToday, (c) => n(c.fee)), { tone: M.signToday.length ? 'expected' : 'muted' }), M.signToday.length + ' עסקאות') +
-    tile(M.d + ':signMonth', 'נחתמו מתחילת החודש', money(ddSum(M.signMonth, (c) => n(c.fee)), { tone: 'expected' }), M.signMonth.length + ' עסקאות') +
-    tile(M.d + ':colToday', 'נגבה היום', money(ddSum(M.colToday, cashIn), { tone: M.colToday.length ? 'actual' : 'muted' }), M.colToday.length + ' תקבולים') +
-    tile(M.d + ':colWeek', 'נגבה השבוע', money(ddSum(M.colWeek, cashIn), { tone: 'actual' }), M.colWeek.length + ' תקבולים') +
-    tile(M.d + ':colMonth', 'נגבה מתחילת החודש', money(M.got, { tone: 'actual' }), M.colMonth.length + ' תקבולים') +
-    tile(M.d + ':forecast', 'צפי לסגירת חודש', money(r2(M.got + M.sure + M.likely), { tone: 'committed' }), 'בטוח ' + plain(r2(M.got + M.sure)) + ' · כולל סביר') + '</div>').join('') : '';
+    tile(M.d + ':signToday', 'נחתמו היום · שכ״ט לפני מע״מ', money(ddSum(M.signToday, (c) => n(c.fee)), { tone: M.signToday.length ? 'expected' : 'muted' }), M.signToday.length + ' עסקאות' + kindsOf(M.signToday, cOfC)) +
+    tile(M.d + ':signMonth', 'נחתמו מתחילת החודש · לפני מע״מ', money(ddSum(M.signMonth, (c) => n(c.fee)), { tone: 'expected' }), M.signMonth.length + ' עסקאות' + kindsOf(M.signMonth, cOfC)) +
+    tile(M.d + ':colToday', 'נגבה היום · כולל מע״מ', money(ddSum(M.colToday, cashIn), { tone: M.colToday.length ? 'actual' : 'muted' }), M.colToday.length + ' תקבולים' + kindsOf(M.colToday, cOfTx)) +
+    tile(M.d + ':colWeek', 'נגבה השבוע · כולל מע״מ', money(ddSum(M.colWeek, cashIn), { tone: 'actual' }), M.colWeek.length + ' תקבולים' + kindsOf(M.colWeek, cOfTx)) +
+    tile(M.d + ':colMonth', 'נגבה מתחילת החודש · כולל מע״מ', money(M.got, { tone: 'actual' }), M.colMonth.length + ' תקבולים' + kindsOf(M.colMonth, cOfTx)) +
+    tile(M.d + ':forecast', 'צפי לסגירת חודש · כולל סביר', money(r2(M.got + M.sure + M.likely), { tone: 'committed' }), 'בטוח ' + plain(r2(M.got + M.sure))) + '</div>').join('') : '';
   const reps = Object.entries(D.byRep).sort((a, b) => b[1].length - a[1].length);
   const leadRow = '<h3 class="sec" style="margin:10px 0 6px">לידים — היום</h3><div class="grid4" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' +
     tile('leadsIn', 'לידים שנכנסו היום', '<span class="num">' + D.inToday.length + '</span>', [...new Set(D.inToday.map(arrivalSrc))].slice(0, 3).join(' · ') || 'עוד לא נכנסו') +
