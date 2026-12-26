@@ -2148,6 +2148,9 @@ function waOwnerCopy(kind, rcpt, subject, html, text, ref) {
 /* דן 26/12: "למחוק התראות של המשימות מהמיילים — יעברו למייל אך ורק סיכומים". מיילים על משימות, שיוך תיק, "לחזור ללקוח" וההתראות השעתיות — כבויים.
    המשימות עצמן לא נמחקות ולא משתנות. אפשר להחזיר בהגדרות ← גיבוי ואוטומציות (settings.taskMails). תקציר בוקר, סיכום יום, דוחות וגיבוי — כרגיל */
 const TASK_MAIL_KINDS = ['alert', 'callback'];
+/* דן 26/12: "להוריד לגמרי את פניות שירות מכל המסכים, הדוחות והמיילים". הרשומות (tickets) נשמרות — רק לא מוצגות. הגדרות ← אוטומציות ← "פניות שירות" מחזיר (כלל 27) */
+const svcOn = () => S.settings.serviceTickets === true;
+const svcTickets = () => svcOn() ? live(S.tickets) : [];
 const taskMailsOn = () => S.settings.taskMails === true;
 async function sendMail({ to, cc, subject, html, text, kind, ref, attachments }) {
   const rcpt = [...new Set((to || []).filter((x) => /.+@.+\..+/.test(String(x || ''))))];
@@ -2405,7 +2408,7 @@ function vDay() {
   const overdue = tasks.filter((t) => t.due && t.due < t0), dueToday = tasks.filter((t) => t.due === t0), later = tasks.filter((t) => !t.due || t.due > t0);
   const cases = myOpenCases();
   const follow = cases.filter((c) => c.nextAction && c.nextAction.date && c.nextAction.date <= t0);
-  const tickets = live(S.tickets).filter((x) => x.status !== 'closed' && (x.ownerId === me || (!x.ownerId && me === ownerFallback())));
+  const tickets = svcTickets().filter((x) => x.status !== 'closed' && (x.ownerId === me || (!x.ownerId && me === ownerFallback())));
   const doneToday = live(S.tasks).filter((t) => t.status === 'done' && dayOf(t.doneAt) === t0 && (t.doneBy === me || isMyTask(t, me)));
   const dm = dayMoney(t0), rem = dailyReminders((c) => S.isOwner || isMyCase(c, me));
   const hour = new Date().getHours();
@@ -3202,7 +3205,7 @@ function vHomeBase() {
   const tasks = live(S.tasks).filter((t) => t.status !== 'done' && taskInDiv(t));
   const overdue = tasks.filter((t) => t.due && t.due < t0);
   const review = live(S.transactions).filter((t) => t.review && t.review !== 'ok' && inDiv(t));
-  const tickets = live(S.tickets).filter((x) => x.status !== 'closed');
+  const tickets = svcTickets().filter((x) => x.status !== 'closed');
   const noOwner = openClients.filter((c) => !c.resp && !c.ownerId);
   const stale = openClients.filter((c) => { const at = (c.log && c.log[0] && c.log[0].at) || c.updatedAt; return at && (Date.now() - new Date(at).getTime()) > 14 * 864e5; });
   const attn = [
@@ -3223,7 +3226,7 @@ function vHomeBase() {
       kpi(distLabel() + ' · ' + mLabel(last.month) + (distDiv() === 'realestate' && reCard().length ? ' · לשותף ' + plain(reCard().slice(-1)[0].each) : ''), money(last.distributable, { tone: last.distributable < 0 ? 'open' : 'committed' }), 'תפעולי ' + money(last.operational, { tone: 'muted' }), 'money') +
       kpi('פתוח לגביה', money(openMoney, { tone: 'expected' }), owing.length + ' לקוחות חייבים · ' + openClients.length + ' תיקים פתוחים', 'clients') +
       kpi('התחשבנות עם ניסים', money(nl ? nl.closing : 0, { tone: 'committed' }), nl && nl.transfer ? 'להעביר ' + money(nl.transfer, { tone: 'open' }) + ' עד ה-10' : 'אין העברה פתוחה', 'money') +
-      kpi('דורש טיפול', '<span class="num">' + attn.length + '</span>', overdue.length + ' באיחור · ' + tickets.length + ' פניות פתוחות · ' + noOwner.length + ' בלי אחראי', null) +
+      kpi('דורש טיפול', '<span class="num">' + attn.length + '</span>', overdue.length + ' באיחור · ' + (svcOn() ? tickets.length + ' פניות פתוחות · ' : '') + noOwner.length + ' בלי אחראי', null) +
     '</div>' +
     '<div class="grid2">' +
       '<section class="card attn"><header><h2>דורש טיפול</h2><span class="pill ' + (attn.length ? 'open' : 'actual') + '">' + attn.length + '</span></header>' +
@@ -3591,7 +3594,7 @@ function vClient(id) {
   repAutoMaybe(id);
   const m = clientMoney(c), w = S.canClient;
   const lead = c.leadId && S.leads.get(c.leadId);
-  const tix = live(S.tickets).filter((x) => x.clientId === c.id);
+  const tix = svcTickets().filter((x) => x.clientId === c.id);
   const ctasks = live(S.tasks).filter((t) => t.clientId === c.id && t.status !== 'done');
   /* ══ עיצוב v4 — כרטיס לקוח לפי הקנבס: כותרת עם אווטאר ופעולות, ציר התהליך עם "הצעד הבא", ארבעה אריחי כסף, סקר שמאים ליד ניתוחי Claude, יומן.
      אותם שדות, אותם data-* ואותן כתיבות — רק סידור. ══ */
@@ -3646,7 +3649,7 @@ function vClient(id) {
           (!ctasks.length ? '<p class="empty">אין משימות פתוחות על התיק.</p>' : '') +
           (ctasks.length ? '' + ctasks.map((t) => '<div class="row" style="gap:6px;align-items:center;margin-bottom:4px"><label class="check grow" style="margin:0"><input type="checkbox" data-taskdone="' + esc(t.id) + '"' + (S.canTask ? '' : ' disabled') + '><span class="grow">' + esc(t.title) + '</span></label>' + respChip(taskResp(t)) +
             '<span class="hint' + (t.due && t.due < today() ? ' m open' : '') + '">' + dLabel(t.due) + '</span>' + tmrBtn(t) + (S.canTask ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</div>').join('') : '') +
-          (S.canTask ? '<div class="row" style="margin-top:8px"><button class="btn small" data-act="newTask">+ משימה לתיק</button><button class="btn small" data-act="newTicket">+ פניית שירות</button></div>' : '') + '</section>';
+          (S.canTask ? '<div class="row" style="margin-top:8px"><button class="btn small" data-act="newTask">+ משימה לתיק</button>' + (svcOn() ? '<button class="btn small" data-act="newTicket">+ פניית שירות</button>' : '') + '</div>' : '') + '</section>';
   /* דן 18/12 (המלצה 1): סרגל פעולות שמופיע כשהכותרת יוצאת מהמסך — אותם data-* כמו בכותרת, וקפיצה לסעיף */
   const jumps = [['cNext', 'צעד הבא'], [c.division === 'realestate' ? '' : 'cProc', 'תהליך'], ['cTasks', 'משימות'], [S.isOwner ? 'cMoney' : '', 'כסף'], ['cLog', 'יומן'], ['cDetails', 'פרטים'], [S.isOwner ? 'cDocs' : '', 'מסמכים']].filter(([k]) => k);
   const stick = '<div class="cstick" id="cstick" aria-label="פעולות מהירות"><div class="row cst1"><b class="grow">' + esc(c.name) + '</b>' + (wa0 ? '<button class="btn small wa" data-wacli="' + esc(c.id) + '" aria-label="וואטסאפ">' + IC('wa') + '</button>' : '') + (c.phone ? '<a class="btn small call" href="tel:' + esc(normPhone(c.phone)) + '" aria-label="חיוג">' + IC('call') + '</a>' : '') +
@@ -13144,7 +13147,7 @@ function periodReport(from, to) {
   const tasksDone = live(S.tasks).filter((t) => t.status === 'done' && inR(dayOf(t.doneAt)));
   const tasksLate = live(S.tasks).filter((t) => t.status !== 'done' && t.due && t.due <= to && t.due < today());
   const leads = live(S.leads).filter((l) => inR(dayOf(l.createdAt)));
-  const tOpen = live(S.tickets).filter((x) => inR(dayOf(x.createdAt))), tClosed = live(S.tickets).filter((x) => inR(dayOf(x.closedAt)));
+  const tOpen = svcTickets().filter((x) => inR(dayOf(x.createdAt))), tClosed = svcTickets().filter((x) => inR(dayOf(x.closedAt)));
   return { income, expense, newClients, moves, won, tasksDone, tasksLate, leads, tOpen, tClosed,
     incomeSum: r2(income.reduce((a, t) => a + n(t.net), 0)), expenseSum: r2(expense.reduce((a, t) => a + n(t.net), 0)) };
 }
@@ -13155,7 +13158,7 @@ function reportBody(r, from, to) {
     '<section class="card"><header><h2>תנועה בתיקים</h2></header>' + (r.moves.length ? '<div class="scroll"><table><tbody>' + r.moves.slice(0, 40).map((m) => '<tr class="clickable" data-client="' + esc(m.c.id) + '"><td class="num">' + dLabel(dayOf(m.e.at)) + '</td><td class="wide"><b>' + esc(m.c.name) + '</b> · ' + esc(m.e.text) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אין שינויי שלב בתקופה</p>') + '</section></div>' +
     '<div class="grid3"><section class="card"><header><h2>לקוחות חדשים</h2><span class="pill committed">' + r.newClients.length + '</span></header>' + r.newClients.map((c) => '<button class="tag" data-client="' + esc(c.id) + '">' + esc(c.name) + '</button>').join(' ') + '</section>' +
       '<section class="card"><header><h2>לידים חדשים</h2><span class="pill committed">' + r.leads.length + '</span></header><p class="hint">' + r.leads.filter((l) => l.stage === 'won').length + ' נסגרו · המרה ' + pct(r.leads.filter((l) => l.stage === 'won').length, r.leads.length) + '%</p></section>' +
-      '<section class="card"><header><h2>פניות שירות</h2></header><p class="hint">' + r.tOpen.length + ' נפתחו · ' + r.tClosed.length + ' נסגרו</p></section></div>' +
+      (svcOn() ? '<section class="card"><header><h2>פניות שירות</h2></header><p class="hint">' + r.tOpen.length + ' נפתחו · ' + r.tClosed.length + ' נסגרו</p></section>' : '') + '</div>' +
     '<section class="card"><header><h2>הצוות בתקופה</h2></header>' + teamTable(teamStats(null, from, to), false) + '</section>';
 }
 function vWeekly() {
@@ -13190,8 +13193,8 @@ function vOutbox() {
 
 /* ═════════════════════════ הגדרות ═════════════════════════ */
 const JOBS = [
-  ['morning', 'תקציר בוקר', 'א׳–ה׳ 08:00', 'לכל עובד: משימות להיום ובאיחור, תיקים שהצעד הבא שלהם הגיע, גביה צפויה, פניות פתוחות.'],
-  ['alerts', 'התראות', 'א׳–ה׳ כל שעה 09:00–17:00', 'משימה שעבר זמנה, פנייה דחופה פתוחה, תשלום צפוי שלא נכנס. כל התראה פעם אחת בלבד. כבוי כברירת מחדל (דן 26/12) — ראו למטה.'],
+  ['morning', 'תקציר בוקר', 'א׳–ה׳ 08:00', 'לכל עובד: משימות להיום ובאיחור, תיקים שהצעד הבא שלהם הגיע, גביה צפויה.'],
+  ['alerts', 'התראות', 'א׳–ה׳ כל שעה 09:00–17:00', 'משימה שעבר זמנה, תשלום צפוי שלא נכנס. כל התראה פעם אחת בלבד. כבוי כברירת מחדל (דן 26/12) — ראו למטה.'],
   ['evening', 'סיכום יום', 'א׳–ה׳ 18:30', 'לכל מי שלא שלח סיכום בעצמו, ולמנהל: סיכום צוות — מי סגר יום ומי לא.'],
   ['weekly', 'דוח שבועי', 'יום א׳ 07:30', 'השבוע שעבר, מפורט.'],
   ['monthly', 'דוח חודשי', 'ב-1 לחודש 07:00', 'החודש שעבר, כולל התחשבנות עם ניסים.'],
@@ -13291,6 +13294,8 @@ function vAutomations() {
         (o ? '<span class="pill ' + (o.status === 'ok' ? 'actual' : 'open') + '"' + (o.error ? ' title="' + esc(o.error) + '"' : '') + '>' + (o.status === 'ok' ? 'תקין' : 'נכשל') + ' · ' + dLabel(dayOf(o.at)) + ' ' + new Date(o.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + '</span>' : '<span class="pill muted">עוד לא רץ</span>') + '</div></div>'; }).join('') +
     '<div class="trow"><div class="tname"><b>📧 מיילים על משימות</b><div class="hint">משימה חדשה, "בוצע", שיוך תיק, "לחזור ללקוח" וההתראות השעתיות. דן 26/12: במייל רק סיכומים — המשימות עצמן נשארות במערכת.</div></div><div class="row">' +
     '<span class="pill ' + (taskMailsOn() ? 'actual' : 'muted') + '">' + (taskMailsOn() ? 'פועל' : 'כבוי') + '</span>' + (S.isOwner ? '<button class="btn small" data-act="taskMailsToggle">' + (taskMailsOn() ? 'כבה' : 'הפעל') + '</button>' : '') + '</div></div>' +
+    '<div class="trow"><div class="tname"><b>🎫 פניות שירות</b><div class="hint">דן 26/12: הוסר מכל המסכים, הדוחות והמיילים. הרשומות נשמרות (' + live(S.tickets).length + ' פניות, מהן ' + live(S.tickets).filter((x) => x.status !== 'closed').length + ' פתוחות) — "הצג" מחזיר הכל.</div></div><div class="row">' +
+    '<span class="pill ' + (svcOn() ? 'actual' : 'muted') + '">' + (svcOn() ? 'מוצג' : 'מוסתר') + '</span>' + (S.isOwner ? '<button class="btn small" data-act="svcToggle">' + (svcOn() ? 'הסתר' : 'הצג') + '</button>' : '') + '</div></div>' +
     '</div></section>';
 }
 function linksBlock(compact) {
@@ -13844,7 +13849,7 @@ function morningMail(uid, day = today()) {
   const rem = dailyReminders((c) => isMyCase(c, uid), day);
   const follow = myOpenCases(uid).filter((c) => c.nextAction && c.nextAction.date && c.nextAction.date <= day);
   const pay = live(S.clients).filter((c) => mine(c, 'ownerId') && c.expectedPayDate && c.expectedPayDate <= addDays(day, 3) && clientMoney(c).open > 0);
-  const tickets = live(S.tickets).filter((x) => x.status !== 'closed' && mine(x, 'ownerId'));
+  const tickets = svcTickets().filter((x) => x.status !== 'closed' && mine(x, 'ownerId'));
   const calls = callAgenda([...S.tasks.values()].filter((t) => { const l = S.leads.get(t.leadId); return l && !l.deletedAt && isMyTask(t, uid); }), day, day + 'T00:00').filter((r) => r.state !== 'cancelled');
   const count = tasks.length + follow.length + pay.length + tickets.length + rem.length + calls.length;
   const html = mailWrap('בוקר טוב, ' + nameOf(uid),
@@ -13854,7 +13859,7 @@ function morningMail(uid, day = today()) {
     '<h3 style="font-size:14px;margin:14px 0 4px">משימות</h3>' + mailTable(['משימה', 'יעד', 'לקוח'], tasks.map((t) => [(t.due < day ? '<b style="color:#DC2626">באיחור</b> · ' : '') + esc(t.title), dLabel(t.due), esc(cname(t.clientId))])) +
     '<h3 style="font-size:14px;margin:14px 0 4px">תיקים — הצעד הבא הגיע</h3>' + mailTable(['לקוח', 'הצעד הבא', 'מתי'], follow.map((c) => [esc(c.name), esc(c.nextAction.text || ''), dLabel(c.nextAction.date)])) +
     '<h3 style="font-size:14px;margin:14px 0 4px">גביה צפויה (עד 3 ימים)</h3>' + mailTable(['לקוח', 'פתוח', 'צפוי'], pay.map((c) => [esc(c.name), plain(clientMoney(c).open), dLabel(c.expectedPayDate)])) +
-    '<h3 style="font-size:14px;margin:14px 0 4px">פניות שירות פתוחות</h3>' + mailTable(['פנייה', 'לקוח', 'נפתחה'], tickets.map((x) => [esc(x.subject), esc(cname(x.clientId)), dLabel(dayOf(x.createdAt))])));
+    (svcOn() ? '<h3 style="font-size:14px;margin:14px 0 4px">פניות שירות פתוחות</h3>' + mailTable(['פנייה', 'לקוח', 'נפתחה'], tickets.map((x) => [esc(x.subject), esc(cname(x.clientId)), dLabel(dayOf(x.createdAt))])) : ''));
   return { count, subject: '[הר-אל] היום שלך — ' + nameOf(uid) + ' — ' + dLabel(day), html };
 }
 function teamDayMail(day = today()) {
@@ -13876,7 +13881,7 @@ function alertsPlan(day = today()) {
   const out = [];
   live(S.tasks).filter((t) => t.status !== 'done' && t.due && t.due < day).forEach((t) =>
     out.push({ key: 'a-late-' + t.id + '-' + t.due, uid: taskUser(t), line: 'משימה באיחור: <b>' + esc(t.title) + '</b> (יעד ' + dLabel(t.due) + (t.clientId ? ' · ' + esc(cname(t.clientId)) : '') + ')' }));
-  live(S.tickets).filter((x) => x.status !== 'closed' && x.priority === 'urgent' && dayOf(x.createdAt) < day).forEach((x) =>
+  svcTickets().filter((x) => x.status !== 'closed' && x.priority === 'urgent' && dayOf(x.createdAt) < day).forEach((x) =>
     out.push({ key: 'a-tkt-' + x.id, uid: x.ownerId || ownerFallback(), line: 'פנייה דחופה פתוחה: <b>' + esc(x.subject) + '</b>' + (x.clientId ? ' · ' + esc(cname(x.clientId)) : '') }));
   dailyReminders(() => true, day).forEach((x) => out.push({ key: x.key, uid: caseUser(x.c), line: (x.kind === 'fund' ? 'תזכורת יומית — ' : '') + '<b>' + esc(x.c.name) + '</b>: ' + esc(x.text) }));
   live(S.clients).forEach((c) => { const o = clientMoney(c).open; if (o > 0 && c.expectedPayDate && c.expectedPayDate < day)
@@ -14094,7 +14099,7 @@ document.addEventListener('change', async (e) => { const el = e.target && e.targ
   await write('settings/main', { users: us.map((x) => (x === u ? rec : x)) }, 'update'); toast((u.label || u.username) + ' — ' + (el.value ? 'רק לידים של ' + el.value + ' (שעוד לא שויכו) ושלו' : 'כל הלידים')); });
 function permMatrix(us) {
   if (!S.canManageUsers || !us.length) return '';
-  const cols = AREAS.filter(([k]) => k !== 'day');
+  const cols = AREAS.filter(([k]) => k !== 'day' && (k !== 'service' || svcOn()));
   const cell = (u, k) => { const on = permsOf(u, userRole(u)).includes(k), lock = !canManageUser(u) || (DAN_GRANT.includes(k) && !S.isDan);
     return '<td><input type="checkbox" data-perm="' + esc(normUser(u.username)) + '|' + k + '"' + (on ? ' checked' : '') + (lock ? ' disabled' : '') + ' aria-label="' + esc((u.label || u.username) + ' — ' + (AREAS.find((a) => a[0] === k) || [])[1]) + '"></td>'; };
   return '<h3 class="sec">הרשאות לפי אזור</h3><div class="scroll"><table class="permx"><thead><tr><th scope="col">משתמש</th>' + cols.map(([k, l]) => '<th scope="col"' + (DAN_GRANT.includes(k) ? ' class="dan"' : '') + '><button type="button" class="xlink" data-areainfo="' + k + '" title="' + esc(AREA_INFO[k].sees) + '" aria-label="' + esc(l) + ' — מה כוללת ההרשאה">' + esc(l) + (DAN_GRANT.includes(k) ? ' 🔒' : '') + ' ⓘ</button></th>').join('') + '<th scope="col" title="דן 14/12: עובד שעובד רק על ספק אחד (רמי — אפטר יו) רואה רק את הלידים שלו">לידים של ספק</th></tr></thead><tbody>' +
@@ -14104,7 +14109,7 @@ function permMatrix(us) {
 }
 const areaLabel = (k) => k === 'private' ? 'פרייבט' : ({ day: 'היום שלי', service: 'פניות שירות', lenders: 'גופים ומימון', books: 'הנהלת חשבונות' })[k] || (AREAS.find((a) => a[0] === k) || [])[1] || k;
 function areaGuide() {
-  return '<details class="areaguide" open><summary>מה כוללת כל הרשאה?</summary><dl>' + [...AREAS.map((a) => a[0]), 'private'].map((k) => '<div><dt>' + esc(areaLabel(k)) + (DAN_GRANT.includes(k) || k === 'private' ? ' 🔒' : '') + '</dt><dd>' + esc(AREA_INFO[k].sees) + (AREA_INFO[k].note ? '<br><span class="hint">' + esc(AREA_INFO[k].note) + '</span>' : '') + '</dd></div>').join('') + '</dl></details>';
+  return '<details class="areaguide" open><summary>מה כוללת כל הרשאה?</summary><dl>' + [...AREAS.map((a) => a[0]).filter((k) => k !== 'service' || svcOn()), 'private'].map((k) => '<div><dt>' + esc(areaLabel(k)) + (DAN_GRANT.includes(k) || k === 'private' ? ' 🔒' : '') + '</dt><dd>' + esc(AREA_INFO[k].sees) + (AREA_INFO[k].note ? '<br><span class="hint">' + esc(AREA_INFO[k].note) + '</span>' : '') + '</dd></div>').join('') + '</dl></details>';
 }
 function areaInfo(k) {
   const i = AREA_INFO[k]; if (!i) return;
@@ -17966,6 +17971,7 @@ function render() {
   const HIDE = { owner: [], admin: ['private'], admin_re: ['private', 'books'], partner: ['books', 'private', 'settings'], center: [...OWNER_TABS, 'service', 'clients'], team: OWNER_TABS };
   const hideT = S.can ? [...OWNER_TABS, 'day', 'clients', 'leads', 'tasks', 'service'].filter((t) => !S.can(t)) : HIDE[S.role] || OWNER_TABS;
   if (!formsOk()) hideT.push('forms', 'pdfedit');
+  if (!svcOn()) hideT.push('service'); /* דן 26/12: פניות שירות הוסרו (הרשומות נשמרות) */
   if (!S.isDan || !window.__harelServer) hideT.push('acct'); /* דן 22/12: "כניסה — רק אני" */
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => { b.hidden = hideT.includes(b.dataset.tab); });
   { const lb = document.querySelector('#tabs [data-tab="lenders"]'); if (lb) lb.textContent = screenDiv('lendDiv') === 'realestate' && S.division !== 'all' ? 'יזמים' : S.division === 'all' && DIVS.filter(canSeeDiv).length > 1 ? 'גופים ויזמים' : 'גופים ומימון'; }
@@ -17978,7 +17984,7 @@ function render() {
   if (hideT.includes(S.view.tab) && !(['client', 'intake'].includes(S.view.tab) && S.can('clients')) && !(S.view.tab === 'lead' && S.can('leads'))) S.view.tab = 'day';
   applyBrand();
   document.body.classList.toggle('bn-money', S.can('money')); document.body.classList.toggle('bn-priv', S.can('private'));
-  const V = { day: () => (S.isDan && !S.f.dayClassic ? '' : approvalsCard() + myDecisionsCard()) + vDay(), decisions: vDecisions, home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, acct: vAcct, service: vService, reports: vReports, settings: vSettings };
+  const V = { day: () => (S.isDan && !S.f.dayClassic ? '' : approvalsCard() + myDecisionsCard()) + vDay(), decisions: vDecisions, home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, acct: vAcct, service: () => (svcOn() ? vService() : vDay()), reports: vReports, settings: vSettings };
   const active = document.activeElement && document.activeElement.id, pos = active && document.activeElement.selectionStart;
   const KEEP = ['planNotes', 'planReq', 'planChatUrl'], keep = KEEP.map((id) => $(id) ? [id, $(id).value] : null).filter(Boolean); /* טיוטה שבהקלדה לא נדרסת ברינדור */
   const ikA = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ik, ikV = ikA && document.activeElement.value, ikP = ikA && (() => { try { return document.activeElement.selectionStart; } catch (e) { return null; } })();
@@ -18020,8 +18026,8 @@ function render() {
   { const on = waOn(), u = on ? waUnread() : 0, wt = document.querySelector('#tabs [data-tab="wa"]'), tw = $('topWa');
     if (wt) { wt.hidden = !on; wt.innerHTML = 'וואטסאפ' + (u ? '<span class="badge">' + u + '</span>' : ''); }
     if (tw) { tw.hidden = !on; tw.innerHTML = u ? '<span class="cnt">' + (u > 99 ? '99+' : u) + '</span>' : ''; tw.title = u ? u + ' הודעות וואטסאפ שלא נקראו' : 'וואטסאפ — כל השיחות והמסמכים'; tw.setAttribute('aria-label', tw.title); } }
-  const tk = live(S.tickets).filter((x) => x.status !== 'closed').length;
-  document.querySelector('#tabs [data-tab="service"]').innerHTML = 'פניות שירות' + (tk ? '<span class="badge">' + tk + '</span>' : '');
+  const tk = svcTickets().filter((x) => x.status !== 'closed').length, svcTab = document.querySelector('#tabs [data-tab="service"]');
+  svcTab.innerHTML = 'פניות שירות' + (tk ? '<span class="badge">' + tk + '</span>' : '');
   $('who').innerHTML = S.me.id ? (S.me.avatarUrl ? '<img alt="" src="' + esc(S.me.avatarUrl) + '">' : '') + esc(S.me.name || '') + (S.loginAs && S.loginAs.label && S.loginAs.label !== S.me.name ? ' · ' + esc(S.loginAs.label) : '') +
     (S.settings.lock && S.settings.lock.hash && !isLocked() ? ' <button class="btn small ghost" data-act="logout" title="יציאה / החלפת משתמש">יציאה</button>' : '') : '';
 }
@@ -18976,6 +18982,7 @@ document.addEventListener('click', async (e) => {
         case 'driveNow': return driveBackup(true);
         case 'nisWeekNow': return nisWeekSave(true);
         case 'mailMorning': { const m = morningMail(S.me.id, today()); const r = await sendMail({ to: [mailOf(S.me.id)], subject: m.subject, html: m.html, kind: 'morning', ref: today() }); return toast(r.ok ? 'התקציר נשלח' : 'לא נשלח: ' + r.why); }
+        case 'svcToggle': { if (!S.isOwner) return; await write('settings/main', { serviceTickets: !svcOn() }, 'update'); toast(svcOn() ? 'פניות שירות — מוצגות' : 'פניות שירות — מוסתרות (הרשומות נשמרות)'); return render(); }
         case 'taskMailsToggle': { if (!S.isOwner) return; await write('settings/main', { taskMails: !taskMailsOn() }, 'update'); toast(taskMailsOn() ? 'מיילים על משימות — פועל' : 'מיילים על משימות — כבוי'); return render(); }
         case 'mailTeamDay': { const m = teamDayMail(today()); const r = await sendMail({ to: [mailOf(S.me.id)], subject: m.subject, html: m.html, kind: 'team', ref: today() }); return toast(r.ok ? 'סיכום הצוות נשלח' : 'לא נשלח: ' + r.why); }
         case 'mailMonthly': return mailReport('monthly');
@@ -19483,7 +19490,7 @@ async function boot() {
   more.addEventListener('click', (e) => { e.stopPropagation(); const on = !document.body.classList.contains('more-open'); close(); if (on) { document.body.classList.add('more-open'); more.setAttribute('aria-expanded', 'true'); } });
   add.addEventListener('click', (e) => {
     e.stopPropagation(); const on = !document.body.classList.contains('add-open'); close(); if (!on) return;
-    const items = [['newCall', 'שיחת מכירה', S.canTask], ['newLead', 'ליד', S.canTask], ['newTask', 'משימה', S.canTask], ['newClient', 'לקוח', S.canWrite], ['newTx', 'תנועה', S.canWrite], ['newTicket', 'פנייה', S.canTask]].filter((x) => x[2]);
+    const items = [['newCall', 'שיחת מכירה', S.canTask], ['newLead', 'ליד', S.canTask], ['newTask', 'משימה', S.canTask], ['newClient', 'לקוח', S.canWrite], ['newTx', 'תנועה', S.canWrite], ['newTicket', 'פנייה', S.canTask && svcOn()]].filter((x) => x[2]);
     q.innerHTML = '<h2>הוספה מהירה</h2>' + items.map(([a, t]) => '<button type="button" data-act="' + a + '">+ ' + t + '</button>').join('');
     document.body.classList.add('add-open');
   });
