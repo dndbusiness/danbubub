@@ -70,8 +70,10 @@ try {
   const q1 = (await pending()).find((q) => q.phone === PC)
   assert(/קיבלנו/.test(q1.text) && /הבוט/.test(q1.why), 'ממתין לאישור: "' + q1.text.split('\n')[0] + '" · ' + q1.why)
 
-  step('"היום שלי" ← הודעות ללקוחות — ממתינות לאישור → עריכה → ✓ שלח')
-  await page.evaluate(() => go('day')); await page.waitForSelector('#waApprove')
+  step('וואטסאפ ← הודעות ללקוחות — ממתינות לאישור → עריכה → ✓ שלח (דן 26/12: לא ב"היום שלי" של דן)')
+  await page.evaluate(() => go('day')); await page.waitForTimeout(400)
+  assert(!(await page.$('#waApprove')), '"היום שלי" של דן — בלי הודעות ללקוחות')
+  await page.evaluate(() => go('wa')); await page.waitForSelector('#waApprove')
   assert(/ממתינות לאישור/.test(await page.textContent('#waApprove')) && /נועה אישורבדיקה/.test(await page.textContent('#waApprove')), 'הכרטיס מופיע עם שם הלקוחה')
   assert(await page.isHidden(`[data-waaptext="${q1.id}"]`), 'שורה קצרה — הנוסח נפתח רק ב-✎ (דן 18/12)')
   await page.click(`[data-waapedit="${q1.id}"]`)
