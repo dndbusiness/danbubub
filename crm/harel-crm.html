@@ -9612,7 +9612,7 @@ function vLeads() {
   const fin = S.division !== 'realestate' && canSeeDiv('finance'), v0 = S.isCenter ? (['list', 'wa'].includes(S.f.leadView) ? S.f.leadView : 'board') : S.f.leadView || 'board', v = v0 === 'credit' && !fin ? 'list' : v0;
   const nc = fin ? live(S.leads).filter((l) => leadDiv(l) === 'finance' && creditable(l) && creditOf(l) === 'pending').length : 0;
   /* עיצוב v4 — מקטע כמו בקנבס: תור · לוח · זיכויים · סיכום יום (אותן ארבע תצוגות) */
-  const seg = '<div class="seg lseg" role="group" aria-label="תצוגה">' + [['list', 'תור'], ['board', 'לוח'], ...(fin ? [['credit', 'זיכויים' + (nc ? ' (' + nc + ')' : '')]] : []), ['day', 'סיכום יום'], ...(S.calls.size ? [['calls', 'שיחות']] : []), ...(window.__harelServer ? [['wa', '💬 וואטסאפ' + (waUnread() ? ' (' + waUnread() + ')' : '')], ['warm', '🔥 חימום' + (warmReplied().length ? ' (' + warmReplied().length + ')' : '')]] : [])].map(([k, t]) => '<button data-leadview="' + k + '" aria-pressed="' + (v === k) + '">' + t + '</button>').join('') + '</div>';
+  const seg = '<div class="seg lseg" role="group" aria-label="תצוגה">' + [['list', 'תור'], ['board', 'לוח'], ...(fin ? [['credit', 'זיכויים' + (nc ? ' (' + nc + ')' : '')]] : []), ['day', 'סיכום יום'], ...(S.calls.size ? [['calls', 'שיחות']] : []), ...(window.__harelServer ? [['wa', '💬 וואטסאפ' + (waUnread() ? ' (' + waUnread() + ')' : '')], ['warm', '🔥 חימום' + (warmReplied().length ? ' (' + warmReplied().length + ')' : '')]] : []), ...(fin && rejCanSee() ? [['rej', '🔁 נדחו' + (rejPeople().length ? ' (' + rejPeople().length + ')' : '')]] : [])].map(([k, t]) => '<button data-leadview="' + k + '" aria-pressed="' + (v === k) + '">' + t + '</button>').join('') + '</div>';
   const ph = (t) => '<div class="pghead lhead"><h1>' + t + '</h1><span class="grow"></span>' + (S.canTask && window.__harelServer ? '<button class="btn" data-act="cannon" title="חיוג רצוף לליד אחרי ליד דרך המרכזייה">🎯 תותח שיחות</button>' : '');
   if (v === 'board') return ph('לידים · לוח מעקב') + (S.isCenter ? '<div class="seg lseg" role="group"><button data-leadview="list" aria-pressed="false">הלידים שלי</button><button data-leadview="board" aria-pressed="true">לוח מעקב</button></div>' : seg) + '</div>' + vLeadBoard();
   if (v === 'credit') return ph('לידים · זיכויים') + seg + '</div>' + vLeadCredit();
@@ -9620,7 +9620,45 @@ function vLeads() {
   if (v === 'calls') return ph('לידים · שיחות') + seg + '</div>' + vCalls();
   if (v === 'wa') return ph('לידים · וואטסאפ') + seg + '</div>' + waHub();
   if (v === 'warm') return ph('לידים · 🔥 חימום') + seg + '</div>' + vWarm();
+  if (v === 'rej' && fin && rejCanSee()) return ph('לידים · 🔁 נדחו — להציע הלוואה אחרת') + seg + '</div>' + vRejected();
   return vLeadsList(seg);
+}
+/* ══ 🔁 נדחו — להציע הלוואה אחרת (דן 26/12, סעיף 4; "גם רכב") ══
+   לקוח בתהליך private / car עם approval = rejected · ליד פרטית / רכב ב"נבדק — לא זכאי" (stage ineligible + sub fin_checked_inelig).
+   שורה אחת לאדם + ממה נדחה. רשימה מחושבת: לא יוצרת לידים, לא משנה origin / משווק / אחראי, לא שולחת כלום. אותו כלל כמו lib/rules/client-state.ts (rejectedPeople) */
+const rejCanSee = () => !!(S.isOwner || ['nissim', 'hadas'].includes(S.myKey));
+const REJ_KIND = { private: '💳 מהירה', car: '🚗 רכב' };
+function rejPeople() {
+  const ph = (v) => String(v || '').replace(/\D/g, '').replace(/^972/, '0'), M = new Map();
+  const at = (k) => { let p = M.get(k); if (!p) M.set(k, p = { key: k, kinds: new Set(), clients: [], leads: [] }); return p; };
+  live(S.clients).forEach((c) => { const t = procType(c); if ((t === 'private' || t === 'car') && c.approval === 'rejected') { const p = at(ph(c.phone) || 'c:' + c.id); p.kinds.add(t); p.clients.push(c); } });
+  live(S.leads).forEach((l) => { if (l.sub !== 'fin_checked_inelig' && l.stage !== 'fin_checked_inelig') return; const t = leadType(l), k = t === 'פרטית' ? 'private' : t === 'רכב' ? 'car' : null;
+    if (k) { const p = at(ph(l.phone) || 'l:' + l.id); p.kinds.add(k); p.leads.push(l); } });
+  return [...M.values()].map((p) => { const c = p.clients[0], l = p.leads[0], last = [...p.clients, ...p.leads].map((d) => d.updatedAt || d.createdAt || '').sort().pop() || '';
+    return { ...p, name: (c && c.name) || (l && l.name) || '', phone: (c && c.phone) || (l && l.phone) || '', last }; }).sort((a, b) => String(b.last).localeCompare(String(a.last)));
+}
+/* מה ידוע מ"הכר את הלקוח" (של התיק, ואם אין — של הליד): רכב, היתרה עליו, נכס, סכום */
+function rejFacts(p) {
+  const ids = [...p.clients.flatMap((c) => [c.id, c.leadId]), ...p.leads.map((l) => l.id)].filter(Boolean);
+  const X = ids.map((id) => S.intakes.get(id)).filter(Boolean), pick = (f) => { for (const x of X) { const v = f(x); if (v !== undefined && v !== null && v !== '') return v; } return undefined; };
+  const carHas = pick((x) => (x.car || {}).has) || (pick((x) => (x.car || {}).maker || n((x.car || {}).value) || n((x.car || {}).valueClient)) ? 'yes' : undefined);
+  return { carHas, carValue: pick((x) => (x.car || {}).valueClient || (x.car || {}).value), carLien: pick((x) => (x.car || {}).lien), carLienWho: pick((x) => (x.car || {}).lienWho),
+    prop: pick((x) => (x.property || {}).type ? 'yes' : x.property && (x.property || {}).type === '' ? 'no' : undefined), propAddr: pick((x) => (x.property || {}).address),
+    amount: pick((x) => (x.request || {}).amount) || pick((x) => (x.car || {}).amount) || n((p.leads[0] || {}).amount) || undefined };
+}
+function vRejected() {
+  const P = rejPeople(), yn = (v) => v === 'yes' ? 'כן' : v === 'no' ? 'לא' : '<span class="hint">לא נשאל</span>';
+  const row = (p) => { const F = rejFacts(p), c = p.clients[0], l = p.leads[0];
+    const car = F.carHas === 'yes' ? 'כן' + (F.carValue ? ' · שווה ' + plain(F.carValue) : '') + (F.carLien != null && F.carLien !== '' ? ' · ' + (n(F.carLien) > 0 ? 'חייב ' + plain(F.carLien) + (F.carLienWho ? ' (' + esc(F.carLienWho) + ')' : '') : 'לא חייב') : '') : yn(F.carHas);
+    const prop = F.prop === 'yes' ? 'כן' + (F.propAddr ? ' · ' + esc(F.propAddr) : '') : yn(F.prop);
+    return '<tr><td class="wide"><b><bdi>' + esc(p.name || '—') + '</bdi></b><div class="hint" dir="ltr" style="text-align:right">' + esc(normPhone(p.phone) || '') + '</div></td>' +
+      '<td>' + [...p.kinds].map((k) => '<span class="pill open">' + REJ_KIND[k] + '</span>').join(' ') + '</td>' +
+      '<td>' + car + '</td><td>' + prop + '</td><td class="num">' + (F.amount ? plain(F.amount) : '—') + '</td><td>' + (p.last ? dLabel(dayOf(p.last)) : '—') + '</td>' +
+      '<td class="row" style="gap:4px;flex-wrap:wrap">' + (c ? '<button class="btn small" data-client="' + esc(c.id) + '">כרטיס לקוח</button>' : '') + (l ? '<button class="btn small ghost" data-leadopen="' + esc(l.id) + '">הליד</button>' : '') + '</td></tr>'; };
+  return '<section class="card" id="rejList"><header><h2>🔁 נדחו — להציע הלוואה אחרת</h2><span class="hint">' + P.length + ' אנשים</span></header>' +
+    '<p class="hint" style="margin:-4px 0 8px">מי שנדחה בהלוואה מהירה או בהלוואת רכב — עם מה שידוע על הרכב והנכס, כדי להציע הלוואה אחרת. רשימה מחושבת: לא משנה סטטוס, שיוך או אחראי, ולא שולחת כלום ללקוח.</p>' +
+    (P.length ? '<div class="scroll"><table><thead><tr><th>שם</th><th>נדחה ב</th><th>רכב</th><th>נכס</th><th>סכום מבוקש</th><th>עדכון אחרון</th><th></th></tr></thead><tbody>' + P.map(row).join('') + '</tbody></table></div>'
+      : '<p class="hint">אין כרגע מי שנדחה בהלוואה מהירה או ברכב.</p>') + '</section>';
 }
 /* ══ 🔥 חימום לידים (דן 2/12: "אזור לרמי שבו יהיו לידים לחימום" + "הודעות חימום בוואטסאפ — רצף אוטומטי") ══
    הרצף נשלח מהשרת (lib/jobs/wa-warm.ts, כל 15 דקות בשעות הפעילות, מהמספר של העסק). כאן: ההגדרות, מי בחימום, מי ענה, ומועמדים להכנסה.
