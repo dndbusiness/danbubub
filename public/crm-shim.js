@@ -13,9 +13,18 @@
   window.__harelServer = true; /* הדף רץ בשרת — פיצ'רים שצריכים כתובת ציבורית (חתימה דיגיטלית) נדלקים */
   var POLL_MS = 3000, POLL_HIDDEN_MS = 30000;
 
+  /* 27/12 ("שמירות שנתקעות"): שמירה / סנכרון שלא חזרו תוך 60 שנ׳ — נכשלים עם הודעה (הדף מציג "השמירה נכשלה — נסה שוב"),
+     במקום לחכות 5 דקות בשקט. סנכרון תקוע גם עיכב את כל הסנכרונים שאחריו ואת סיום השמירה (pullFresh מחכה לו) */
+  var API_TIMEOUT_MS = 60000;
   function api(path, body, extra) {
     var init = body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, extra || {}), body: JSON.stringify(body) };
-    return fetch(path, init).then(function (r) {
+    var bounded = /^\/api\/crm\/(write|sync)\b/.test(path) && typeof AbortController === 'function';
+    var ctl = bounded ? new AbortController() : null, tm = null;
+    if (ctl) { init.signal = ctl.signal; tm = setTimeout(function () { ctl.abort(); }, window.__crmApiTimeoutMs || API_TIMEOUT_MS); } /* __crmApiTimeoutMs — לבדיקות בלבד */
+    return fetch(path, init).catch(function (e) {
+      if (ctl && ctl.signal.aborted) throw Object.assign(new Error('השרת לא ענה בזמן — נסו שוב'), { code: 'unavailable' });
+      throw e;
+    }).finally(function () { if (tm) clearTimeout(tm); }).then(function (r) {
       // שער הכניסה פג — חזרה למסך הכניסה של השרת
       if (r.redirected && /\/gate/.test(r.url)) { location.href = '/gate?next=' + encodeURIComponent(location.pathname); throw Object.assign(new Error('נדרשת כניסה'), { code: 'not_granted' }); }
       return r.json().catch(function () { return {}; }).then(function (j) {

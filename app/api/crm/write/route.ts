@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { withDeadline } from '@/lib/db'
 import { ApprovalRequired, writeDoc, type WriteOp } from '@/lib/crm/store'
 import { checkApprovalCode, guardEnabled, tokenValid } from '@/lib/crm/guard-code'
 import { parsePath } from '@/lib/crm/docs.js'
@@ -7,7 +8,7 @@ import { canWrite, crmSettings, effectiveSession, guardPerms, restoreSecrets, se
 export const dynamic = 'force-dynamic'
 
 /** כתיבת מסמך CRM: set / update / delete (מחיקה = deleted_at, הנחיה 4). רק מה שהתפקיד רשאי לכתוב. */
-export async function POST(req: Request) {
+async function handle(req: Request) {
   let body: { path?: string; op?: WriteOp; data?: unknown }
   try { body = await req.json() } catch { return NextResponse.json({ code: 'invalid_argument', message: 'גוף הבקשה לא JSON' }, { status: 400 }) }
   if (!body.path || !['set', 'update', 'delete'].includes(String(body.op))) return NextResponse.json({ code: 'invalid_argument', message: 'חסר path או op' }, { status: 400 })
@@ -39,5 +40,14 @@ export async function POST(req: Request) {
     if (e instanceof ApprovalRequired) return NextResponse.json({ code: 'approval_required', message: e.message, reasons: e.reasons }, { status: 409 })
     const code = (e as { code?: string }).code
     return NextResponse.json({ code: code === 'invalid_argument' ? code : 'upstream_error', message: (e as Error).message }, { status: code === 'invalid_argument' ? 400 : 500 })
+  }
+}
+
+/** 27/12 ("שמירות שנתקעות"): תשובה תוך 45 שנ׳ — לא 300 שנ׳ של Vercel. נתקע → 503 עם הסבר, והדף מציג "נכשלה — נסה שוב" (lib/db.ts withDeadline) */
+export async function POST(req: Request) {
+  try { return await withDeadline(handle(req), 45_000, 'write') }
+  catch (e) {
+    if ((e as { code?: string }).code !== 'db_timeout') throw e
+    return NextResponse.json({ code: 'unavailable', message: (e as Error).message }, { status: 503 })
   }
 }

@@ -20,7 +20,10 @@ function connect(): Sql {
   const pooled = /:6543\b|pooler\.supabase|pgbouncer=true/.test(url)
   const client = postgres(url, {
     max: 5,
-    ...(pooled ? { prepare: false } : {}),
+    /* 27/12 ("שמירות שנתקעות"): ב-pooler במצב transaction — שאילתה אחת בכל פעם לכל חיבור (בלי pipelining). ביומן של המסד:
+       BEGIN שהגיע לחיבור שכבר באמצע טרנזקציה (25001) ובקשות שחיכו לתשובה עד ה-300 שנ׳ של Vercel.
+       idle_timeout — חיבור שלא בשימוש נסגר אחרי 20 שנ׳ (פונקציה "קפואה" לא מחזיקה חיבור פתוח); connect_timeout — 10 שנ׳ ולא 30 */
+    ...(pooled ? { prepare: false, max_pipeline: 1, idle_timeout: 20, connect_timeout: 10 } : {}),
     // NUMERIC → number. SPEC §11.5: הערכים נשמרים ב-NUMERIC(14,2); בקריאה
     // הם מומרים למספר JS עם 2 ספרות — בטוח לתצוגה, וכל חישוב עובר ב-lib/rules.
     types: { numeric: { to: 1700, from: [1700], serialize: (v: number) => String(v), parse: Number } },
@@ -28,6 +31,24 @@ function connect(): Sql {
   })
   globalForDb.__harelSql = client
   return client
+}
+
+/**
+ * 27/12: בקשה שלא חזרה תוך ms — ה-pool של התהליך נסגר ונפתח מחדש בבקשה הבאה (חיבור שתשובה "נתקעה" בו
+ * היה תוקע כל בקשה אחריו באותו תהליך עד ה-300 שנ׳), והבקשה נכשלת עם code = 'db_timeout' — הדף מקבל תשובה ולא מחכה 5 דקות.
+ * מה שהספיק להישמר — נשמר (טרנזקציה של כתיבה מוגבלת בצד המסד, lib/crm/store.ts). לא מוחק שום דבר.
+ */
+export async function withDeadline<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, rej) => {
+    timer = setTimeout(() => {
+      const stuck = globalForDb.__harelSql
+      if (stuck) { globalForDb.__harelSql = undefined; stuck.end({ timeout: 0 }).catch(() => {}) }
+      console.error(JSON.stringify({ db: 'deadline', label, ms }))
+      rej(Object.assign(new Error('השרת לא קיבל תשובה מהמסד בזמן — נסו שוב'), { code: 'db_timeout' }))
+    }, ms)
+  })
+  try { return await Promise.race([p, late]) } finally { clearTimeout(timer) }
 }
 
 /**
