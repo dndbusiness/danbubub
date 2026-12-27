@@ -7,6 +7,7 @@ import { cleanField, fieldsForSigners, signersNeeded, type PdfField } from '@/li
 import { bundleTemplates, getTemplate, templateKey } from '@/lib/sign/templates'
 import { readStoredFile, storeFile } from '@/lib/files'
 import { mergePdfs } from '@/lib/sign/pdf'
+import { signFillSuggest } from '@/lib/rules/sign-fill'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -24,7 +25,7 @@ const Signer = z.object({
   label: z.string().min(1).max(60), name: z.string().max(200).nullish(), email: z.string().max(200).nullish(), phone: z.string().max(40).nullish(),
   requireOtp: z.boolean().optional(), verifyId: z.boolean().optional(), fields: z.record(z.string(), Field).optional(),
   // מה שמולא מכרטיס הלקוח (שם, ת"ז, שדות טקסט בטופס) — הצעה שהחותם רואה ויכול לתקן
-  prefill: z.object({ name: z.string().max(200).nullish(), idNumber: z.string().max(20).nullish(), values: z.record(z.string(), z.string().max(400)).optional() }).optional(),
+  prefill: z.object({ name: z.string().max(200).nullish(), idNumber: z.string().max(20).nullish(), address: z.string().max(300).nullish(), values: z.record(z.string(), z.string().max(400)).optional() }).optional(),
 })
 const Create = z.object({
   clientDoc: z.string().min(1).max(200).regex(/^[^/]+$/),
@@ -63,6 +64,20 @@ export async function GET(req: Request) {
   const client = sp.get('client')
   if (client) {
     if (client.includes('/')) return NextResponse.json({ code: 'invalid_argument', message: 'לקוח לא תקין' }, { status: 400 })
+    /* ע23 (27/12): מה שהחותמים הזינו (ת״ז, מייל, כתובת) מול הכרטיס — הצעות לשדות ריקים בלבד. לא כותב כלום; הדף כותב רק בלחיצה. לא לעובד מרכז. */
+    if (sp.get('fill')) {
+      const s = await effectiveSession(req)
+      if (!s || s.r === 'center') return NextResponse.json({ suggestions: [] })
+      const [card] = await sql<{ data: Record<string, unknown> }[]>`select data from crm_docs where coll = 'clients' and doc_id = ${client} and deleted_at is null`
+      if (!card || card.data.deletedAt) return NextResponse.json({ suggestions: [] })
+      const rows = await sql<{ signer_order: number; signer_id_number: string | null; send_email: string | null; addr: string | null; field_values: Record<string, unknown> | null; signed_at: string; title: string; pdf_fields: PdfField[] | null }[]>`
+        select r.signer_order, r.signer_id_number, r.send_email, r.fields->>'@address' as addr, r.field_values, r.signed_at, coalesce(e.title, r.title) as title, e.pdf_fields
+        from sign_requests r left join sign_envelopes e on e.id = r.envelope_id and e.deleted_at is null
+        where r.client_doc = ${client} and r.status = 'signed' and r.deleted_at is null order by r.signed_at desc limit 50`
+      const pv = (r: (typeof rows)[number], src: string) => { const f = (r.pdf_fields ?? []).find((x) => x.signer === r.signer_order && x.kind === 'text' && x.src === src); return f ? String(r.field_values?.[f.id] ?? '') : '' }
+      const people = rows.map((r) => ({ order: r.signer_order, idNumber: r.signer_id_number, email: pv(r, 'signer_email') || r.send_email, address: r.addr || pv(r, 'signer_address'), title: r.title, signedAt: new Date(r.signed_at).toISOString() }))
+      return NextResponse.json({ suggestions: signFillSuggest(card.data, people) })
+    }
     return NextResponse.json({ envelopes: await listEnvelopes({ client, limit: 30 }) })
   }
   if (sp.get('all')) {

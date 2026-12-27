@@ -109,7 +109,7 @@ try {
   await sp.mouse.up(); await sp.waitForTimeout(200)
   const live = await sp.evaluate(() => ({ filled: document.querySelectorAll('.fld.filled').length, sig: !!document.querySelector('.fld[data-k="signature"]:not(.other) img'), name: document.querySelector('.fld[data-k="name"]:not(.other)').textContent }))
   assert(live.sig && live.name === 'דנה כהן' && live.filled >= 4, `מילוי חי: חתימה, שם, ת"ז, תאריך על המסמך (${live.filled} שדות)`)
-  await sp.check('#agree'); await sp.click('#go'); await sp.waitForTimeout(800)
+  if (await sp.$('#addr') && !(await sp.inputValue('#addr'))) await sp.fill('#addr', 'רחוב הבדיקה 1, עיר לדוגמה') /* ע27 */; await sp.check('#agree'); await sp.click('#go'); await sp.waitForTimeout(800)
   const reqErr = await sp.locator('#err').innerText()
   assert(/נא למלא: מספר חשבון/.test(reqErr), 'שדה חובה ריק — השרת דוחה: ' + reqErr.replace(/\s+/g, ' '))
   await sp.fill('#v_acc', '123-456789'); await sp.check('[data-fid="ok"]')
@@ -124,7 +124,7 @@ try {
   await sp2.fill('#name', 'Avi Levi'); await sp2.fill('#idn', '000000026')
   await sp2.locator('#cv').scrollIntoViewIfNeeded(); const pad2 = await sp2.locator('#cv').boundingBox()
   await sp2.mouse.move(pad2.x + 40, pad2.y + 60); await sp2.mouse.down(); for (let k = 0; k <= 25; k++) await sp2.mouse.move(pad2.x + 40 + k * 10, pad2.y + 60 + (k % 5) * 12); await sp2.mouse.up()
-  await sp2.check('#agree'); await sp2.click('#go'); await sp2.waitForTimeout(6000)
+  if (await sp2.$('#addr') && !(await sp2.inputValue('#addr'))) await sp2.fill('#addr', 'רחוב הבדיקה 1, עיר לדוגמה') /* ע27 */; await sp2.check('#agree'); await sp2.click('#go'); await sp2.waitForTimeout(6000)
   const [done] = await sql`select status, pdf_file_id, finalize_error from sign_envelopes where id = ${sent.body.envelopeId}`
   assert(done.status === 'completed' && done.pdf_file_id, 'הושלם, ה-PDF החתום במסד' + (done.finalize_error ? ` (הערה: ${done.finalize_error})` : ''))
 

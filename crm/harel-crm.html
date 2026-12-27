@@ -3891,7 +3891,7 @@ function vClient(id) {
   const st0 = c.division === 'realestate' ? null : procSteps(c), cur0 = st0 ? procCur(c) : null, ci0 = st0 ? procIdx(c, cur0) : -1, hist0 = (c.proc || {}).hist || {};
   const since0 = st0 && hist0[cur0] && hist0[cur0].start, days0 = since0 ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(dayOf(since0))) / 864e5)) : null;
   const wa0 = c.phone && waLink(c.phone), stTone = { open: 'committed', won: 'actual', hold: 'expected' }[c.status] || 'muted';
-  const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) + balloonBanner(c) + waitBanner(c) +
+  const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) + balloonBanner(c) + waitBanner(c) + signFillCard(c) +
     '<section class="card chead"><div class="chtop">' + avaOf(c.name) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1>' + (nlOn() && c.division !== 'realestate' ? '' : '<span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span>') + '</div>' +
         '<div class="chsub">' + '<span class="chip ch-div">' + IC('pin') + L.division[c.division || 'finance'] + '</span>' + '<span class="chip">' + (L.product[c.product] || esc(c.product || 'ללא מוצר')) + '</span>' +
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
@@ -6669,6 +6669,7 @@ const signNameKey = (x) => String(x || '').replace(/["'׳״`.\-]/g, '').replace(
 function signPrefill(c, i, row, pdfFields, fsig = i) {
   const p = signPerson(c, i), name = String(row.name || '').trim() || p.name, same = !p.name || signNameKey(p.name) === signNameKey(name);
   const out = { name, idNumber: same ? String(p.idNumber || '').replace(/\D/g, '').slice(0, 9) : '' };
+  if (same && p.address) out.address = String(p.address).slice(0, 200); /* ע27: הכתובת מהכרטיס — החותם רואה ומתקן בדף החתימה */
   if (pdfFields) { const defs = signDefaults(c), v = {};
     pdfFields.filter((f) => f.signer === fsig && f.kind === 'text' && f.src && f.src !== 'notes').forEach((f) => {
       const k = f.src, nm = String(name || '').trim().split(/\s+/), val = k === 'signer_email' ? (row.email || p.email) : k === 'signer_phone' ? (row.phone || p.phone) : k === 'signer_address' ? (p.address || c.address)
@@ -6876,6 +6877,25 @@ async function balloonDone(c) { await write('clients/' + c.id, { balloonQ: { ...
 /** בראש כרטיס הלקוח: שאלת הבלון כשהתיק הסתיים · חסר מועד · ליד חם */
 /* ע19 (הרשימה האדומה, 27/12): "⏳ מחכה ללקוח" — סימון בתיק (מה מחכים שהלקוח יעשה) + משימת תזכורת לאחראי בתאריך שנבחר.
    לא נשלח שום דבר ללקוח. שדה חדש waitClient בתיק (on, what, since, remindAt, by) + waitHist (רק מתווסף). הכפתור — מאחורי המתג; הסימון שכבר קיים נראה לכולם. */
+/* ע23 (הרשימה האדומה, 27/12, מאחורי המתג "🎨 מראה חדש"): מייל, ת״ז וכתובת שהלקוח הזין בטופס / בהסכם החתום → כרטיס הלקוח,
+   רק לשדה ריק ורק אחרי לחיצה. ההצעות מהשרת (GET /api/sign?client=&fill=1 → lib/rules/sign-fill.ts); בלחיצה נבדק שוב שהשדה עדיין ריק. */
+function signFillCard(c) {
+  if (!nlOn() || !S.canClient || !window.__harelServer || (c.division || 'finance') === 'realestate' || ((S.f.sfHide || {})[c.id])) return '';
+  S.signFill = S.signFill || {}; const L0 = S.signFill[c.id];
+  if (L0 === undefined) { S.signFill[c.id] = null; setTimeout(async () => { try { S.signFill[c.id] = (await signApi('/api/sign?client=' + encodeURIComponent(c.id) + '&fill=1')).suggestions || []; } catch { S.signFill[c.id] = []; } render(); }, 40); return ''; }
+  const rows = (L0 || []).filter((x) => String(c[x.field] || '').trim() === ''); if (!rows.length) return '';
+  return '<div class="notice" id="signFill" style="align-items:flex-start;flex-wrap:wrap;gap:6px"><b style="width:100%">📝 פרטים מהטופס החתום — לשדות הריקים בכרטיס</b>' +
+    rows.map((x) => '<span class="row" style="gap:6px;align-items:center;width:100%"><span class="grow">' + esc(x.label) + ': <b><bdi>' + esc(x.value) + '</bdi></b> <span class="hint">· מ"' + esc(x.title) + '" ' + esc(dLabel(dayOf(x.signedAt))) + '</span></span><button class="btn small" data-sfill="' + esc(c.id + '|' + x.field) + '">הכנס</button></span>').join('') +
+    '<span class="row" style="gap:6px;width:100%"><span class="grow hint">לא נכנס כלום בלי לחיצה, ושדה שכבר מלא לא מוצע.</span>' + (rows.length > 1 ? '<button class="btn small primary" data-sfill="' + esc(c.id) + '|*">הכנס הכל (' + rows.length + ')</button>' : '') + '<button class="btn small ghost" data-sfhide="' + esc(c.id) + '">לא עכשיו</button></span></div>';
+}
+async function signFillApply(id, field) {
+  const c = S.clients.get(id); if (!c || !S.canClient) return; const L0 = ((S.signFill || {})[id] || []).filter((x) => (field === '*' || x.field === field) && String(c[x.field] || '').trim() === '');
+  if (!L0.length) return toast('השדה כבר מלא — לא נכנס כלום');
+  const patch = {}; L0.forEach((x) => { patch[x.field] = x.value; });
+  await write('clients/' + id, patch, 'update');
+  await logClient(id, '📝 מהטופס החתום (בלחיצה, לשדות ריקים): ' + L0.map((x) => x.label + ' ' + x.value).join(' · ')).catch(() => {});
+  toast('נכנס לכרטיס: ' + L0.map((x) => x.label).join(', ')); render();
+}
 const waitOn = (c) => !!(c && c.waitClient && c.waitClient.on);
 function waitBanner(c) {
   if (!waitOn(c)) return ''; const q = c.waitClient, w = S.canClient, d = bizDaysSince(q.since), late = q.remindAt && q.remindAt <= today();
@@ -19115,6 +19135,8 @@ document.addEventListener('click', async (e) => {
     if (d.ldrshift) { S.f.ldrAnchor = ldrShift(S.f.ldrKind || 'week', S.f.ldrAnchor || today(), +d.ldrshift); return render(); }
     if (d.ldrnow !== undefined) { S.f.ldrAnchor = null; return render(); }
     if (d.ldrdrill) { const x = (S._ldrIds || {})[d.ldrdrill]; if (!x) return; const get = x.kind === 'client' ? S.clients : S.leads; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => get.get(id)).filter(Boolean).map((v) => dashRowHtml(x.kind, v)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
+    if (d.sfill) { const i = d.sfill.lastIndexOf('|'); return signFillApply(d.sfill.slice(0, i), d.sfill.slice(i + 1)); }
+    if (d.sfhide) { S.f.sfHide = { ...(S.f.sfHide || {}), [d.sfhide]: 1 }; return render(); }
     if (d.docret) { const i = d.docret.lastIndexOf('|'), cid = d.docret.slice(0, i), idx = d.docret.slice(i + 1), cur = { ...(((S.f.docRet || {})[cid]) || {}) };
       if (cur[idx] != null) delete cur[idx]; else { const why = prompt('למה להחזיר? (יופיע להדס)', ''); if (why === null) return; cur[idx] = why.trim(); }
       S.f.docRet = { ...(S.f.docRet || {}), [cid]: cur }; return render(); }

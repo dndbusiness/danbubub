@@ -38,7 +38,7 @@ async function sendAndSign(lid, name) {
   for (let k = 0; k <= 30; k++) await sp.mouse.move(pad.x + 30 + k * 8, pad.y + pad.height / 2 - Math.sin(k / 3) * 20); await sp.mouse.up()
   for (const sel of ['#nm', '#name', 'input[name=name]']) if (await sp.$(sel)) { if (!(await sp.inputValue(sel))) await sp.fill(sel, name); break }
   if (await sp.$('#idn')) { const v = await sp.inputValue('#idn'); if (!v) await sp.fill('#idn', '000000018') }
-  await sp.check('#agree'); await sp.click('#go'); await sp.waitForFunction(() => /נחתם|תודה/.test(document.body.innerText), null, { timeout: 30000 }).catch(async (e) => { console.log('SIGNPAGE:', (await sp.innerText('body')).replace(/\s+/g, ' ').slice(-500)); throw e })
+  if (await sp.$('#addr') && !(await sp.inputValue('#addr'))) await sp.fill('#addr', 'רחוב הבדיקה 1, עיר לדוגמה') /* ע27 */; await sp.check('#agree'); await sp.click('#go'); await sp.waitForFunction(() => /נחתם|תודה/.test(document.body.innerText), null, { timeout: 30000 }).catch(async (e) => { console.log('SIGNPAGE:', (await sp.innerText('body')).replace(/\s+/g, ' ').slice(-500)); throw e })
   return r.envelopeId
 }
 

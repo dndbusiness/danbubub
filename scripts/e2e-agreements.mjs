@@ -92,7 +92,7 @@ try {
   await sp.locator('#cv').scrollIntoViewIfNeeded(); const pad = await sp.locator('#cv').boundingBox()
   await sp.mouse.move(pad.x + 30, pad.y + 60); await sp.mouse.down()
   for (let k = 0; k <= 30; k++) await sp.mouse.move(pad.x + 30 + k * 9, pad.y + 60 - Math.sin(k / 3) * 30)
-  await sp.mouse.up(); await sp.check('#agree'); await sp.click('#go'); await sp.waitForTimeout(6000)
+  await sp.mouse.up(); if (await sp.$('#addr') && !(await sp.inputValue('#addr'))) await sp.fill('#addr', 'רחוב הבדיקה 1, עיר לדוגמה') /* ע27 */; await sp.check('#agree'); await sp.click('#go'); await sp.waitForTimeout(6000)
   assert(!errs.length, 'בלי שגיאות JS בדף החותם ' + errs.join(' | '))
   const [done] = await sql`select status, pdf_file_id, finalize_error from sign_envelopes where id = ${sent.body.envelopeId}`
   assert(done.status === 'completed', 'המסמך נחתם')

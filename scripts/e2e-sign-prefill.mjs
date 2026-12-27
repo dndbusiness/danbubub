@@ -115,7 +115,7 @@ try {
   assert(pre.hint >= 3 && pre.onDoc === 'דנה כהן', 'סימון "מולא מראש מהתיק — נא לבדוק" + השם כבר על המסמך')
   await shot(sp, 'sign-prefilled@390')
   const sign = async (pg) => { await pg.locator('#cv').scrollIntoViewIfNeeded(); const pad = await pg.locator('#cv').boundingBox(); await pg.mouse.move(pad.x + 30, pad.y + 100); await pg.mouse.down()
-    for (let k = 0; k <= 30; k++) await pg.mouse.move(pad.x + 30 + k * 9, pad.y + 100 - Math.sin(k / 3) * 40); await pg.mouse.up(); await pg.check('#agree'); await pg.click('#go'); await pg.waitForTimeout(1800) }
+    for (let k = 0; k <= 30; k++) await pg.mouse.move(pad.x + 30 + k * 9, pad.y + 100 - Math.sin(k / 3) * 40); await pg.mouse.up(); if (await pg.$('#addr') && !(await pg.inputValue('#addr'))) await pg.fill('#addr', 'רחוב הבדיקה 1, עיר לדוגמה') /* ע27 */; await pg.check('#agree'); await pg.click('#go'); await pg.waitForTimeout(1800) }
   if (pre.otp) {
     // קוד אימות דרוש (גוגל מחובר בסביבה הזו) — הקוד מגיע לתיבת היוצא; הבדיקה קוראת אותו משם
     await sp.click('#otpSend'); await sp.waitForTimeout(800)
