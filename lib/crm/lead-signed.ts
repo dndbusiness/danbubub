@@ -35,7 +35,9 @@ export async function leadSignedToClient(leadId: string, env: { id: string; titl
   const doc = clientFromSignedLead(lead, snaps[env.id] ?? null, { envId: env.id, signedAt, pdfUrl, title: env.title, intakeKind: ik?.kind ?? null, at, addDays3: israelDay(d3) })
   await writeDoc('clients/' + leadId, 'set', { ...doc, ...(fileId ? { agreementFileId: fileId } : {}), deletedAt: null }, { via: 'sign' })
   const log = Array.isArray(lead.log) ? lead.log : []
-  await writeDoc('leads/' + leadId, 'update', { ...agreement, stage: 'won', clientId: leadId, wonAt: at, stageAt: at, followUp: null, updatedAt: at,
+  /* ע16 (27/12): ההחתמה נספרת לאחראי על הליד ברגע המעבר ל"חתם" — ספירה בלבד */
+  const wonResp = lead.stage === 'won' ? {} : { wonResp: (lead.resp as string | undefined) ?? null }
+  await writeDoc('leads/' + leadId, 'update', { ...agreement, stage: 'won', clientId: leadId, wonAt: at, stageAt: at, followUp: null, updatedAt: at, ...wonResp,
     log: [{ at, by: 'sign', who: 'חתימה', auto: true, text: '✍️ חתם על "' + env.title + '" — עבר ללקוחות' }, ...log] }, { via: 'sign' })
   return { clientId: leadId, created: true }
 }

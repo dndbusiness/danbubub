@@ -5833,7 +5833,7 @@ async function leadPatch(id, patch, text, auto = false) {
     /* "לחזור מאוחר יותר" → תזכורת בעוד שעה (התראה + מייל). כל סימון סטטוס ע״י אדם = שיחה (עד שוויאסנטר ימדוד הרמה / אפקטיבית) */
     if (('stage' in patch || 'sub' in patch) && k1 !== k0 && isLaterKey(k1) && !patch.callback) { patch = { ...patch, callback: { at: addMinIso(60), by: S.myKey || 'dan', on: true, setAt: stamp() } }; try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} }
     if (('stage' in patch || 'sub' in patch) && k1 !== k0 && !auto && S.myKey && !(l.calls || []).some((c) => c.by === S.myKey && Date.now() - Date.parse(c.at) < 15 * 60e3)) patch = { ...patch, calls: [...(l.calls || []), { id: uid(), at: stamp(), kind: 'status', by: S.myKey }].slice(-200) }; }
-  if (patch.stage && patch.stage !== l.stage) { patch = { ...patch, stageAt: stamp(), ...(patch.stage === 'won' ? { wonAt: stamp() } : {}), ...(LEAD_CLOSED.includes(patch.stage) ? { followUp: null } : {}) }; }
+  if (patch.stage && patch.stage !== l.stage) { patch = { ...patch, stageAt: stamp(), ...(patch.stage === 'won' ? { wonAt: stamp(), wonResp: ('resp' in patch ? patch.resp : l.resp) || null /* ע16 (27/12): ההחתמה נספרת לאחראי על הליד ברגע המעבר — ספירה בלבד */ } : {}), ...(LEAD_CLOSED.includes(patch.stage) ? { followUp: null } : {}) }; }
   /* תזכורת שהוכנסה ביד (fuManual) נבדלת ממעקב שהמערכת קבעה (אין מענה → מחר) — רק הראשונה נכנסת למשימות */
   if ('followUp' in patch && !('fuManual' in patch)) patch = { ...patch, fuManual: false };
   if (S.leadKeep && ['leads', 'lead'].includes(S.view.tab)) S.leadKeep.add(id);
@@ -13822,9 +13822,35 @@ function vMonthly() {
       kpi('רווח לחלוקה', money(P.distributable, { tone: P.distributable < 0 ? 'open' : 'committed' }), 'תפעולי ' + money(P.operational, { tone: 'muted' }), null) + kpi('ניסים', card ? money(card.share, { tone: 'committed' }) : '—', card ? 'יתרה ' + plain(card.closing) : '', null) + '</div></section>' : '') +
     reportBody(r, from, to);
 }
+/* ע12 + ע16 (הרשימה האדומה, 27/12): שלושה מדדים לכל עובד — הרמות, שיחות אפקטיביות, החתמות — נמדדים מיום ההפעלה (settings.teamMetricsFrom).
+   הרמה / אפקטיבית — מהשיחות שכבר נרשמות בליד (l.calls, לפי מי שהתקשר). החתמה — לאחראי על הליד ברגע המעבר ל"חתם" (wonResp, נרשם מעכשיו).
+   ספירה בלבד: לא עמלות, לא שכר. לחיצה על מספר = הלידים. teamMetricsCalc — טהורה (tests/team-metrics.test.ts). */
+/* TM-START */
+function teamMetricsCalc(leads, from, to) {
+  const R = {}, row = (k) => (R[k] = R[k] || { k, pickup: [], effective: [], signed: [] }), inR = (iso) => { const d = String(iso || '').slice(0, 10); return !!d && d >= from && (!to || d <= to); };
+  for (const l of leads || []) {
+    if (!l || l.deletedAt) continue;
+    const seen = {};
+    for (const c of l.calls || []) { if (!c || !c.by || !inR(c.at) || (c.kind !== 'pickup' && c.kind !== 'effective')) continue; const key = c.by + '|' + c.kind; if (seen[key]) continue; seen[key] = 1; row(c.by)[c.kind].push(l.id); }
+    if (l.stage === 'won' && l.wonResp && inR(l.wonAt)) row(l.wonResp).signed.push(l.id);
+  }
+  return Object.values(R).sort((a, b) => b.signed.length - a.signed.length || b.effective.length - a.effective.length || String(a.k).localeCompare(String(b.k)));
+}
+/* TM-END */
+function teamMetricsCard() {
+  if (!S.isOwner) return '';
+  const from = S.settings.teamMetricsFrom || '';
+  if (!from) return '<section class="card" id="tmCard"><header><h2>📞 הרמות, שיחות אפקטיביות והחתמות לכל עובד</h2></header><p class="hint" style="margin:0 0 8px">נמדד מיום ההפעלה בלבד — לא אחורה. הרמה / אפקטיבית לפי השיחות שנרשמות בליד; החתמה נספרת לאחראי על הליד ברגע המעבר ל"חתם". ספירה בלבד — לא עמלות ולא שכר.</p>' +
+    (S.isDan ? '<button class="btn primary" data-act="tmOn">הפעל מהיום</button>' : '<p class="hint">דן מפעיל.</p>') + '</section>';
+  const rows = teamMetricsCalc(live(S.leads), from, null), cell = (r, k) => r[k].length ? '<button class="xlink num" data-tmdrill="' + esc(r.k + '|' + k) + '">' + r[k].length + '</button>' : '<span class="num" style="color:var(--text-3)">0</span>';
+  return '<section class="card" id="tmCard"><header><h2>📞 הרמות, שיחות אפקטיביות והחתמות לכל עובד</h2><span class="pill committed">מאז ' + esc(dLabel(from)) + '</span></header>' +
+    (rows.length ? '<div class="scroll"><table><thead><tr><th>עובד</th><th>הרמות</th><th>שיחות אפקטיביות</th><th>החתמות</th></tr></thead><tbody>' + rows.map((r) => '<tr><td>' + esc(L.resp[r.k] || r.k) + '</td><td>' + cell(r, 'pickup') + '</td><td>' + cell(r, 'effective') + '</td><td>' + cell(r, 'signed') + '</td></tr>').join('') + '</tbody></table></div>'
+      : '<p class="empty">עוד אין נתונים מאז ההפעלה</p>') +
+    '<p class="hint" style="margin:6px 0 0">הרמה = פחות מדקה, אפקטיבית = דקה ומעלה (לפי השעון בלחיצה על מספר, או תיקון ידני). ליד נספר פעם אחת לכל עובד בכל סוג. החתמה — לאחראי ברגע המעבר ל"חתם", רק מיום ההפעלה. לחיצה על מספר = הלידים.</p></section>';
+}
 function vTeamRep() {
   const m = today().slice(0, 7);
-  return '<p class="hint">מדדי הצלחה לכל חבר צוות, החודש: משימות שבוצעו ואחוז שבוצע בזמן, תיקים שקודמו שלב, שכ״ט שנסגר, כסף שנגבה בתיקים שלו, וכמה ימים נפתחו ונסגרו כמו שצריך.</p>' +
+  return teamMetricsCard() + '<p class="hint">מדדי הצלחה לכל חבר צוות, החודש: משימות שבוצעו ואחוז שבוצע בזמן, תיקים שקודמו שלב, שכ״ט שנסגר, כסף שנגבה בתיקים שלו, וכמה ימים נפתחו ונסגרו כמו שצריך.</p>' +
     '<section class="card"><header><h2>' + mLabel(m) + '</h2><span class="grow"></span>' + (S.canWrite ? '<button class="btn small" data-act="mailTeamDay" title="אותו מייל שנשלח אוטומטית ב-18:30">שלח סיכום צוות של היום</button>' : '') + '</header>' + teamTable(teamStats(m), false) + '</section>';
 }
 function vOutbox() {
@@ -19014,6 +19040,8 @@ document.addEventListener('click', async (e) => {
     if (d.ldrshift) { S.f.ldrAnchor = ldrShift(S.f.ldrKind || 'week', S.f.ldrAnchor || today(), +d.ldrshift); return render(); }
     if (d.ldrnow !== undefined) { S.f.ldrAnchor = null; return render(); }
     if (d.ldrdrill) { const x = (S._ldrIds || {})[d.ldrdrill]; if (!x) return; const get = x.kind === 'client' ? S.clients : S.leads; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => get.get(id)).filter(Boolean).map((v) => dashRowHtml(x.kind, v)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
+    if (d.tmdrill) { const [k, kind] = d.tmdrill.split('|'), r = teamMetricsCalc(live(S.leads), S.settings.teamMetricsFrom || '9999', null).find((x) => x.k === k); if (!r) return;
+      S._billIds = { ...(S._billIds || {}), tm: { title: (L.resp[k] || k) + ' · ' + ({ pickup: 'הרמות', effective: 'שיחות אפקטיביות', signed: 'החתמות' })[kind], list: r[kind] } }; d.billdrill = 'tm'; }
     if (d.billdrill) { const x = (S._billIds || {})[d.billdrill]; if (!x) return; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? (x.kind === 'client' ? x.list.map((id) => S.clients.get(id)).filter(Boolean).map((c) => dashRowHtml('client', c)) : x.list.map((id) => S.leads.get(id)).filter(Boolean).map((l) => dashRowHtml('lead', l))).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
     if (d.dash !== undefined) { S.f.dash = d.dash || null; S.f.dashEdit = false; const x = dashCur(); if (x) S.f.dashRange = x.range || 'month'; return render(); }
     if (d.dashrange) { S.f.dashRange = d.dashrange; return render(); }
@@ -19490,6 +19518,7 @@ document.addEventListener('click', async (e) => {
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
         case 'leadGroupToggle': S.f.leadGroup = S.f.leadGroup === false; return render();
         case 'sqBig': S.f.sqBig = !S.f.sqBig; return render();
+        case 'tmOn': if (!S.isDan || S.settings.teamMetricsFrom) return; await write('settings/main', { teamMetricsFrom: today() }, 'update'); toast('המדידה הופעלה מהיום'); return render();
         case 'nlClTable': S.f.clTable = !S.f.clTable; return render();
         case 'qlCopy': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); return copyText(qlText(l, st, qlQuote({ ...st, vatRate: VATR() })), 'ההודעה הועתקה'); }
         case 'qlStep': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); st.months = Math.max(1, Math.min(96, n(st.months) + n(d.qlstep))); S.f.qlOpen = l.id; return render(); }
