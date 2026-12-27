@@ -1657,6 +1657,46 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
 .nlBox h3{margin:0 0 6px;font-size:14px}.nlKv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:13px}.nlK{color:var(--text-3)}.nlV{min-width:0;overflow-wrap:anywhere}
 .nlLack{color:var(--open)}
 @media (max-width:760px){.nlCols{grid-template-columns:1fr}.nlGrid{position:fixed;inset-inline:8px;top:auto;bottom:8px;grid-template-columns:1fr 1fr}}
+
+/* ══ 🎨 מראה חדש — חלק ב1 (דן 27/12, הקנבס "עיצוב חדש למערכת הר-אל" ← "שפה עיצובית"). רק תחת html.nl (המתג); כבוי = בלי שינוי ══ */
+:root { --lt-private: #0C7C80; --lt-mortgage: #6250C4; --lt-biz: #A83D74; --lt-car: #2F6EA3; --lt-state: #93670F; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --lt-private: #6FD3CE; --lt-mortgage: #B3A7F5; --lt-biz: #F19CC4; --lt-car: #8FC3EE; --lt-state: #E6BE6A; } }
+:root[data-theme="dark"] { --lt-private: #6FD3CE; --lt-mortgage: #B3A7F5; --lt-biz: #F19CC4; --lt-car: #8FC3EE; --lt-state: #E6BE6A; }
+/* אימוג׳י לכל אזור בתפריט (במקום אייקון הקו) */
+html.nl nav.tabs button[data-tab]::before { content: var(--emo, ""); background: none; -webkit-mask: none; mask: none; width: 22px; height: auto; font-size: 17px; line-height: 1; text-align: center; }
+html.nl [data-tab="day"] { --emo: "☀️"; } html.nl [data-tab="leads"] { --emo: "🎯"; } html.nl [data-tab="clients"] { --emo: "👥"; } html.nl [data-tab="tasks"] { --emo: "✅"; }
+html.nl [data-tab="wa"] { --emo: "💬"; } html.nl [data-tab="forms"] { --emo: "✍️"; } html.nl [data-tab="pdfedit"] { --emo: "📄"; } html.nl [data-tab="acct"] { --emo: "🧾"; }
+html.nl [data-tab="money"] { --emo: "💰"; } html.nl [data-tab="books"] { --emo: "🧾"; } html.nl [data-tab="home"] { --emo: "📊"; } html.nl [data-tab="private"] { --emo: "🔒"; }
+html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] { --emo: "🏦"; } html.nl [data-tab="reports"] { --emo: "📈"; } html.nl [data-tab="settings"] { --emo: "⚙️"; } html.nl [data-tab="service"] { --emo: "🎫"; }
+/* היום שלי של דן — שני טורים במחשב, טור אחד בטלפון */
+.nld { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; margin: 10px 0; }
+.nld > div { display: grid; gap: 16px; min-width: 0; align-content: start; }
+@media (max-width: 960px) { .nld { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+.nld .card { margin: 0; }
+.nlhero { display: flex; align-items: center; gap: 16px; text-align: start; cursor: pointer; font: inherit; color: inherit; width: 100%; padding: 20px; }
+.nlbig { display: block; font-size: 34px; font-weight: 700; line-height: 1.15; margin: 4px 0; }
+@media (max-width: 600px) { .nlbig { font-size: 30px; } }
+.nlringw { position: relative; display: grid; justify-items: center; gap: 2px; flex: none; }
+.nlring { width: 76px; height: 76px; transform: rotate(-90deg); }
+.nlring circle { fill: none; stroke: var(--sunk); stroke-width: 7; }
+.nlring circle.v { stroke: var(--actual); stroke-linecap: round; }
+@media (prefers-reduced-motion: no-preference) { .nlring circle.v { transition: stroke-dashoffset .6s ease; } }
+.nlpct { position: absolute; top: 27px; inset-inline: 0; text-align: center; font-size: 15px; }
+.nlrows { padding: 4px 0; }
+.nlrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 16px; background: none; border: 0; border-top: 1px solid var(--border); font: inherit; color: inherit; text-align: start; cursor: pointer; }
+.nlrows .nlrow:first-child, .nlsec header + .nlrow { border-top: 0; }
+.nlrow .grow > span { display: block; font-weight: 500; }
+.nlrow > b { font-size: 20px; white-space: nowrap; }
+.nlrow:hover { background: var(--sunk); }
+.nlsec { padding-bottom: 6px; }
+.nlsec .nlrow { padding-inline: 0; }
+.nlcnt { min-width: 34px; text-align: center; padding: 2px 10px; border-radius: 99px; background: var(--sunk); font-size: 16px; }
+.nlcnt.open { background: var(--open-bg); color: var(--open); } .nlcnt.expected { background: var(--expected-bg); color: var(--expected); }
+.nlbar { display: flex; height: 12px; border-radius: 99px; overflow: hidden; gap: 2px; margin: 8px 0 12px; }
+.nlbar i { display: block; min-width: 6px; }
+.nlleg { display: flex; flex-wrap: wrap; gap: 6px; }
+.nlleg-i { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface); font: inherit; color: inherit; cursor: pointer; }
+.nlleg-i i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 </style>
 
 <a class="skip" href="#main">דלג לתוכן</a>
@@ -2481,7 +2521,7 @@ function vDay() {
     const pane = open === 'cal' ? (calTodayCard() || '<p class="empty">אין אירועים ביומן להיום, או שהיומן עוד נטען.</p>') :
       open === 'urgent' ? '<section class="card"><header><h2>משימות דחופות להיום</h2><span class="pill ' + (urgent.length ? 'open' : 'muted') + '">' + urgent.length + '</span></header>' + (urgent.length ? urgent.map(taskRow).join('') : '<p class="empty">אין דחוף להיום</p>') + '</section>' :
       open === 'morning' ? (() => { const mm = morningMail(me, t0); return '<section class="card"><header><h2>☀️ תקציר בוקר</h2><span class="grow"></span>' + (S.canTask ? '<button class="btn small" data-act="mailMorning">שלח לי במייל</button>' : '') + '</header><div class="emailprev">' + mm.html + '</div></section>'; })() : '';
-    return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + danTopHtml() +
+    return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + (nlOn() ? nlDanTop({ apprP, overdue, dueToday, follow, taskRow, stagesCard }) : danTopHtml()) +
       '<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn' + (nDec ? ' primary' : '') + '" data-go="decisions">🧭 ההחלטות שלי' + (nDec ? ' (' + nDec + ')' : '') + '</button>' +
       btn('cal', '📅 היומן שלי') + btn('urgent', '🔴 משימות דחופות להיום' + (urgent.length ? ' (' + urgent.length + ')' : '')) + btn('morning', '☀️ תקציר בוקר') + '</div>' + pane + callTodayCard() +
       '<details class="card" style="margin-top:10px"' + (S.f.danMore ? ' open' : '') + ' data-danmore><summary><b>עוד ▾</b> <span class="hint">כל מה שהיה במסך — משפך, תיקים, משמרת, תזכורות, סדר היום</span></summary>' +
@@ -14240,6 +14280,7 @@ function applyBrand() {
   const allBtn = document.querySelector('#divs [data-d="all"]'); if (allBtn) allBtn.hidden = !MGMT_TABS.includes(tab) || (S.allowedDivs || DIVS).length < 2;
   const d = S.division === 'all' ? 'all' : S.division === 'realestate' ? 'realestate' : 'finance';
   if (document.documentElement.dataset.brand !== d) document.documentElement.dataset.brand = d;
+  document.documentElement.classList.toggle('nl', nlOn()); /* 🎨 מראה חדש — המתג בהגדרות */
   const el = $('brand'); if (el && el.dataset.b !== d) { el.dataset.b = d; el.innerHTML = brandHtml(d); }
 }
 /* ── הרשאות לפי אזור (דן, 15/10): עמודה לכל אזור ווי לכל משתמש. התפריט והדשבורד נבנים מזה.
@@ -14511,19 +14552,61 @@ function danTopHtml() {
 }
 function danDrill(key) {
   const D = S._dd || danDayData(), [d, k] = key.includes(':') ? [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)] : ['', key];
-  const M = D.money.find((x) => x.d === d), cl = (c) => '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide">' + esc(c.name) + '</td><td>' + money(n(c.fee), { tone: 'expected' }) + '</td><td class="num">' + dLabel(c.signDate || '') + '</td></tr>';
+  const M = d === 'all' ? nlAllMoney(D) : D.money.find((x) => x.d === d), cl = (c) => '<tr class="clickable" data-client="' + esc(c.id) + '"><td class="wide">' + esc(c.name) + '</td><td>' + money(n(c.fee), { tone: 'expected' }) + '</td><td class="num">' + dLabel(c.signDate || '') + '</td></tr>';
   const tx = (t) => '<tr class="clickable" data-edittx="' + esc(t.id) + '"><td class="wide">' + esc(cname(t.clientId) || t.counterparty || t.description || '') + '</td><td>' + money(cashIn(t), { tone: 'actual' }) + '</td><td class="num">' + dLabel(t.date) + '</td></tr>';
   const ld = (l) => '<tr class="clickable" data-lead="' + esc(l.id) + '"><td class="wide">' + esc(l.name || '') + '</td><td>' + esc(arrivalSrc(l)) + '</td><td>' + leadPill(l) + '</td></tr>';
   const tbl = (rows, f, head) => rows.length ? '<div class="scroll"><table><thead><tr>' + head.map((h) => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map(f).join('') + '</tbody></table></div>' : '<p class="empty">אין</p>';
   let title = '', body = '';
-  if (M && /^sign/.test(k)) { const R = k === 'signToday' ? M.signToday : M.signMonth; title = (k === 'signToday' ? 'נחתמו היום' : 'נחתמו מתחילת החודש') + ' · ' + L.division[d]; body = tbl(R, cl, ['לקוח', 'שכ״ט', 'נחתם']); }
-  else if (M && /^col/.test(k)) { const R = M[k]; title = ({ colToday: 'נגבה היום', colWeek: 'נגבה השבוע', colMonth: 'נגבה מתחילת החודש' })[k] + ' · ' + L.division[d]; body = tbl(R, tx, ['ממי', 'סכום', 'תאריך']); }
-  else if (M && k === 'forecast') { title = 'צפי לסגירת חודש · ' + L.division[d]; body = '<p class="hint">נגבה ' + plain(M.got) + ' + צפוי בטוח ' + plain(M.sure) + ' + סביר ' + plain(M.likely) + '</p>' +
+  if (M && /^sign/.test(k)) { const R = k === 'signToday' ? M.signToday : M.signMonth; title = (k === 'signToday' ? 'נחתמו היום' : 'נחתמו מתחילת החודש') + ' · ' + divLb(d); body = tbl(R, cl, ['לקוח', 'שכ״ט', 'נחתם']); }
+  else if (M && /^col/.test(k)) { const R = M[k]; title = ({ colToday: 'נגבה היום', colWeek: 'נגבה השבוע', colMonth: 'נגבה מתחילת החודש' })[k] + ' · ' + divLb(d); body = tbl(R, tx, ['ממי', 'סכום', 'תאריך']); }
+  else if (M && k === 'forecast') { title = 'צפי לסגירת חודש · ' + divLb(d); body = '<p class="hint">נגבה ' + plain(M.got) + ' + צפוי בטוח ' + plain(M.sure) + ' + סביר ' + plain(M.likely) + '</p>' +
     tbl(M.rest, (i) => '<tr' + (i.cid ? ' class="clickable" data-client="' + esc(i.cid) + '"' : '') + '><td class="wide">' + esc(i.label || '') + '</td><td>' + money(i.amount, { tone: i.sure ? 'committed' : 'expected' }) + '</td><td class="num">' + dLabel(i.date) + (i.sure ? ' · בטוח' : '') + '</td></tr>', ['מה', 'סכום', 'מתי']); }
   else if (k === 'leadsIn') { title = 'לידים שנכנסו היום'; body = tbl(D.inToday, ld, ['שם', 'מקור הגעה', 'מצב']); }
   else if (k === 'leadsTouched') { title = 'לידים שטופלו היום'; body = tbl(D.touched, ld, ['שם', 'מקור הגעה', 'מצב']); }
+  else if (/^kind:/.test(key)) { const kk = key.slice(5); title = 'תיקים פתוחים · ' + ((CLIENT_KINDS.find((x) => x[0] === kk) || [])[1] || kk); body = tbl(nlOpenCases().filter((c) => clientKind(c) === kk), cl, ['לקוח', 'שכ״ט', 'נחתם']); }
   else if (/^rep:/.test(key)) { const w = key.slice(4); title = 'טיפל היום — ' + w; body = tbl(D.byRep[w] || [], ld, ['שם', 'מקור הגעה', 'מצב']); }
   drawer(title, body, async () => {}, '', 'סגור');
+}
+/* ══ 🎨 מראה חדש — חלק ב1 (דן 27/12: "שכל העיצובים יהיו תואמים לסשן"): "היום שלי" של דן לפי הקנבס (DeskToday / PhoneToday).
+   רק כש-nlOn() (המתג בהגדרות; כבוי = danTopHtml כמו היום). אותם מספרים של danDayData / dayBoard / האישורים — תצוגה בלבד, שום דבר לא נכתב.
+   סטייה מהקנבס: "מימנתי ללקוחות" לא נבנה (אין היום חישוב כזה במסך) — במקומו "נגבה היום"; "הרמות / אפקטיביות" — אחרי חיבור וויאסנטר. ══ */
+const divLb = (d) => (d === 'all' ? 'כל החברות' : L.division[d] || d);
+const nlAllMoney = (D) => { const A = { d: 'all', signToday: [], signMonth: [], colToday: [], colWeek: [], colMonth: [], got: 0, sure: 0, likely: 0, rest: [] };
+  D.money.forEach((M) => { ['signToday', 'signMonth', 'colToday', 'colWeek', 'colMonth', 'rest'].forEach((k) => A[k].push(...M[k])); A.got = r2(A.got + M.got); A.sure = r2(A.sure + M.sure); A.likely = r2(A.likely + M.likely); }); return A; };
+const NL_KIND_C = { 'פרטית': 'var(--lt-private)', 'נכסים': 'var(--lt-mortgage)', 'עסקים': 'var(--lt-biz)', 'רכב': 'var(--lt-car)' };
+const nlOpenCases = () => live(S.clients).filter(inDiv).filter((c) => c.status === 'open' && c.division !== 'realestate' && !isRejected(c));
+function nlDanTop(x) {
+  const D = danDayData(), seeMoney = S.can('money'); S._dd = D;
+  const A = nlAllMoney(D), key = D.money.length === 1 ? D.money[0].d : 'all';
+  const tgt = S.settings.targets && n(S.settings.targets.monthly) > 0 ? n(S.settings.targets.monthly) : 0, net = ddSum(A.colMonth, (t) => n(t.net));
+  const p = tgt ? Math.max(0, Math.min(100, Math.round(net / tgt * 100))) : 0, C = 2 * Math.PI * 27;
+  const hero = seeMoney ? '<button type="button" class="card nlhero" data-ddrill="' + esc(key) + ':colMonth"><span class="grow"><span class="hint">נכנס החודש · כולל מע״מ</span><b class="nlbig num">' + plain(A.got) + '</b>' +
+      '<small class="hint">' + (tgt ? 'היעד: ' + plain(tgt) + ' לפני מע״מ · נכנס ' + plain(net) : 'יעד חודשי לא הוגדר — לוח בקרה') + '</small></span>' +
+      (tgt ? '<span class="nlringw"><svg class="nlring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27"/><circle class="v" cx="32" cy="32" r="27" style="stroke-dasharray:' + C.toFixed(1) + ';stroke-dashoffset:' + ((1 - p / 100) * C).toFixed(1) + '"/></svg><b class="nlpct num">' + p + '%</b><small class="hint">מהיעד</small></span>' : '') + '</button>' : '';
+  const row = (k, label, val, sub, tone) => '<button type="button" class="nlrow" data-ddrill="' + esc(k) + '"><span class="grow"><span>' + label + '</span>' + (sub ? '<small class="hint">' + sub + '</small>' : '') + '</span><b>' + money(val, { tone }) + '</b></button>';
+  const rows = seeMoney ? '<div class="card nlrows">' + row(key + ':forecast', 'צפוי עד סוף החודש', r2(A.got + A.sure + A.likely), 'בטוח: ' + plain(r2(A.got + A.sure)), 'committed') +
+    row(key + ':signMonth', 'נחתם החודש · שכ״ט לפני מע״מ', ddSum(A.signMonth, (c) => n(c.fee)), A.signMonth.length + ' עסקאות', 'expected') +
+    row(key + ':colToday', 'נגבה היום · כולל מע״מ', ddSum(A.colToday, cashIn), A.colToday.length + ' תקבולים', 'actual') + '</div>' : '';
+  const nDec = danDecCount(), ap = x.apprP || [];
+  const dec = nDec || ap.length ? '<section class="card nlsec"><header><h2>מחכות להחלטה שלך</h2><span class="grow"></span><button class="btn small ghost" data-go="decisions">כל ה-' + (nDec || ap.length) + '</button></header>' +
+    (ap.length ? ap.slice(0, 3).map((a) => '<button type="button" class="nlrow" data-go="decisions"><span class="grow"><span>' + esc(a.label || 'בקשה לאישור') + '</span><small class="hint">' + esc(a.at ? 'מ-' + dLabel(dayOf(a.at)) : '') + '</small></span><span class="btn small">לפתוח</span></button>').join('')
+      : '<button type="button" class="nlrow" data-go="decisions"><span class="grow"><span>🧭 ההחלטות שלי</span><small class="hint">' + nDec + ' פתוחות</small></span><span class="btn small">לפתוח</span></button>') + '</section>' : '';
+  const OC = nlOpenCases(), byK = {}; OC.forEach((c) => { const k = clientKind(c); if (k) byK[k] = (byK[k] || 0) + 1; });
+  const KS = CLIENT_KINDS.filter(([k]) => byK[k]), tot = KS.reduce((a, [k]) => a + byK[k], 0);
+  const types = tot ? '<section class="card nlsec"><header><h2>' + tot + ' תיקים פתוחים, לפי סוג</h2><span class="grow"></span><button class="btn small ghost" data-go="clients">לכל התיקים</button></header>' +
+    '<div class="nlbar" aria-hidden="true">' + KS.map(([k]) => '<i style="flex:' + byK[k] + ';background:' + NL_KIND_C[k] + '"></i>').join('') + '</div>' +
+    '<div class="nlleg">' + KS.map(([k, lb]) => '<button type="button" class="nlleg-i" data-ddrill="kind:' + esc(k) + '"><i style="background:' + NL_KIND_C[k] + '"></i>' + esc(lb) + ' <b class="num">' + byK[k] + '</b></button>').join('') + '</div></section>' : '';
+  const todayT = (x.dueToday || []).slice().sort((a, b) => String(a.time || '99').localeCompare(String(b.time || '99')));
+  const todayC = '<section class="card nlsec"><header><h2>להיום</h2><span class="pill ' + (todayT.length ? 'expected' : 'muted') + '">' + todayT.length + '</span><span class="grow"></span>' + (S.canTask ? '<button class="btn small" data-act="newTask">+ הוספה</button>' : '') + '</header>' +
+    (todayT.length ? todayT.slice(0, 6).map(x.taskRow).join('') + (todayT.length > 6 ? '<button type="button" class="nlrow" data-go="tasks"><span class="grow"><span>ועוד ' + (todayT.length - 6) + ' להיום</span></span><span class="btn small">למשימות</span></button>' : '') : '<p class="empty">אין משימות להיום</p>') + '</section>';
+  const waN = window.__harelServer && typeof waCanApprove === 'function' && waCanApprove() ? waApprovePending().length : 0;
+  const w8 = (go, label, v, tone) => '<button type="button" class="nlrow" ' + go + '><span class="grow"><span>' + label + '</span></span><b class="num nlcnt' + (v && tone ? ' ' + tone : '') + '">' + v + '</b></button>';
+  const wait = '<section class="card nlsec"><header><h2>מחכה לך</h2></header>' + w8('data-go="' + ((x.overdue || []).length ? 'tasks:late' : 'tasks') + '"', 'משימות באיחור', (x.overdue || []).length, 'open') +
+    (waN ? w8('data-tab="wa"', 'הודעות לאישור', waN, 'expected') : '') + w8('data-go="clients"', 'לקוחות לטיפול היום', (x.follow || []).length, 'expected') + '</section>';
+  const reps = Object.entries(D.byRep).sort((a, b) => b[1].length - a[1].length);
+  const team = '<section class="card nlsec"><header><h2>לידים היום</h2></header>' + w8('data-ddrill="leadsIn"', 'נכנסו היום', D.inToday.length, '') + w8('data-ddrill="leadsTouched"', 'טופלו היום', D.touched.length, '') +
+    reps.map(([w, ls]) => w8('data-ddrill="rep:' + esc(w) + '"', 'טיפל היום — ' + esc(w), ls.length, '')).join('') + '</section>';
+  return '<div class="nld"><div>' + hero + rows + dec + types + (x.stagesCard || '') + '</div><div>' + todayC + wait + team + '</div></div>';
 }
 /* תזכורות שחוזרות כל יום עד שמטפלים: חוסר להעברה לקרן, פעימה שעבר מועדה. */
 function dailyReminders(filterFn = () => true, day = today()) {
