@@ -3854,6 +3854,8 @@ function nlWindow(c, k) {
       const how = open ? (fd.how === 'won' ? { status: 'won', approval: 'finished', stage: 'completed', wonAt: c.wonAt || stamp() } : fd.how === 'cancelled' ? { status: 'cancelled', approval: 'cancelled' } : { status: 'rejected', approval: 'rejected' }) : {};
       await save({ ...how, closeKind: 'loss' }, [...(how.status ? ['סטטוס: ' + L.status[how.status]] : []), 'סומן: הסתיים בהפסד (נטו ' + plain(r2(m.collected + m.direct)) + ')']); }, '', 'סמן הפסד'); }
 }
+/* הרשימה האדומה (27/12): "עסקה חדשה" גם לניסים (שותף) ולהדס — מי שעורך לקוחות (S.canClient: מנהלים ושותף) */
+const canNewDeal = () => !!(S.canClient && (S.isOwner || S.isPartner));
 function newLookCard() {
   if (!S.isDan) return '';
   const md = nlMode(), b = (v, t) => '<button data-newlook="' + v + '" aria-pressed="' + (md === v) + '">' + t + '</button>';
@@ -3895,7 +3897,7 @@ function vClient(id) {
       (c.division === 'realestate' ? '' : !cs0 ? '<span class="pill open">חסר מקור</span>' : '<span class="hint">נסגר דרך ' + esc(CLOSE_SRC[cs0.kind] || '') + '</span>') + '<span class="hint grow" style="text-align:end">שינוי ▾</span></summary>' +
       '<div class="row">' + (fo0.needsDan ? '' : needsDanBtn) +
         (w ? sel('cResp', 'אחראי', [['', 'בלי אחראי'], ...(() => { const es = respEntries(c.division || 'finance'); return c.resp && !es.some(([k]) => k === c.resp) ? [...es, [c.resp, L.resp[c.resp] || c.resp]] : es; })()], c.resp || '') + sel('cApproval', 'אישור', Object.entries(L.approval), c.approval || 'pending') + sel('cStage', 'שלב', STAGE_ORDER.filter((k) => !isShortCase(c) || SHORT_STAGE_LBL[k]).map((k) => [k, cStageLbl(c, k)]), c.stage) +
-        sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (S.isOwner && ['won', 'lost', 'cancelled', 'rejected'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (cStageLbl(c) || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + (w && c.division !== 'realestate' ? wiseBtn('client', c) : '') + '</div>' +
+        sel('cStatus', 'סטטוס', Object.entries(L.status), c.status) + '<button class="btn" data-act="editClient">עריכה</button>' + (canNewDeal() && ['won', 'lost', 'cancelled', 'rejected'].includes(c.status) ? '<button class="btn" data-act="newDeal">+ עסקה חדשה ללקוח</button>' : '') : respChip(c.resp) + approvalPill(c) + '<span class="pill committed">' + (cStageLbl(c) || '') + '</span>') + '</div>' + '<div class="row">' + copyBtns('c:' + c.id, true) + (w && c.division !== 'realestate' ? wiseBtn('client', c) : '') + '</div>' +
       closeSrcRow(c) + ((c.history || []).length ? '<div class="hint" style="margin-top:6px">עסקה ' + (c.caseNo || 1) + ' של הלקוח · קודמות: ' + c.history.map((h) => 'עסקה ' + h.no + ' — ' + esc(L.status[h.status] || h.status) + (h.closedAt ? ' ' + dLabel(h.closedAt) : '') + (S.isOwner ? ' · נגבה ' + plain(h.collected) : '')).join(' | ') + '</div>' : '') + '</details>';
   const nextTile = '<div class="nexttile">' + IC('arrow') + '<div class="grow"><small>הצעד הבא</small>' +
       (w ? '<div class="row"><input class="f grow" id="naText" placeholder="מה צריך לקרות עכשיו כדי לסיים את התיק?" value="' + esc(c.nextAction && c.nextAction.text || '') + '" aria-label="הצעד הבא">' +
@@ -19602,7 +19604,7 @@ document.addEventListener('click', async (e) => {
         case 'mailFiles': return mailFilesToDrive(c, (c.emails || []).filter((t) => !isSysMail(t)).map((t) => t.id), false);
         case 'mkFolder': { toast('פותח תיקייה בדרייב…'); const f = await clientFolder(c); toast(f ? 'נפתחה תיקייה בדרייב' : 'לא הצלחתי לפתוח תיקייה בדרייב'); return render(); }
         case 'holdReason': return drawer('למה במדף — ' + c.name, ft('reason', 'למה במדף? (למשל: עד שיהיה ערב)', c.holdReason || ''), async (d) => { const v = String(d.reason || '').trim(); await write('clients/' + c.id, { holdReason: v, updatedAt: stamp() }, 'update'); await logClient(c.id, 'בהשהייה: ' + v); });
-        case 'newDeal': {
+        case 'newDeal': { if (!canNewDeal()) return;
           return drawer('עסקה חדשה — ' + c.name, '<p style="margin:0">לסגור את העסקה הנוכחית להיסטוריה ולפתוח עסקה חדשה באותו כרטיס?</p>', async () => {
           const m = clientMoney(c), no = c.caseNo || 1;
           const snap = { no, product: c.product, service: c.service, status: c.status, stage: c.stage, approval: c.approval, fee: m.fee, collected: m.collected, direct: m.direct, lenders: approvedBy(c), closedAt: today(), installments: c.installments || [], submissions: c.submissions || [], note: c.notes || '' };
