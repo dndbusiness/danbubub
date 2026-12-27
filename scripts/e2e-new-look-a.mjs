@@ -45,7 +45,7 @@ try {
   ok(!(await dan.page.$('#nlTop')) && !!(await dan.page.$('.chname .pill')), 'מתג כבוי (ברירת מחדל): הכרטיס כמו קודם — בלי בלוק חדש, עם הסטטוס הישן')
   // 2. הגדרות ← רק אצלי
   await dan.page.evaluate(() => go('settings')); await dan.page.waitForSelector('#newLookCard', { timeout: 15000 })
-  await dan.page.click('#newLookCard [data-newlook="dan"]'); await dan.page.waitForTimeout(700)
+  await dan.page.click('#newLookCard [data-newlook="dan"]'); await dan.page.waitForFunction(() => S.settings.newLook === 'dan', null, { timeout: 15000 }).catch(() => {}); await dan.page.waitForTimeout(300)
   ok(await dan.page.evaluate(() => S.settings.newLook === 'dan'), 'הגדרות ← 🎨 מראה חדש ← "רק אצלי"')
   const st = async (k) => { await card(dan.page, id(k)); return dan.page.evaluate(() => ({ s: (document.querySelector('#nlState') || {}).dataset?.nlstate, t: (document.querySelector('#nlState') || {}).textContent, miss: (document.querySelector('#nlMiss') || {}).textContent || '' })) }
   const A = await st('a')
