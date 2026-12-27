@@ -12430,9 +12430,68 @@ function leadBill(month, div) {
     (ads[cat] = ads[cat] || { cat, amount: 0, camps: [] }).amount = r2(ads[cat].amount + v); ads[cat].camps.push(c.name); });
   return { sup: Object.values(sup).sort((a, b) => b.cost - a.cost), ads: Object.values(ads), due: billDueOf(month) };
 }
+/* 📄 דוח מרוכז לספק (דן 27/12: "אבינועם — הלידים והעסקאות ממנו ודוח מרוכז, כולל כמה אני צריך לשלם לו").
+   תצוגה בלבד — אותו חישוב של חשבון הלידים לכל חודש (leadBill, כלל 20), אותו שיוך (הספק של הטבלה היום).
+   חבילות — פעם אחת (לא לכל חודש שבו החבילה פעילה). עסקאות — ldrSupValue של "כל התקופה", לפי אותו שיוך. */
+function supStmtData(name, div, upto) {
+  const cur = upto.slice(0, 7), mine = live(S.leads).filter((l) => l.source === 'sheet' && leadDiv(l) === div && srcOfLead(l) && !srcManual(srcOfLead(l)) && supOfSrc(srcOfLead(l)) === name);
+  const pays0 = live(S.leadBills).filter((p) => p.supplier === name && (p.division || 'finance') === div);
+  const ms = [...mine.map(billMonthOf), ...pays0.filter((p) => !p.pkgId).map((p) => p.month)].filter((m) => /^\d{4}-\d{2}$/.test(m || '') && m <= cur).sort();
+  const months = []; if (ms.length) for (let m = ms[0]; m <= cur; m = addMonth(m + '-01').slice(0, 7)) months.push(m);
+  if (monthlySups().includes(name) && !months.length) months.push(cur);
+  const rows = months.map((m) => { const S1 = leadBill(m, div).sup.find((x) => x.name === name);
+    return S1 ? { m, due: billDueOf(m), in: S1.in, credit: S1.credit, billable: S1.billable, charge: S1.charge, paid: S1.paid, bal: r2(S1.charge - S1.paid), cats: Object.values(S1.cats), pays: S1.pays,
+      ids: { in: Object.values(S1.cats).flatMap((r) => (r.ids && r.ids.in) || []), credit: Object.values(S1.cats).flatMap((r) => (r.ids && r.ids.credit) || []), billable: Object.values(S1.cats).flatMap((r) => (r.ids && r.ids.billable) || []) } }
+      : { m, due: billDueOf(m), in: 0, credit: 0, billable: 0, charge: 0, paid: 0, bal: 0, cats: [], pays: [], ids: { in: [], credit: [], billable: [] } }; }).filter((r) => r.in || r.charge || r.paid);
+  const P = leadPkgsOf(name, div), A = P.length ? pkgAssign(P, mine.map((l) => ({ id: l.id, at: dayOf(l.createdAt), credit: isCredit(l) && creditOf(l) !== 'rejected' }))) : { pkgs: [] };
+  const pkgs = A.pkgs.map((st) => { const pk = P.find((x) => x.id === st.id), pp = pays0.filter((p) => p.pkgId === pk.id), paid = r2(pp.reduce((a, p) => a + n(p.amount), 0)), M = pkgMoney(pk, st, paid);
+    return { pk, st, M, paid, total: r2(pk.leads * pk.price), left: r2(n(M.advLeft) + n(M.finLeft)) }; });
+  const sum = (A1, k) => r2(A1.reduce((a, r) => a + n(r[k]), 0));
+  const T = { in: sum(rows, 'in'), credit: sum(rows, 'credit'), billable: sum(rows, 'billable'), charge: sum(rows, 'charge'), paid: sum(rows, 'paid'), pkgTotal: sum(pkgs, 'total'), pkgPaid: sum(pkgs, 'paid'), pkgLeft: sum(pkgs, 'left') };
+  T.bal = r2(T.charge - T.paid); T.owe = r2(T.bal + T.pkgLeft);
+  T.dueNow = r2(rows.filter((r) => r.due <= upto).reduce((a, r) => a + r.bal, 0) + pkgs.reduce((a, x) => a + n(x.M.dueNow), 0));
+  return { rows, pkgs, T, mine };
+}
+function supStatement(name, div) {
+  const t0 = today(), X = supStmtData(name, div, t0), T = X.T, ids = (S._billIds = {}), drill = (key, title, list) => { ids[key] = { title, list }; return '<button class="xlink num" data-billdrill="' + esc(key) + '">' + list.length + '</button>'; };
+  /* עסקאות מהלידים — אותו שיוך כמו החשבון (הספק של הטבלה היום) */
+  const LS = live(S.leads).filter((l) => leadDiv(l) === div && !l.dupOf), originOf = new Map();
+  [...LS].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach((l) => { if (l.clientId && !originOf.has(l.clientId)) originOf.set(l.clientId, l.id); });
+  const SV = ldrSupValue({ from: '2000-01-01', to: t0, leads: LS.map((l) => ({ id: l.id, day: dayOf(l.createdAt), sup: leadSupNow(l), product: leadType(l) || '', credit: isCredit(l) })),
+    clients: live(S.clients).filter((c) => (c.division || 'finance') === div).map((c) => { const m = clientMoney(c), oid = (c.leadId && S.leads.has(c.leadId) && !(S.leads.get(c.leadId) || {}).dupOf) ? c.leadId : originOf.get(c.id) || null;
+      return { id: c.id, originLeadId: oid, fee: m.fee, collected: m.collected, open: r2(m.open + m.shelf), signDay: c.signDate || (c.stage !== 'prospect' ? dayOf(c.createdAt) : null), status: c.status, stage: c.stage, product: clientKind(c) }; }) });
+  const V = SV.rows.find((r) => r.k === name);
+  /* לידים שנכנסו מהספק הזה ושויכו היום לספק אחר (שינוי ספק של טבלה) — לא נספרים בחשבון שלו */
+  const away = LS.filter((l) => leadSupOrig(l) === name && leadSupNow(l) !== name), awayTo = {}; away.forEach((l) => { const k = leadSupNow(l); awayTo[k] = (awayTo[k] || 0) + 1; });
+  const into = LS.filter((l) => leadSupNow(l) === name && leadSupOrig(l) !== name);
+  const kpi = (lbl, v, sub, tone) => '<div class="kpi"><small>' + lbl + '</small><b class="num">' + money(v, tone ? { tone } : undefined) + '</b>' + (sub ? '<span class="hint">' + sub + '</span>' : '') + '</div>';
+  const head = '<div class="row" style="align-items:center;margin-bottom:8px;gap:8px"><button class="btn small ghost" data-supstmt="">← חשבון לידים</button><h2 class="grow" style="margin:0">📄 דוח מרוכז — ' + esc(name) + ' · ' + esc(L.division[div]) + '</h2><button class="btn small ghost" data-act="supPrint">🖨 הדפסה</button></div>' +
+    '<p class="hint" style="margin:0 0 10px">כל החודשים, אותו חישוב של חשבון הלידים: לפי ליד — לזיכוי לא מחויב, תשלום עד ה-10 בחודש שאחרי; חבילות — פעם אחת, 50% בתחילה ו-50% בסוף. הספק של כל ליד = הספק של הטבלה היום. נכון ל-' + dLabel(t0) + '.</p>';
+  const warn = away.length ? '<p class="pill open" style="display:block;white-space:normal;margin:0 0 10px">⚠ ' + drill('away', 'נכנסו מ' + name + ' ושויכו היום לספק אחר', away.map((l) => l.id)) + ' לידים נכנסו מ' + esc(name) + ' ושויכו היום ל' + Object.entries(awayTo).map(([k, v]) => esc(k) + ' (' + v + ')').join(', ') + ' — לא נספרים כאן. השיוך נקבע בהגדרות ← טבלאות לידים ← "הספק של כל טבלה".</p>' : '';
+  const warn2 = into.length ? '<p class="hint" style="margin:0 0 10px">' + drill('into', 'שויכו ל' + name + ' ונכנסו מספק אחר', into.map((l) => l.id)) + ' לידים נכנסו מספק אחר ושויכו היום ל' + esc(name) + ' — נספרים כאן.</p>' : '';
+  const kpis = '<div class="kpis">' + kpi('נשאר לשלם — הכל', Math.max(0, T.owe), T.owe < 0 ? 'יתרת זכות ' + plain(-T.owe) : 'לפי ליד ' + plain(Math.max(0, T.bal)) + (T.pkgLeft ? ' + חבילות ' + plain(T.pkgLeft) : ''), T.owe > 0 ? 'open' : 'actual') +
+    kpi('לתשלום עכשיו (המועד עבר)', Math.max(0, T.dueNow), '', T.dueNow > 0 ? 'open' : 'actual') + kpi('חויב עד היום', r2(T.charge + T.pkgTotal), T.pkgTotal ? 'לפי ליד ' + plain(T.charge) + ' · חבילות ' + plain(T.pkgTotal) : '') + kpi('שולם עד היום', r2(T.paid + T.pkgPaid), '', 'actual') + '</div>';
+  const tbl = X.rows.length ? '<section class="card"><header><h2>לפי חודש — לפי ליד</h2></header><div class="scroll"><table><thead><tr><th>חודש</th><th>לידים</th><th>לזיכוי</th><th>לחיוב</th><th>חיוב</th><th>שולם</th><th>יתרה</th><th>מועד</th></tr></thead><tbody>' +
+    X.rows.map((r) => '<tr><td class="wide"><button class="xlink" data-supstmtm="' + r.m + '">' + esc(mLabel(r.m)) + '</button></td><td>' + drill(r.m + '|in', name + ' · ' + mLabel(r.m) + ' · נכנסו', r.ids.in) + '</td><td>' + drill(r.m + '|cr', name + ' · ' + mLabel(r.m) + ' · לזיכוי', r.ids.credit) + '</td><td>' + drill(r.m + '|bl', name + ' · ' + mLabel(r.m) + ' · לחיוב', r.ids.billable) + '</td><td>' + money(r.charge) + '</td><td>' + money(r.paid, { tone: 'actual' }) + '</td><td>' + money(r.bal, { tone: r.bal > 0 ? (r.due <= t0 ? 'open' : 'committed') : 'actual' }) + '</td><td class="num">' + dLabel(r.due) + '</td></tr>').join('') +
+    '<tr class="tot"><td>סה״כ</td><td class="num">' + T.in + '</td><td class="num">' + T.credit + '</td><td class="num">' + T.billable + '</td><td><b>' + money(T.charge) + '</b></td><td><b>' + money(T.paid, { tone: 'actual' }) + '</b></td><td><b>' + money(T.bal, { tone: T.bal > 0 ? 'open' : 'actual' }) + '</b></td><td></td></tr></tbody></table></div>' +
+    '<p class="hint" style="margin:6px 0 0">לחיצה על חודש = החשבון של אותו חודש (מחירים, קטגוריות ותשלומים). תשלום נרשם בחודש שעליו שולם.</p></section>' : '<p class="empty">אין לידים בתשלום לליד מ' + esc(name) + '.</p>';
+  const pk = X.pkgs.length ? '<section class="card"><header><h2>חבילות</h2></header><div class="scroll"><table><thead><tr><th>חבילה</th><th>לידים טובים</th><th>סכום</th><th>שולם</th><th>נשאר</th></tr></thead><tbody>' +
+    X.pkgs.map((x, i) => '<tr><td class="wide">מ-' + dLabel(x.pk.start) + ' · ' + x.pk.leads + ' × ' + plain(x.pk.price) + (x.st.done ? ' · הסתיימה ' + dLabel(x.st.doneAt) : ' · פעילה') + '</td><td>' + drill('pk' + i, name + ' · חבילה מ-' + dLabel(x.pk.start), x.st.good) + ' / ' + x.pk.leads + '</td><td>' + money(x.total) + '</td><td>' + money(x.paid, { tone: 'actual' }) + '</td><td>' + money(x.left, { tone: x.left > 0 ? 'open' : 'actual' }) + '</td></tr>').join('') +
+    '</tbody></table></div></section>' : '';
+  const deals = V ? '<section class="card"><header><h2>עסקאות מהלידים של ' + esc(name) + '</h2><span class="hint">כל התקופה</span></header><div class="kpis">' +
+    '<div class="kpi"><small>לידים</small><b class="num">' + drill('vl', name + ' · כל הלידים', V.ids) + '</b><span class="hint">' + V.credit + ' פסולים / לזיכוי</span></div>' +
+    '<div class="kpi"><small>עסקאות</small><b class="num">' + V.deals + '</b><span class="hint">יחס המרה ' + V.conv + '%</span></div>' + kpi('שווי (שכ״ט)', V.fee) + kpi('נגבה בפועל', V.collected, 'פתוח ' + plain(V.open), 'actual') + '</div>' +
+    (V.dealIds.length ? '<div class="scroll"><table><thead><tr><th>לקוח</th><th>סוג</th><th>שכ״ט</th><th>נגבה</th></tr></thead><tbody>' + V.dealIds.map((id) => S.clients.get(id)).filter(Boolean).map((c) => { const m = clientMoney(c);
+      return '<tr><td class="wide"><button class="xlink" data-client="' + esc(c.id) + '">' + esc(c.name || '—') + '</button></td><td>' + esc(clientKind(c)) + '</td><td>' + money(m.fee) + '</td><td>' + money(m.collected, { tone: 'actual' }) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+    '<p class="hint" style="margin:6px 0 0">עסקה = לקוח שנפתח מליד של ' + esc(name) + ' וחתם (לא בוטל), פעם אחת. אותו חישוב של "כמה כל ספק שווה" בדוח לידים ועסקאות.</p></section>' : '';
+  return head + warn + warn2 + kpis + tbl + pk + deals;
+}
 function vLeadBill(div) {
   if (!(S.isOwner && S.can('money'))) return '<p class="empty">חשבון הלידים — לבעלים בלבד.</p>';
-  const t0 = today(), cur = t0.slice(0, 7), months = Array.from({ length: 6 }, (_, i) => addMonths(cur + '-01', -i).slice(0, 7)), m = S.f.billM && months.includes(S.f.billM) ? S.f.billM : cur;
+  if (S.f.supStmt) return supStatement(S.f.supStmt, div);
+  const t0 = today(), cur = t0.slice(0, 7), months = Array.from({ length: 6 }, (_, i) => addMonths(cur + '-01', -i).slice(0, 7));
+  /* חודש ישן מהדוח המרוכז — נוסף לבורר */ if (/^\d{4}-\d{2}$/.test(S.f.billM || '') && S.f.billM < months[5]) months.push(S.f.billM);
+  const m = S.f.billM && months.includes(S.f.billM) ? S.f.billM : cur;
   const B = leadBill(m, div), C = convMonth(m, m === cur ? t0 : null), ids = (S._billIds = {}), drill = (key, title, list) => { ids[key] = { title, list }; return '<button class="xlink num" data-billdrill="' + esc(key) + '">' + list.length + '</button>'; };
   const sel = '<div class="seg" role="group" aria-label="חודש">' + months.slice().reverse().map((x) => '<button data-billm="' + x + '" aria-pressed="' + (x === m) + '">' + esc(mLabel(x)) + '</button>').join('') + '</div>';
   const supCards = B.sup.map((S1) => { const pkNow = r2(S1.pkgs.reduce((a, x) => a + x.M.dueNow, 0)), due0 = r2(Math.max(0, S1.due) + pkNow);
@@ -12440,7 +12499,7 @@ function vLeadBill(div) {
     const w = S.canWrite, hasCats = Object.keys(S1.cats).length || S1.pays.length;
     return '<section class="card"><header><h2>' + esc(S1.name) + '</h2><span class="pill ' + st[0] + '">' + st[1] + '</span>' + (m === cur ? '<span class="hint">החודש עוד לא נסגר — נכון להיום</span>' : '') + '<span class="grow"></span>' +
       (w ? '<button class="btn small ghost" data-leadprice="' + esc(S1.name) + '" title="מחיר לליד מחודש מסוים — חודשים קודמים נשארים במחיר הישן">מחיר לליד: ' + plain(termsPrice(leadTermsOf(S1.name), m, 0) || n((paidSrc() || {}).costPerLead)) + '</button><button class="btn small" data-pkgnew="' + esc(S1.name) + '">+ חבילה</button>' : '') +
-      (w && hasCats ? '<button class="btn small" data-billpay="' + esc(S1.name) + '">+ תשלום על החשבון</button>' : '') + '</header>' +
+      (w && hasCats ? '<button class="btn small" data-billpay="' + esc(S1.name) + '">+ תשלום על החשבון</button>' : '') + '<button class="btn small ghost" data-supstmt="' + esc(S1.name) + '" title="כל החודשים: לידים, זיכויים, חיוב, תשלומים, יתרה ועסקאות">📄 דוח מרוכז</button></header>' +
       S1.pkgs.map((x) => pkgCard(S1.name, x, drill)).join('') +
       (S1.extra && S1.extra.length ? '<p class="hint" style="color:var(--open);margin:6px 0">' + drill(S1.name + '|extra', S1.name + ' · מעבר לחבילות', S1.extra) + ' לידים נכנסו אחרי שכל החבילות התמלאו — לפתוח חבילה חדשה (+ חבילה), והם ייכנסו אליה.</p>' : '') +
       (!hasCats ? '' : (S1.pkgs.length ? '<h3 class="sec">לפי ליד (לפני החבילה)</h3>' : '') +
@@ -18757,6 +18816,8 @@ document.addEventListener('click', async (e) => {
     if (d.convm) { const cur = S.f.convMonth || today().slice(0, 7), nx = addMonths(cur + '-01', +d.convm).slice(0, 7); S.f.convMonth = nx > today().slice(0, 7) ? today().slice(0, 7) : nx; S.f.convOpen = true; return render(); }
     if (d.convdrill) return convDrill(d.convdrill);
     if (d.billm) { S.f.billM = d.billm; return render(); }
+    if (d.supstmt !== undefined) { S.f.supStmt = d.supstmt || null; window.scrollTo(0, 0); return render(); }
+    if (d.supstmtm) { S.f.supStmt = null; S.f.billM = d.supstmtm; return render(); }
     if (d.billpay) return billPayForm(d.billpay, screenDiv('mktDiv'));
     if (d.pkgnew) return pkgForm(d.pkgnew, screenDiv('mktDiv'));
     if (d.pkgedit) return pkgForm(null, screenDiv('mktDiv'), d.pkgedit);
@@ -19247,6 +19308,7 @@ document.addEventListener('click', async (e) => {
         case 'nlClTable': S.f.clTable = !S.f.clTable; return render();
         case 'qlCopy': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); return copyText(qlText(l, st, qlQuote({ ...st, vatRate: VATR() })), 'ההודעה הועתקה'); }
         case 'qlStep': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); st.months = Math.max(1, Math.min(96, n(st.months) + n(d.qlstep))); S.f.qlOpen = l.id; return render(); }
+        case 'supPrint': return window.print();
         case 'nlTaskTable': S.f.nlTaskTable = true; return render();
         case 'nlTaskList': S.f.nlTaskTable = false; return render();
         case 'nlNext': S.f.nlNext = (S.f.nlNext || 0) + 1; return render();
