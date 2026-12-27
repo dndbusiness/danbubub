@@ -3949,7 +3949,7 @@ function vClient(id) {
       (S.canTask ? '<button class="btn small" data-cjump="cLog" data-cfocus="noteText">📝 יומן</button><button class="btn small" data-act="newTask">+ משימה</button>' : '') + '</div>' +
       '<nav class="cjumps">' + jumps.map(([k, t]) => '<button type="button" class="chip" data-cjump="' + k + '">' + t + '</button>').join('') + '</nav></div>';
   const nl0 = nlOn() && c.division !== 'realestate';
-  return head + (nl0 ? nlBlock(c, m, lead) + procCard(c) : '') + clientPins(c) + needsDanTop + '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>' + caseSummaryCard(c) + fundCard(c, w) + (nl0 ? '' : procCard(c)) + tasksCard + tiles + mgmt + clientTools(c, w) +
+  return head + (nl0 ? nlBlock(c, m, lead) + procCard(c) + clientSim(c) : '') + clientPins(c) + needsDanTop + '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>' + caseSummaryCard(c) + fundCard(c, w) + (nl0 ? '' : procCard(c)) + tasksCard + tiles + mgmt + clientTools(c, w) +
     '<div class="grid2">' +
       '<div style="display:flex;flex-direction:column;gap:16px">' +
 
@@ -10766,8 +10766,17 @@ function qlQuote(x) {
 }
 /* QL-END */
 const qlM = (v) => (v < 0 ? '−' : '') + Math.abs(v).toLocaleString('he-IL', { minimumFractionDigits: Math.abs(v) % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' ₪';
+/* דן 27/12: "למה לא נפתח בכרטיס לקוח המחשבון שביקשתי" — אותו סימולטור גם בכרטיס לקוח "פרטית". יש ליד — אותו ליד (אותם ערכים, האחוז מההסכם שלו);
+   אין ליד — רשומה זמנית לתצוגה בלבד (c:<id>), הסכום מ"הכר את הלקוח". לא נשמר בשום מקום */
+const qlRec = (id) => S.leads.get(id) || (String(id).startsWith('c:') && S.clients.get(String(id).slice(2)) ? qlClientRec(S.clients.get(String(id).slice(2))) : null);
+function qlClientRec(c) { return { id: 'c:' + c.id, name: c.name, signSnap: {}, _client: c.id }; }
+function clientSim(c) {
+  if (!nlOn() || !S.canClient || clientKind(c) !== 'פרטית') return '';
+  const l = c.leadId && S.leads.get(c.leadId); return nlSim(l || qlClientRec(c));
+}
 function qlState(l) {
   const F = (S.f.ql = S.f.ql || {}); if (F[l.id]) return F[l.id];
+  if (l._client) { const ix = S.intakes.get(l._client), c0 = S.clients.get(l._client) || {}; return (F[l.id] = { loan: n(ix && ix.request && ix.request.amount) || n(c0.amount) || 0, feePct: 10, ratePct: 9, btbPct: 8, months: 96, feeFrom: '' }); }
   const snaps = Object.values(l.signSnap || {}).filter((s) => s && n(s.feePct) > 0).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   return (F[l.id] = { loan: n(leadFacts(l).amount) || 0, feePct: snaps.length ? n(snaps[0].feePct) : 10, ratePct: 9, btbPct: 8, months: 96, feeFrom: snaps.length ? 'agreement' : '' });
 }
@@ -10796,7 +10805,7 @@ function nlSim(l) {
     '<label class="fl">מספר חודשים — עד 96<span class="qlin qlstep"><button type="button" class="btn small" data-act="qlStep" data-ql="' + esc(l.id) + '" data-qlstep="-12" aria-label="פחות 12 חודשים">−</button><input class="f num" inputmode="numeric" dir="ltr" data-qlsim="months" data-ql="' + esc(l.id) + '" value="' + st.months + '"><button type="button" class="btn small" data-act="qlStep" data-ql="' + esc(l.id) + '" data-qlstep="12" aria-label="עוד 12 חודשים">+</button></span></label></div>' +
     '<div id="qlOut">' + qlOut(l) + '</div></details>';
 }
-document.addEventListener('input', (e) => { const el = e.target, k = el && el.dataset && el.dataset.qlsim; if (!k) return; const l = S.leads.get(el.dataset.ql); if (!l) return;
+document.addEventListener('input', (e) => { const el = e.target, k = el && el.dataset && el.dataset.qlsim; if (!k) return; const l = qlRec(el.dataset.ql); if (!l) return;
   const st = qlState(l); st[k] = Math.max(0, n(String(el.value).replace(/[^\d.]/g, ''))); if (k === 'feePct') st.feeFrom = ''; const o = document.getElementById('qlOut'); if (o) o.innerHTML = qlOut(l); });
 /* פתוח / סגור — לפי לחיצה על השורה (לא toggle: הוא נורה גם כשהמסך מצויר מחדש) */
 document.addEventListener('click', (e) => { const s = e.target && e.target.closest && e.target.closest('#qlSim > summary'); if (!s) return; const d = s.parentElement; S.f.qlOpen = d.open ? null : d.dataset.qlopen; }, true);
@@ -19641,8 +19650,8 @@ document.addEventListener('click', async (e) => {
           await write('settings/main', { mortCollect: on ? today() : null }, 'update'); toast(on ? 'שלב הגבייה הופעל' : 'שלב הגבייה כובה'); return render(); }
         case 'tmOn': if (!S.isDan || S.settings.teamMetricsFrom) return; await write('settings/main', { teamMetricsFrom: today() }, 'update'); toast('המדידה הופעלה מהיום'); return render();
         case 'nlClTable': S.f.clTable = !S.f.clTable; return render();
-        case 'qlCopy': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); return copyText(qlText(l, st, qlQuote({ ...st, vatRate: VATR() })), 'ההודעה הועתקה'); }
-        case 'qlStep': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); st.months = Math.max(1, Math.min(96, n(st.months) + n(d.qlstep))); S.f.qlOpen = l.id; return render(); }
+        case 'qlCopy': { const l = qlRec(d.ql); if (!l) return; const st = qlState(l); return copyText(qlText(l, st, qlQuote({ ...st, vatRate: VATR() })), 'ההודעה הועתקה'); }
+        case 'qlStep': { const l = qlRec(d.ql); if (!l) return; const st = qlState(l); st.months = Math.max(1, Math.min(96, n(st.months) + n(d.qlstep))); S.f.qlOpen = l.id; return render(); }
         case 'supPrint': return window.print();
         case 'nlTaskTable': S.f.nlTaskTable = true; return render();
         case 'nlTaskList': S.f.nlTaskTable = false; return render();
