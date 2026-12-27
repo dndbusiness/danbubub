@@ -54,7 +54,8 @@ try {
   assert(r.signed === 2 && r.signRate === 40 && r.paying === 1 && r.payRate === 20, 'נחתמו 2 (40%) · שילמו 1 (20%)')
   assert(r.fee === 24000 && r.collected === 4000 && r.open === 20000, 'שווי שנחתם 24,000 · נגבה 4,000 · פתוח 20,000')
   assert(r.cost === 500 && r.perLead === 83.33 && r.perSigned === 250 && r.perPaying === 500, 'עלות 500 (5 × 100, לזיכוי לא) · לליד 83.33 · ללקוח שחתם 250 · ללקוח משלם 500')
-  assert(r.net === r2n(4000 - 500 - r.comm) && r.multiple === 8, 'נטו = נגבה − עלות − עמלות · מכפיל ×8')
+  assert(r.all === r2n(500 + r.comm + r.hours) && r.net === r2n(4000 - r.all) && r.netPot === r2n(24000 - r.all), 'הוצאה כוללת = לידים + עמלות + שעות · נטו בפועל = נגבה − הוצאה · נטו פוטנציאל = שווי − הוצאה')
+  assert(r.leadMultiple === 8, 'מכפיל על עלות הלידים בלבד ×8 (4,000 ÷ 500)')
   const ks = Object.fromEntries(r.kinds.map((k) => [k[0], k]))
   assert(ks.small && ks.small[2] === 1 && ks.small[3] === 4000 && ks.prop && ks.prop[2] === 1 && ks.prop[3] === 20000, 'קטנות / נכס: פרטית 4,000 · נכס 20,000 (הסוג מהתיק)')
   const main = await txt('main')
@@ -80,6 +81,10 @@ try {
       assert(await page.evaluate((w) => document.documentElement.scrollWidth <= w + 2, w), w + 'px ' + (sup ? 'פירוט' : 'השוואה') + ' — בלי גלילה לרוחב')
       if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/worth-' + (sup ? 'd' : 't') + '-' + w + '.png', fullPage: true }) }
   }
+  step('הספק של טבלה — רק דן והדס (דן 27/12: "הדס כן, רמי לא")')
+  const gate = await page.evaluate(() => { const o = { isDan: S.isDan, role: S.role }, r = {}; for (const [d, role] of [[false, 'center'], [false, 'admin'], [false, 'partner'], [true, 'owner']]) { S.isDan = d; S.role = role; r[role] = canSetSrcSup() } S.isDan = o.isDan; S.role = o.role; return r })
+  assert(gate.owner && gate.admin && !gate.center && !gate.partner, 'דן והדס — כן · רמי (מוקד) וניסים — לא')
+  assert(await page.evaluate(() => { const o = { isDan: S.isDan, role: S.role }, run = () => { try { return leadSheetCard() } catch (e) { return 'ERR ' + e.message } }; const dan = run(); S.isDan = false; S.role = 'center'; const rami = run(); S.isDan = o.isDan; S.role = o.role; return /data-srcsup/.test(dan) && !/data-srcsup/.test(rami) }), 'בורר "הספק של כל טבלה" — אצל דן כן, אצל רמי לא')
   assert(await snap() === snap0, 'הצפייה לא שינתה אף רשומה')
   await page.click('[data-swsup=""]'); await page.waitForTimeout(200); await page.click('[data-supworth=""]'); await page.waitForTimeout(300)
   assert(await page.evaluate(() => !S.f.supWorth && !!document.querySelector('[data-supworth="1"]')), '"← חשבון לידים" חוזר')
