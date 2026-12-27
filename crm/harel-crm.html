@@ -877,6 +877,14 @@ body.add-open #qadd { border-radius: 26px 26px 0 0; }
 #qadd button { border-radius: var(--radius-tile); transition: border-color var(--t-fast), background var(--t-fast), transform .12s ease; }
 #qadd button:hover { border-color: var(--brand-strong); background: var(--brand-soft); }
 #qadd button:active { transform: scale(.98); }
+/* הרשימה האדומה (27/12): הקוביות הישנות בראש לקוחות ומשימות — במראה החדש שורה אחת דחוסה; אותם מספרים ואותה לחיצה לפירוט. "▦ ריבועים" מחזיר */
+.nlsq { display: flex !important; flex-wrap: wrap; gap: 8px; }
+.nlsq > .kpi { flex: 1 1 140px; display: flex !important; flex-direction: row !important; align-items: baseline; gap: 8px; padding: 8px 12px !important; min-height: 0 !important; height: auto !important; border-radius: 12px; }
+@media (max-width: 767px) { .nlsq > .kpi { flex-basis: calc(50% - 4px); } }
+.nlsq > .kpi h3 { margin: 0; font-size: 13px; flex: 1; }
+.nlsq > .kpi .v { font-size: 18px !important; line-height: 1.2; }
+.nlsq > .kpi .hint { display: none; }
+.nlsqt { margin: 0 0 6px; }
 @media (min-width: 768px) { body.add-open #qadd { border-radius: var(--radius-card); } body.add-open::after { background: var(--scrim); } }
 
 /* ── מגע: גם צ׳יפים וחיפוש 40px לפחות (כפתורים ושדות — 44px ומעלה) ── */
@@ -3587,7 +3595,7 @@ function vClientBoard(all) {
   const notOk = mineC.filter((c) => c.status !== 'cancelled' && ['pending', 'waiting_guarantor', 'rejected'].includes(c.approval));
   const tile = (n0, label, tone, key, sub = '') => '<button class="card kpi click" style="text-align:start;border-inline-start:4px solid var(--' + tone + ')" data-clboard="' + esc(key + '|' + who) + '"><h3>' + esc(label) + '</h3><span class="v num m ' + (n0 ? tone : 'muted') + '">' + n0 + '</span>' + (sub ? '<span class="hint">' + sub + '</span>' : '') + '</button>';
   return (ppl.length ? '<div class="seg" role="group" aria-label="אחראי" style="margin:0 0 12px;flex-wrap:wrap"><button data-clwho="" aria-pressed="' + !who + '">כולם</button>' + ppl.map(([k, v]) => '<button data-clwho="' + esc(k) + '" aria-pressed="' + (who === k) + '">' + esc(v) + ' <span class="hint">' + all.filter((c) => c.resp === k && c.status === 'open').length + '</span></button>').join('') + '</div>' : '') +
-    '<div class="grid4" style="margin-bottom:16px">' + tile(dan.length, 'לאישור דן', 'open', 'dan', dan.length ? 'לחיצה — לפי השלבים' : 'אין ממתינים') + tile(stuck.length, 'תקועים 3 ימי עבודה', 'open', 'stuck') +
+    sqToggle() + '<div class="grid4' + sqCls() + '" style="margin-bottom:16px">' + tile(dan.length, 'לאישור דן', 'open', 'dan', dan.length ? 'לחיצה — לפי השלבים' : 'אין ממתינים') + tile(stuck.length, 'תקועים 3 ימי עבודה', 'open', 'stuck') +
       tile(notOk.length, 'לא אושרו עדיין', 'expected', 'notok') + tile(open.length, 'תיקים פתוחים', 'committed', '') + '</div>' +
     '<section><div class="row"><h2 class="grow">לפי שלב' + (who ? ' · ' + esc((ppl.find(([k]) => k === who) || [])[1] || '') : '') + '</h2><span class="hint">תיקים פתוחים (בלי המדף)</span></div><div class="grid4" style="margin-top:8px">' +
       STAGE_ORDER.map((k) => { const g = open.filter((c) => (c.stage || '') === k), d2 = g.filter((c) => (fileOf(c.id) || {}).needsDan).length;
@@ -4690,13 +4698,16 @@ const PRIO_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 const TASK_BUCKET = { late: 'באיחור', urgent: 'דחופות', later: 'לטיפול בהמשך', low: 'לא דחוף', today: 'להיום', week: 'השבוע' };
 const taskBucketOf = (t) => ['urgent', 'high'].includes(t.priority) ? 'urgent' : t.priority === 'low' ? 'low' : 'later';
 const byUrgency = (t0) => (a, b) => (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2) || (b.due && b.due < t0 ? 1 : 0) - (a.due && a.due < t0 ? 1 : 0) || String(a.due || '9999').localeCompare(String(b.due || '9999')) || String(a.time || '99').localeCompare(String(b.time || '99'));
+/* במראה החדש הקוביות בראש לקוחות ומשימות דחוסות לשורה (S.f.sqBig = "▦ ריבועים", לפי המכשיר) */
+const sqCls = () => nlOn() && !S.f.sqBig ? ' nlsq' : '';
+const sqToggle = () => nlOn() ? '<div class="row nlsqt"><span class="grow"></span><button class="btn small ghost" data-act="sqBig">' + (S.f.sqBig ? '☰ בשורה אחת' : '▦ ריבועים') + '</button></div>' : '';
 function taskTiles(all) {
   const t0 = today(), wk = addDays(t0, 7), open = all.filter((t) => t.status !== 'done' && (!S.f.taskWho || taskResp(t) === S.f.taskWho));
   const B = { late: open.filter((t) => t.due && t.due < t0), urgent: open.filter((t) => taskBucketOf(t) === 'urgent'), later: open.filter((t) => taskBucketOf(t) === 'later'), low: open.filter((t) => taskBucketOf(t) === 'low'), today: open.filter((t) => t.due === t0), week: open.filter((t) => t.due && t.due >= t0 && t.due <= wk) };
   const tone = { late: 'open', urgent: 'p-urgent', later: 'p-normal', low: 'p-low', today: 'committed', week: 'committed' };
   const ppl = ownTasksOnly() ? [] : [...new Set(all.filter((t) => t.status !== 'done').map(taskResp).filter(Boolean))].filter((k) => { const pd = PERSON_DIVS(k); return !pd || pd.some(canSeeDiv); });
   return (ppl.length > 1 ? '<div class="seg" role="group" aria-label="של מי" style="margin:0 0 10px;flex-wrap:wrap"><button data-taskwho="" aria-pressed="' + !S.f.taskWho + '">כולם</button>' + ppl.map((k) => '<button data-taskwho="' + esc(k) + '" aria-pressed="' + (S.f.taskWho === k) + '">' + esc(L.resp[k] || (staff().find((p) => p.key === k) || {}).label || k) + '</button>').join('') + '</div>' : '') +
-    '<div class="grid4 ttiles" style="margin-bottom:14px">' + Object.keys(TASK_BUCKET).map((k) => '<button class="card kpi click" style="text-align:start;border-inline-start:4px solid var(--' + tone[k] + ')' + (S.f.taskView === 'bucket' && S.f.taskBucket === k ? ';outline:2px solid var(--' + tone[k] + ')' : '') + '" data-taskbucket="' + k + '"><h3>' + TASK_BUCKET[k] + '</h3><span class="v num m ' + (B[k].length ? tone[k] : 'muted') + '">' + B[k].length + '</span>' + (k === 'urgent' && B.late.filter((t) => taskBucketOf(t) === 'urgent').length ? '<span class="hint">' + B.late.filter((t) => taskBucketOf(t) === 'urgent').length + ' מהן באיחור</span>' : '') + '</button>').join('') + '</div>';
+    sqToggle() + '<div class="grid4 ttiles' + sqCls() + '" style="margin-bottom:14px">' + Object.keys(TASK_BUCKET).map((k) => '<button class="card kpi click" style="text-align:start;border-inline-start:4px solid var(--' + tone[k] + ')' + (S.f.taskView === 'bucket' && S.f.taskBucket === k ? ';outline:2px solid var(--' + tone[k] + ')' : '') + '" data-taskbucket="' + k + '"><h3>' + TASK_BUCKET[k] + '</h3><span class="v num m ' + (B[k].length ? tone[k] : 'muted') + '">' + B[k].length + '</span>' + (k === 'urgent' && B.late.filter((t) => taskBucketOf(t) === 'urgent').length ? '<span class="hint">' + B.late.filter((t) => taskBucketOf(t) === 'urgent').length + ' מהן באיחור</span>' : '') + '</button>').join('') + '</div>';
 }
 /* דן 18/12 (המלצה 2): כמה ימים באיחור → רמה. רק תצוגה — התאריך והמשימה לא משתנים */
 function lateTier(due, t0) {
@@ -18741,7 +18752,7 @@ function render() {
   if (locked) { $('main').innerHTML = invBrand(vLock()); const pw = $('lockFormPw'); if (pw) pw.focus(); return; }
   if (hideT.includes(S.view.tab) && !(['client', 'intake'].includes(S.view.tab) && S.can('clients')) && !(S.view.tab === 'lead' && S.can('leads'))) S.view.tab = 'day';
   applyBrand();
-  document.body.classList.toggle('bn-money', S.can('money')); document.body.classList.toggle('bn-priv', S.can('private'));
+  document.body.classList.toggle('bn-money', S.can('money')); document.body.classList.toggle('bn-priv', S.can('private') && !nlOn()); /* ע5 (27/12): במראה החדש פרייבט תחת "עוד", לא בסרגל התחתון */
   const V = { day: () => (S.isDan && !S.f.dayClassic ? '' : approvalsCard() + myDecisionsCard()) + vDay(), decisions: vDecisions, home: vHome, clients: vClients, client: () => vClient(S.view.clientId), leads: () => leadSyncBanner() + vLeads(), lead: () => vLead(S.view.clientId), intake: () => vIntake(S.view.clientId), tasks: vTasks, money: vMoney, books: vBooks, private: vPrivate, marketing: vMarketing, lenders: vLendersTab, wa: vWaTop, forms: vForms, pdfedit: vPdfEdit, acct: vAcct, service: () => (svcOn() ? vService() : vDay()), reports: vReports, settings: vSettings };
   const active = document.activeElement && document.activeElement.id, pos = active && document.activeElement.selectionStart;
   const KEEP = ['planNotes', 'planReq', 'planChatUrl'], keep = KEEP.map((id) => $(id) ? [id, $(id).value] : null).filter(Boolean); /* טיוטה שבהקלדה לא נדרסת ברינדור */
@@ -19430,6 +19441,7 @@ document.addEventListener('click', async (e) => {
           if (!r.ok) return toast(j.message || j.error || 'לא עבר');
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
         case 'leadGroupToggle': S.f.leadGroup = S.f.leadGroup === false; return render();
+        case 'sqBig': S.f.sqBig = !S.f.sqBig; return render();
         case 'nlClTable': S.f.clTable = !S.f.clTable; return render();
         case 'qlCopy': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); return copyText(qlText(l, st, qlQuote({ ...st, vatRate: VATR() })), 'ההודעה הועתקה'); }
         case 'qlStep': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); st.months = Math.max(1, Math.min(96, n(st.months) + n(d.qlstep))); S.f.qlOpen = l.id; return render(); }
