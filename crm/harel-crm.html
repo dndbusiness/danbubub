@@ -1711,6 +1711,17 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nllc { width: 44px; height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--sunk); color: var(--text); }
 .nllc svg { width: 20px; height: 20px; }
 .nllhead { display: flex; align-items: center; gap: 10px; margin: 2px 0 12px; font-size: 15px; color: var(--text-2); }
+/* חלק ב3 — משימות כרשימה + "היום שלי" לצוות */
+.nltl { max-width: 980px; }
+.nltr { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--border); border-inline-start: 4px solid var(--p); padding-inline-start: 10px; margin-inline-start: -14px; }
+.nltr:last-child { border-bottom: 0; }
+.nltt { display: flex; flex-direction: column; gap: 2px; min-width: 0; } .nltt b { font-size: 16px; font-weight: 600; } .nltt b.done { color: var(--text-3); text-decoration: line-through; }
+.nltm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; } .nltm:empty { display: none; }
+.nltw { font-size: 14px; color: var(--text-2); white-space: nowrap; } .nltw.late { color: var(--open); font-weight: 600; }
+.nllsec h2.lt-open { color: var(--open); }
+@media (max-width: 600px) { .nltr { flex-wrap: wrap; } .nltr .grow { flex-basis: calc(100% - 40px); } .nltr .rchip, .nltr .nltw { margin-inline-start: 34px; } }
+.nlnext { padding: 20px; } .nlnext h2 { font-size: 24px; margin: 4px 0; } .nlnext p { margin: 0 0 12px; color: var(--text-2); }
+.nlstaff .nlsec .nltr { margin-inline-start: 0; }
 html.nl table.leads .lwho .nlla { margin-inline-end: 4px; }
 </style>
 
@@ -2543,7 +2554,7 @@ function vDay() {
       sq + dayInboxCard() + qacts + '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
       funnelCard + '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' + attCard() + attLive() + birthdaysCard() + dayExtras() + '</details></div>';
   }
-  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + decisionsCard() + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
+  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + (nlOn() ? nlStaffTop({ overdue, dueToday }) : '') + decisionsCard() + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
     '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' +
@@ -4678,7 +4689,8 @@ function vTasks() {
   }
   const views = { mine: (t) => t.status !== 'done' && mine(t), all: (t) => t.status !== 'done', overdue: (t) => t.status !== 'done' && t.due && t.due < t0, week: (t) => t.status !== 'done' && t.due && t.due <= wk, byme: (t) => t.status !== 'done' && t.createdBy === S.me.id && !t.auto && !isMyTask(t, S.me.id), done: (t) => t.status === 'done' };
   const rows = all.filter(views[S.f.taskView] || views.mine).filter((t) => !S.f.taskWho || taskResp(t) === S.f.taskWho).sort(S.f.taskView === 'done' ? (a, b) => String(b.doneAt || '').localeCompare(String(a.doneAt || '')) : taskCmp(t0));
-  return tasksHead(all) + taskTiles(all) + '<section class="card">' +
+  if (nlOn() && !S.f.nlTaskTable && S.f.taskView !== 'done') return tasksHead(all) + taskTiles(all) + nlTaskList(rows, t0);
+  return tasksHead(all) + taskTiles(all) + (nlOn() && S.f.taskView !== 'done' ? '<p class="hint"><button class="xlink" data-act="nlTaskList">☰ הצג כרשימה</button></p>' : '') + '<section class="card">' +
     (rows.length ? '<div class="scroll"><table><thead><tr><th></th><th>משימה</th><th>לקוח</th><th>אחראי</th><th>עדיפות</th><th>יעד</th><th></th></tr></thead><tbody>' + rows.map((t) => {
       const late = t.due && t.due < t0 && t.status !== 'done', c = t.clientId && S.clients.get(t.clientId);
       return '<tr><td style="width:28px;border-inline-start:4px solid ' + prioVar(t) + '"><input class="cb" type="checkbox" data-taskdone="' + esc(t.id) + '"' + (t.status === 'done' ? ' checked' : '') + (S.canTask ? '' : ' disabled') + ' aria-label="בוצע"></td>' +
@@ -14603,8 +14615,8 @@ function nlLeadRow(l, due) {
   return '<div class="nllr">' + nlLeadAva(l) + '<button class="nllm" data-leadopen="' + esc(l.id) + '"><span class="nlln"><b><bdi>' + esc(l.name || '—') + '</bdi></b><span class="hint num">' + esc(when) + '</span></span><span class="nlls">' + (sub || '<span class="hint">—</span>') + '</span></button>' +
     (l.phone ? '<a class="nllc" href="tel:' + esc(normPhone(l.phone)) + '" aria-label="חיוג אל ' + esc(l.name || '') + '">' + IC('call') + '</a>' : '') + '</div>';
 }
-function nlLeadsTodoData() {
-  const t0 = today(), all = live(S.leads).filter((l) => (S.division === 'all' || leadDiv(l) === S.division) && (!S.isCenter || l.resp === S.myKey) && isLeadOpen(l) && !pfOld(l));
+function nlLeadsTodoData(mine) {
+  const t0 = today(), all = live(S.leads).filter((l) => (S.division === 'all' || leadDiv(l) === S.division) && (!(S.isCenter || mine) || l.resp === S.myKey) && isLeadOpen(l) && !pfOld(l));
   return { fresh: all.filter((l) => (l.stage || 'new') === 'new').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))),
     due: all.filter((l) => (l.stage || 'new') !== 'new' && leadDue(l, t0)).sort((a, b) => String(a.followUp).localeCompare(String(b.followUp))) };
 }
@@ -14614,6 +14626,39 @@ function vNlLeadsTodo() {
     (arr.length ? '<section class="card nllcard">' + arr.slice(0, LIM).map((l) => nlLeadRow(l, due)).join('') + '</section>' + (arr.length > LIM ? '<button class="btn small ghost" data-boardst="' + st + '">כל ה-' + arr.length + ' בתור ←</button>' : '') : '<p class="hint">אין כרגע.</p>') + '</div>';
   return '<div class="nllt">' + sec('חדשים', D.fresh, false, 'new') + sec('לחזור אליהם', D.due, true, 'due') +
     '<p class="hint">כל הלידים, הסינון, ההקצאה והייצוא — ב<button class="xlink" data-leadview="list">תור</button> וב<button class="xlink" data-leadview="board">לוח</button>.</p></div>';
+}
+/* 🎨 מראה חדש — חלק ב3 (הקנבס ← PhoneTasks / DeskTasks / PhoneRami): משימות כרשימה — באיחור · היום · בהמשך, ו"היום שלי" לשאר הצוות.
+   רק תחת המתג. ✓ בוצע ועריכה — אותן פעולות כמו בטבלה. "הבא" בליד הבא רק מדפדף במסך, לא כותב */
+const nlTaskWhen = (t, t0) => { if (!t.due) return 'בלי תאריך'; if (t.due < t0) { const d = daysBetween(t.due, t0); return d <= 1 ? 'מאתמול' : d + ' ימים'; }
+  if (t.due === t0) return t.time || 'עד סוף היום'; if (t.due === addDays(t0, 1)) return 'מחר' + (t.time ? ' ' + t.time : '');
+  return t.due <= addDays(t0, 6) ? new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(new Date(t.due + 'T12:00:00')) : dLabel(t.due); };
+function nlTaskRow(t, t0) {
+  const c = t.clientId && S.clients.get(t.clientId), ld = !c && t.leadId && S.leads.get(t.leadId), late = t.due && t.due < t0 && t.status !== 'done';
+  return '<div class="nltr" style="--p:' + prioVar(t) + '"><input class="cb" type="checkbox" data-taskdone="' + esc(t.id) + '"' + (t.status === 'done' ? ' checked' : '') + (S.canTask ? '' : ' disabled') + ' aria-label="בוצע">' +
+    '<span class="grow nltt"><b' + (t.status === 'done' ? ' class="done"' : '') + '>' + esc(t.title) + '</b><span class="nltm">' + (c ? '<button class="xlink" data-client="' + esc(c.id) + '"><bdi>' + esc(c.name) + '</bdi></button>' : ld ? '<button class="xlink" data-leadopen="' + esc(ld.id) + '">ליד: <bdi>' + esc(ld.name || '') + '</bdi></button>' : '') +
+    (t.priority === 'urgent' || t.priority === 'high' ? ' <span class="pill open">' + L.priority[t.priority] + '</span>' : '') + (t.auto ? ' <span class="pill committed">אוטומטית</span>' : '') + '</span></span>' +
+    '<span class="nltw num' + (late ? ' late' : '') + '">' + esc(nlTaskWhen(t, t0)) + '</span>' + respChip(taskResp(t)) + tmrBtn(t) +
+    (S.canTask ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</div>';
+}
+function nlTaskList(rows, t0) {
+  const late = rows.filter((t) => t.due && t.due < t0), now = rows.filter((t) => t.due === t0), more = rows.filter((t) => !t.due || t.due > t0);
+  const sec = (h, arr, cls) => arr.length ? '<div class="nllsec"><h2' + (cls ? ' class="' + cls + '"' : '') + '>' + h + ' <span class="nlcnt num">' + arr.length + '</span></h2><section class="card nllcard">' + arr.map((t) => nlTaskRow(t, t0)).join('') + '</section></div>' : '';
+  return '<div class="nllt nltl">' + (rows.length ? sec('באיחור', late, 'lt-open') + sec('היום', now) + sec('בהמשך', more) : '<p class="empty">אין משימות בתצוגה הזו</p>') +
+    '<p class="hint"><button class="xlink" data-act="nlTaskTable">▦ הצג כטבלה</button></p></div>';
+}
+function nlStaffTop(x) {
+  const D = nlLeadsTodoData(true), q = [...D.fresh, ...D.due], i = q.length ? (S.f.nlNext || 0) % q.length : 0, l = q[i], t0 = today();
+  const k = l && NL_KIND[leadType(l)], a = l && leadFacts(l).amount;
+  const hero = l ? '<section class="card nlnext"><small class="hint">הליד הבא, ' + (i + 1) + ' מתוך ' + q.length + '</small><h2><bdi>' + esc(l.name || '—') + '</bdi></h2>' +
+    '<p>' + ((l.stage || 'new') === 'new' ? 'נכנס ' + (/^\d+ /.test(nlAgo(l.createdAt)) || /^(שעה|שעתיים)$/.test(nlAgo(l.createdAt)) ? 'לפני ' : '') + esc(nlAgo(l.createdAt)) + '.' : esc(leadStageLabel(l)) + (l.followUp ? ' · לחזור ' + (l.followUp === t0 ? 'היום' : dLabel(l.followUp)) : '') + '.') +
+    (k || a ? ' מחפש ' + (k ? esc(k[1]) : 'הלוואה') + (a ? ' של ' + plain(a) : '') : '') + '</p>' +
+    '<div class="row" style="gap:8px">' + (l.phone ? '<a class="btn primary" href="tel:' + esc(normPhone(l.phone)) + '">' + IC('call') + ' חיוג</a>' : '') + '<button class="btn" data-leadopen="' + esc(l.id) + '">כרטיס הליד</button>' + (q.length > 1 ? '<button class="btn ghost" data-act="nlNext">הבא ←</button>' : '') + '</div></section>' +
+    (q.length > 1 ? '<section class="card nllcard">' + q.filter((_, j) => j !== i).slice(0, 3).map((o) => nlLeadRow(o, D.due.includes(o))).join('') + '</section>' : '') : '';
+  const tk = [...x.overdue, ...x.dueToday];
+  return '<div class="nld nlstaff"><div>' + hero +
+    (D.due.length ? '<section class="card nlsec"><header><h2>לחזור אליהם</h2><span class="nlcnt num">' + D.due.length + '</span></header>' + D.due.slice(0, 5).map((o) => nlLeadRow(o, true)).join('') + '</section>' : '') + '</div>' +
+    '<div><section class="card nlsec"><header><h2>להיום</h2><span class="grow"></span><button class="btn small ghost" data-go="tasks">כל המשימות ←</button></header>' +
+    (tk.length ? tk.slice(0, 8).map((t) => nlTaskRow(t, t0)).join('') + (tk.length > 8 ? '<button class="nlrow" data-go="tasks"><span class="grow">ועוד ' + (tk.length - 8) + '</span><span aria-hidden="true">←</span></button>' : '') : '<p class="empty">אין משימות להיום.</p>') + '</section></div></div>';
 }
 const nlOpenCases = () => live(S.clients).filter(inDiv).filter((c) => c.status === 'open' && c.division !== 'realestate' && !isRejected(c));
 function nlDanTop(x) {
@@ -19066,6 +19111,9 @@ document.addEventListener('click', async (e) => {
           if (!r.ok) return toast(j.message || j.error || 'לא עבר');
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
         case 'leadGroupToggle': S.f.leadGroup = S.f.leadGroup === false; return render();
+        case 'nlTaskTable': S.f.nlTaskTable = true; return render();
+        case 'nlTaskList': S.f.nlTaskTable = false; return render();
+        case 'nlNext': S.f.nlNext = (S.f.nlNext || 0) + 1; return render();
         case 'dayOldToggle': S.f.dayOld = !S.f.dayOld; return render();
         case 'waApMore': S.f.waApLim = (S.f.waApLim || 8) + 20; return render();
         case 'auditMore': S.f.auditLim = (S.f.auditLim || 60) + 100; return render();
