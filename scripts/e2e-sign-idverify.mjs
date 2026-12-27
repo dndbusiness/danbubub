@@ -57,7 +57,7 @@ try {
   await shot(cp, 'idgate-ok')
   await cp.locator('#cv').scrollIntoViewIfNeeded(); const pad = await cp.locator('#cv').boundingBox(); await cp.mouse.move(pad.x + 30, pad.y + pad.height / 2); await cp.mouse.down()
   for (let k = 0; k <= 30; k++) await cp.mouse.move(pad.x + 30 + k * 8, pad.y + pad.height / 2 - Math.sin(k / 3) * 20); await cp.mouse.up()
-  await cp.check('#agree'); await cp.click('#go'); await cp.waitForFunction(() => /נחתם|תודה/.test(document.body.innerText), null, { timeout: 15000 })
+  if (await cp.$('#addr') && !(await cp.inputValue('#addr'))) await cp.fill('#addr', 'רחוב הבדיקה 1, עיר לדוגמה') /* ע27 */; await cp.check('#agree'); await cp.click('#go'); await cp.waitForFunction(() => /נחתם|תודה/.test(document.body.innerText), null, { timeout: 15000 })
   const [row] = await sql`select status, fields->'@events' ev, fields->>'@idOk' ok from sign_requests where envelope_id = ${envs[0]}`
   assert(row.status === 'signed' && row.ok && row.ev.some((e) => e.kind === 'otp_verified' && /ת״ז/.test(e.detail || '')) && row.ev.some((e) => e.kind === 'otp_failed'), 'נחתם; בתיעוד: ניסיון שגוי + "אימות לפי ת״ז — תואמת לתיק"')
   const audit = await api('GET', '/api/sign?client=' + CLIENT)

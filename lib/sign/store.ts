@@ -19,7 +19,7 @@
  */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { sql } from '@/lib/db'
-import { normalizeIsraeliId, idVerifyCheck, ID_MAX_TRIES,
+import { normalizeIsraeliId, idVerifyCheck, ID_MAX_TRIES, needsAddress, cleanAddress,
   canResendOtp, cleanNotes, cleanPrefill, expiryFrom, groupByDocument, identityCheck, isSignDraft, maskEmail, maskPhone, MAX_SIGN_EVENTS, OTP_MAX_ATTEMPTS, OTP_TTL_MS, otpChannel, otpState,
   pdfSignerHash, renderAgreement, signEvent, signState, waTarget, withAuditPage, withClientDocs, withNotes,
   SIGN_CATEGORIES, validateSigners, validateSubmission, type FieldValue, type Prefill, type SignCategory, type SignerInput, type SignEvent, type SignState, type Submission,
@@ -45,7 +45,7 @@ const folderFor = (category: string) => (category === 'agreement' ? AGREEMENTS_F
 
 export interface SignRow {
   id: string; envelope_id: string | null; client_doc: string; client_name: string; division: 'finance' | 'realestate'; title: string; body_html: string; doc_hash: string
-  fields: Record<string, FieldValue> & { '@prefill'?: Prefill; '@notes'?: string; '@events'?: SignEvent[]; '@stamp'?: string; '@otpVia'?: string; '@verifyId'?: boolean; '@idOk'?: string; '@idTries'?: number }; send_email: string | null; send_phone: string | null; status: 'sent' | 'opened' | 'signed' | 'cancelled'
+  fields: Record<string, FieldValue> & { '@prefill'?: Prefill; '@notes'?: string; '@events'?: SignEvent[]; '@stamp'?: string; '@otpVia'?: string; '@verifyId'?: boolean; '@idOk'?: string; '@idTries'?: number; '@address'?: string; '@askAddr'?: boolean }; send_email: string | null; send_phone: string | null; status: 'sent' | 'opened' | 'signed' | 'cancelled'
   expires_at: string; opened_at: string | null; signed_at: string | null; signer_name: string | null; signer_id_number: string | null
   signature_png: string | null; signer_ip: string | null; signer_ua: string | null; pdf_path: string | null; drive_file_id: string | null; drive_url: string | null
   finalize_error: string | null; created_at: string; deleted_at: string | null
@@ -207,8 +207,9 @@ function signerFields(input: EnvelopeInput, s: SignerInput, i: number, pdf: { fi
   const allowed = pdf ? signerInputs(pdf.fields, i + 1).filter((f) => f.kind === 'text' && f.src !== 'notes').map((f) => f.id) : []
   const pre = cleanPrefill(s.prefill, allowed)
   const out: Record<string, unknown> = { ...base }
-  if (pre.name || pre.idNumber || pre.values) out['@prefill'] = pre
+  if (pre.name || pre.idNumber || pre.values || pre.address) out['@prefill'] = pre
   if (s.verifyId && pre.idNumber) out['@verifyId'] = true
+  if (needsAddress(pdf?.fields, i + 1)) out['@askAddr'] = true /* ע27: רק בקישורים שנשלחים מעכשיו — קישורים שכבר בחוץ ממשיכים כמו קודם */
   if (notes) out['@notes'] = notes
   if (stampId) out['@stamp'] = stampId
   if (input.sentByKey) out['@sentBy'] = input.sentByKey
@@ -453,11 +454,15 @@ export async function submitRequest(token: string, s: Partial<Submission>, meta:
   if (row.fields?.['@verifyId'] && !row.fields?.['@idOk']) return { ok: false, errors: ['נדרש אימות ת״ז לפני החתימה'] }
   const errors = validateSubmission(s)
   // טופס PDF: שדות הטקסט / הסימון של החותם הזה
-  let values: Record<string, string> = {}
+  let values: Record<string, string> = {}, pdfF: PdfField[] | null = null
   if (row.envelope_id) {
     const [e] = await sql<{ pdf_fields: PdfField[] | null }[]>`select pdf_fields from sign_envelopes where id = ${row.envelope_id}`
+    pdfF = e?.pdf_fields ?? null
     if (e?.pdf_fields) { const c = checkSignerValues(e.pdf_fields, row.signer_order, (s as { values?: unknown }).values, String(row.fields?.['@notes'] ?? ''), row.fields?.['@prefill']?.values ?? {}); values = c.values; errors.push(...c.errors) }
   }
+  // ע27: כתובת מגורים — חובה, חוץ מטופס PDF שיש בו לחותם הזה שדה "כתובת החותם"
+  const addr = row.fields?.['@askAddr'] && needsAddress(pdfF, row.signer_order) ? cleanAddress((s as { address?: unknown }).address) : null
+  if (addr?.error) errors.push(addr.error)
   if (errors.length) return { ok: false, errors }
   const id = String(s.idNumber).replace(/\D/g, '').padStart(9, '0')
   // מה שמולא מהתיק מול מה שהחותם הזין — נשמר עם החתימה, ומופיע בעמוד התיעוד
@@ -467,7 +472,7 @@ export async function submitRequest(token: string, s: Partial<Submission>, meta:
   const res = await sql`
     update sign_requests set status = 'signed', signed_at = ${now}, signer_name = ${String(s.name).trim()}, signer_id_number = ${id},
       signature_png = ${String(s.signature)}, signer_ip = ${meta.ip}, signer_ua = ${(meta.ua ?? '').slice(0, 400)}, field_values = ${sql.json(values as never)},
-      fields = jsonb_set(fields, '{@events}', coalesce(fields->'@events', '[]'::jsonb) || ${sql.json([ev] as never)}),
+      fields = jsonb_set(fields || ${sql.json((addr ? { '@address': addr.address } : {}) as never)}, '{@events}', coalesce(fields->'@events', '[]'::jsonb) || ${sql.json([ev] as never)}),
       opened_at = coalesce(opened_at, ${now})
     where id = ${row.id} and status in ('sent', 'opened') and deleted_at is null and expires_at > ${now}
       and (not require_otp or otp_verified_at is not null)`
