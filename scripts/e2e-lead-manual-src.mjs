@@ -17,7 +17,7 @@ const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } })
 const p0 = Buffer.from(JSON.stringify({ k: 'dan', r: 'owner', d: ['finance', 'realestate'], l: 'דן', e: Date.now() + 36e5 })).toString('base64url')
 await ctx.addCookies([{ name: 'harel_crm_user', value: encodeURIComponent(p0 + '.' + createHmac('sha256', 'harel-crm-user-v1:' + (env.SECRETS_KEY || env.APP_PASSWORD || '')).update(p0).digest('base64url')), url: BASE }])
-const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message))
+const page = await ctx.newPage(), errs = [], dialogs = []; let acceptDlg = true; page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => { dialogs.push(d.message()); acceptDlg ? d.accept() : d.dismiss() })
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
 let saved = null; const IDS = ['e2ems-av1', 'e2ems-av2', 'e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3']
 const state = () => page.evaluate((ids) => { const L2 = ids.map((id) => S.leads.get(id)); const av = leadBill(new Date().toISOString().slice(0, 7), 'finance').sup.find((s) => s.name === 'אבינועם');
@@ -40,6 +40,12 @@ try {
   if (!(await page.locator('[data-srcsup="e2emsab"]').count())) { await page.evaluate(() => { S.f.mkt = 'leads'; render() }); await page.waitForTimeout(500) }
   await page.waitForSelector('[data-srcsup="e2emsab"]', { timeout: 20000 })
   assert((await page.locator('[data-srcsup="e2emsav"]').inputValue()) === 'אבינועם', 'הטבלה של אבינועם מוצגת כ"אבינועם"')
+  /* דן 27/12: בחירה בטעות (חיצים / גלגלת) לא נשמרת — אישור עם כמה לידים יעברו; ביטול = חוזר, כלום לא נכתב */
+  acceptDlg = false; const mk0 = await page.evaluate(() => ['e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3'].map((id) => S.leads.get(id).marketer).join('|'))
+  await page.selectOption('[data-srcsup="e2emsab"]', '__manual'); await page.waitForTimeout(800)
+  assert(/לשנות את הספק של/.test(dialogs[0] || '') && /3 לידים מהטבלה יעברו/.test(dialogs[0] || ''), 'שינוי ספק לטבלה — שואל קודם, עם כמה לידים יעברו')
+  assert((await page.locator('[data-srcsup="e2emsab"]').inputValue()) !== '__manual' && await page.evaluate((mk0) => { const s = (S.settings.leadSheets || []).find((x) => x.key === 'e2emsab'); return !s.manual && ['e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3'].map((id) => S.leads.get(id).marketer).join('|') === mk0 }, mk0), 'ביטול — הבחירה חזרה, לא נשמר כלום (לא הטבלה ולא הלידים)')
+  acceptDlg = true
   await page.selectOption('[data-srcsup="e2emsab"]', '__manual')
   await page.waitForFunction(() => { const s = (S.settings.leadSheets || []).find((x) => x.key === 'e2emsab'); return s && s.manual && ['e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3'].every((id) => S.leads.get(id).marketer === 'E2E עביר') }, null, { timeout: 20000 })
   const z = await state()
