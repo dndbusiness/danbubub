@@ -1064,6 +1064,8 @@ body.locked .tbell, body.locked .tadd, body.locked .navuser { display: none !imp
 @media (min-width: 1024px) {
   body { background: linear-gradient(to left, var(--surface) calc(var(--nav-w) - 1px), var(--border) calc(var(--nav-w) - 1px), var(--border) var(--nav-w), var(--bg) var(--nav-w)); }
   body.locked { background: var(--bg); }
+  /* 27/12: התפריט והלוגו ברוחב --nav-w כולל הריפוד והמסגרת — היו 281 / 300 מול 252 שהדף שומר להם, וכיסו את קצה החיפוש והתוכן (1024–1536) */
+  nav.tabs, header.top .mark { box-sizing: border-box; }
   header.top { min-height: 96px; }
   header.top .topin { max-width: 1240px; padding: 22px 32px 6px; }
   header.top .mark { height: 104px; padding-inline: 24px; }
