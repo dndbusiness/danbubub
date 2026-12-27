@@ -6669,6 +6669,7 @@ const signNameKey = (x) => String(x || '').replace(/["'׳״`.\-]/g, '').replace(
 function signPrefill(c, i, row, pdfFields, fsig = i) {
   const p = signPerson(c, i), name = String(row.name || '').trim() || p.name, same = !p.name || signNameKey(p.name) === signNameKey(name);
   const out = { name, idNumber: same ? String(p.idNumber || '').replace(/\D/g, '').slice(0, 9) : '' };
+  if (same && p.address) out.address = String(p.address).slice(0, 200); /* ע27: הכתובת מהכרטיס — החותם רואה ומתקן בדף החתימה */
   if (pdfFields) { const defs = signDefaults(c), v = {};
     pdfFields.filter((f) => f.signer === fsig && f.kind === 'text' && f.src && f.src !== 'notes').forEach((f) => {
       const k = f.src, nm = String(name || '').trim().split(/\s+/), val = k === 'signer_email' ? (row.email || p.email) : k === 'signer_phone' ? (row.phone || p.phone) : k === 'signer_address' ? (p.address || c.address)

@@ -6,7 +6,7 @@
  * טופס PDF בדף החותם: העמודים מוצגים עם pdf.js, השדות של החותם מסומנים וממולאים בזמן אמת
  * (חתימה, שם, ת"ז, תאריך), ושדות הטקסט / הסימון שלו מופיעים בטופס.
  */
-import { deviceLabel, groupByDocument, identityCheck, maskEmail, maskPhone, otpChannels, otpState, SIGN_CATEGORIES, SIGN_EVENT_LABELS, SIGN_HERE_HTML, withAuditPage, type SignState } from '@/lib/rules/sign'
+import { deviceLabel, needsAddress, groupByDocument, identityCheck, maskEmail, maskPhone, otpChannels, otpState, SIGN_CATEGORIES, SIGN_EVENT_LABELS, SIGN_HERE_HTML, withAuditPage, type SignState } from '@/lib/rules/sign'
 import { FIELD_KINDS, fieldsOf, senderFilled, signerInputs, type PdfField } from '@/lib/rules/sign-pdf'
 import type { EnvelopeRow, SignRow } from './store'
 
@@ -89,6 +89,7 @@ export function signPage(row: SignRow, state: SignState, token: string, opts: { 
   const pdf = opts.pdf ?? null
   const mine = pdf ? fieldsOf(pdf.fields, row.signer_order) : []
   const inputs = pdf ? signerInputs(pdf.fields, row.signer_order) : []
+  const askAddr = !!row.fields?.['@askAddr'] && needsAddress(pdf?.fields, row.signer_order) /* ע27: כתובת מגורים בדף החתימה — רק בקישורים שנשלחו מאז */
   // מה שמולא מראש מהתיק (דן, 17/10) — החותם רואה, בודק ומתקן אם צריך; ההערות של השולח — לקריאה בלבד
   const pre = row.fields?.['@prefill'] ?? {}, notes = String(row.fields?.['@notes'] ?? '')
   const preHint = '<div class="pre">מולא מראש מהתיק — נא לבדוק, ולתקן אם צריך</div>'
@@ -119,6 +120,7 @@ export function signPage(row: SignRow, state: SignState, token: string, opts: { 
     <h2 style="margin-top:0">חתימה</h2>
     <label for="name">שם מלא</label><input type="text" id="name" autocomplete="name" required value="${esc(pre.name ?? '')}">${pre.name ? preHint : ''}
     <label for="idn">מספר תעודת זהות</label><input type="text" id="idn" inputmode="numeric" autocomplete="off" maxlength="10" required dir="ltr" style="text-align:right" value="${esc(pre.idNumber ?? '')}">${pre.idNumber ? preHint : ''}
+    ${askAddr ? `<label for="addr">כתובת מגורים</label><input type="text" id="addr" autocomplete="street-address" maxlength="200" required value="${esc(pre.address ?? '')}">${pre.address ? preHint : ''}` : ''}
     ${inputsHtml}
     <label>חתימה <span class="hint">— לחתום באצבע / בעכבר בתוך המסגרת</span></label>
     <div class="pad" id="pad"><canvas id="cv"></canvas><div class="ph" id="ph">כאן חותמים</div></div>
@@ -126,7 +128,7 @@ export function signPage(row: SignRow, state: SignState, token: string, opts: { 
     <label class="check"><input type="checkbox" id="agree"><span>קראתי את המסמך במלואו, אני מסכים/ה לתנאיו, ואני מאשר/ת שהחתימה האלקטרונית שלי מחייבת כמו חתימה בכתב יד.</span></label>
     <div class="err" id="err" role="alert"></div>
     <button type="submit" class="btn primary" id="go">אני מאשר/ת וחותם/ת</button>
-    <p class="hint" style="margin-top:10px">עם החתימה נשמרים לתיעוד: השם, ת"ז, החתימה, מועדי הפתיחה והחתימה, כתובת ה-IP והמכשיר${row.require_otp ? ', אימות הקוד החד-פעמי' : ''}, וטביעה של המסמך.</p>
+    <p class="hint" style="margin-top:10px">עם החתימה נשמרים לתיעוד: השם, ת"ז${askAddr ? ', הכתובת' : ''}, החתימה, מועדי הפתיחה והחתימה, כתובת ה-IP והמכשיר${row.require_otp ? ', אימות הקוד החד-פעמי' : ''}, וטביעה של המסמך.</p>
   </form></div>
 <script>
 (function(){
@@ -166,11 +168,11 @@ export function signPage(row: SignRow, state: SignState, token: string, opts: { 
   document.getElementById('f').addEventListener('submit',function(e){
     e.preventDefault();var name=document.getElementById('name').value.trim(),idn=document.getElementById('idn').value,agree=document.getElementById('agree').checked,m=[];
     var values={};document.querySelectorAll('[data-fid]').forEach(function(i){values[i.getAttribute('data-fid')]=i.type==='checkbox'?i.checked:i.value.trim()});
-    if(name.length<2)m.push('נא למלא שם מלא');if(!/^\\d{5,9}$/.test(idn.replace(/\\D/g,'')))m.push('נא למלא מספר תעודת זהות');if(pts<12)m.push('נא לחתום במסגרת');if(!agree)m.push('נא לאשר שקראת את ההסכם ושאתה מסכים לו');
+    if(name.length<2)m.push('נא למלא שם מלא');if(!/^\\d{5,9}$/.test(idn.replace(/\\D/g,'')))m.push('נא למלא מספר תעודת זהות');var ae=document.getElementById('addr'),addr=ae?ae.value.trim():'';if(ae&&addr.replace(/[^\\p{L}\\p{N}]/gu,'').length<4)m.push('נא למלא כתובת מגורים');if(pts<12)m.push('נא לחתום במסגרת');if(!agree)m.push('נא לאשר שקראת את ההסכם ושאתה מסכים לו');
     show(m);if(m.length)return;go.disabled=true;go.textContent='שומר את החתימה…';
     var w=document.createElement('canvas');w.width=cv.width;w.height=cv.height;var g=w.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w.width,w.height);g.drawImage(cv,0,0);
     // טופס PDF: חתימה שקופה וחתוכה — נכתבת על הטופס בלי מלבן לבן
-    post({name:name,idNumber:idn,signature:PDF?trimmed():w.toDataURL('image/png'),agree:true,values:values})
+    post({name:name,idNumber:idn,address:addr,signature:PDF?trimmed():w.toDataURL('image/png'),agree:true,values:values})
       .then(function(j){if(j.ok){document.querySelector('.wrap').innerHTML='<div class="card done"><h1>נחתם — תודה!</h1><p>${total > 1 ? 'כשכל החותמים יחתמו יישלח אליך עותק חתום.' : 'עותק חתום יישלח אליך.'}</p></div>';window.scrollTo(0,0)}else{show(j.errors||['השמירה נכשלה — נסו שוב']);go.disabled=false;go.textContent='אני מאשר/ת וחותם/ת'}})
       .catch(function(){show(['אין חיבור — נסו שוב']);go.disabled=false;go.textContent='אני מאשר/ת וחותם/ת'});
   });
@@ -216,6 +218,7 @@ export function printPage(env: EnvelopeRow, rows: SignRow[], opts: { auditOnly?:
     ${r.require_otp ? `<tr><td>אימות קוד ${(r.fields?.['@otpVia'] ?? (r.send_email ? 'email' : 'whatsapp')) === 'whatsapp' ? 'בוואטסאפ' : 'במייל'}</td><td>${esc(il(r.otp_verified_at))}</td></tr>` : ''}
     <tr><td>נחתם</td><td>${esc(il(r.signed_at))}</td></tr>
     <tr><td>החותם</td><td>${esc(r.signer_name)} · ת"ז ${esc(r.signer_id_number)}</td></tr>
+    ${r.fields?.['@address'] ? `<tr><td>כתובת מגורים (מולאה בדף החתימה)</td><td>${esc(r.fields['@address'])}</td></tr>` : ''}
     <tr><td>כתובת IP</td><td class="mono">${esc(r.signer_ip ?? '—')}</td></tr>
     <tr><td>מכשיר / דפדפן</td><td>${esc(deviceLabel(r.signer_ua))}<div class="mono hint">${esc(r.signer_ua ?? '—')}</div></td></tr>
     ${identityRow(r)}

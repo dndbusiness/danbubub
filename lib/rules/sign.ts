@@ -238,7 +238,7 @@ export function groupByDocument<T extends { doc_hash: string; signer_order: numb
  * מה שמולא מראש מכרטיס הלקוח לחותם: שם, ת"ז, ושדות טקסט בטופס (לפי מזהה שדה).
  * הצעה בלבד — החותם רואה, מתקן אם צריך, ומה שהוא שולח הוא מה שנחתם. ההשוואה נשמרת לתיעוד.
  */
-export interface Prefill { name?: string; idNumber?: string; values?: Record<string, string> }
+export interface Prefill { name?: string; idNumber?: string; address?: string; values?: Record<string, string> }
 
 const clip = (v: unknown, n: number) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n)
 
@@ -248,6 +248,7 @@ export function cleanPrefill(raw: unknown, allowed?: string[] | null): Prefill {
   const out: Prefill = {}
   const name = clip(r.name, 120); if (name) out.name = name
   const id = String(r.idNumber ?? '').replace(/\D/g, '').slice(0, 9); if (id) out.idNumber = id
+  const ad = clip(r.address, 200); if (ad) out.address = ad
   const v = r.values && typeof r.values === 'object' ? (r.values as Record<string, unknown>) : {}
   const values: Record<string, string> = {}
   for (const [k, x] of Object.entries(v)) {
@@ -336,4 +337,15 @@ export function deviceLabel(ua: string | null | undefined): string {
   const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : 'מכשיר אחר'
   const br = /WhatsApp/.test(u) ? 'WhatsApp' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Edg\//.test(u) ? 'Edge' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /FxiOS|Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'דפדפן'
   return os + ' · ' + br
+}
+
+/**
+ * ע27 (הרשימה האדומה, 27/12): "הלקוח ממלא ת״ז וכתובת בדף החתימה". שדה "כתובת מגורים" בטופס החתימה —
+ * חובה, חוץ מטופס PDF שכבר יש בו לחותם הזה שדה "כתובת החותם" (signer_address) — שם הכתובת נכנסת לשדה שבטופס.
+ */
+export const needsAddress = (pdfFields: { signer?: number; kind?: string; src?: string }[] | null | undefined, signerOrder: number) =>
+  !(pdfFields ?? []).some((f) => f.signer === signerOrder && f.kind === 'text' && f.src === 'signer_address')
+export function cleanAddress(raw: unknown): { address: string; error: string | null } {
+  const address = clip(raw, 200)
+  return { address, error: address.replace(/[^\p{L}\p{N}]/gu, '').length < 4 ? 'נא למלא כתובת מגורים' : null }
 }
