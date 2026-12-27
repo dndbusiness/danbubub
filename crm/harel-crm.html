@@ -14494,7 +14494,7 @@ function danTopHtml() {
   /* דן 26/12 (תשובה לשאלות): פירוט קטן לפי סוג הלקוח — כנגד נכס / עסקים / פרטיים / רכב */
   const kindsOf = (rows, cOf) => { const m = {}; rows.forEach((x) => { const k = clientKind(cOf(x)); if (k) m[k] = (m[k] || 0) + 1; }); const t = CLIENT_KINDS.filter(([k]) => m[k]).map(([k, lb]) => lb + ' ' + m[k]).join(' · '); return t ? '<br>' + t : ''; };
   const cOfTx = (t) => t.clientId && S.clients.get(t.clientId), cOfC = (c) => c;
-  const tile = (key, label, val, sub, tone) => '<button class="kpi" style="text-align:start;cursor:pointer" data-ddrill="' + esc(key) + '"><span class="hint">' + label + '</span><b style="font-size:20px;display:block">' + val + '</b><small class="hint">' + sub + '</small></button>';
+  const tile = (key, label, val, sub, tone) => '<button type="button" class="card kpi lkpi" style="text-align:start;cursor:pointer;font:inherit;color:inherit;width:100%" data-ddrill="' + esc(key) + '"><span class="hint">' + label + '</span><b style="font-size:20px;display:block">' + val + '</b><small class="hint">' + sub + '</small></button>';
   const moneyRows = seeMoney ? D.money.map((M) => '<h3 class="sec" style="margin:6px 0">' + esc(L.division[M.d] || M.d) + '</h3><div class="grid4" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' +
     tile(M.d + ':signToday', 'נחתמו היום · שכ״ט לפני מע״מ', money(ddSum(M.signToday, (c) => n(c.fee)), { tone: M.signToday.length ? 'expected' : 'muted' }), M.signToday.length + ' עסקאות' + kindsOf(M.signToday, cOfC)) +
     tile(M.d + ':signMonth', 'נחתמו מתחילת החודש · לפני מע״מ', money(ddSum(M.signMonth, (c) => n(c.fee)), { tone: 'expected' }), M.signMonth.length + ' עסקאות' + kindsOf(M.signMonth, cOfC)) +
