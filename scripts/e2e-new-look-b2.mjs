@@ -30,10 +30,12 @@ try {
     await W('car', { name: 'בדיקת ליד רכב Test Motors', phone: '0500000901', stage: 'new', ctype: 'רכב', amount: 90000 })
     await W('biz', { name: 'בדיקת ליד עסקים', phone: '0500000902', stage: 'new', ctype: 'עסקים', amount: 200000 })
     await W('due', { name: 'בדיקת ליד לחזור', phone: '0500000903', stage: 'followup', ctype: 'פרטית', followUp: T, note: 'מחכה לתלושי שכר' })
+    /* ליד עם הערה ארוכה — שורה בלי שבירה לא מרחיבה את המסך בנייד */
+    await W('long', { name: 'בדיקת רוחב Long-English-Name-Without-Spaces-Test', phone: '0500000904', stage: 'followup', ctype: 'נכסים', followUp: T, note: 'כתב שהוא מחכה לתלושים של אשתו ולדוח האשראי המעודכן מהבנק, יחזור אלינו ביום חמישי אחרי הצהריים עם כל המסמכים', log: [{ at: stamp(), text: 'כתב שהוא מחכה לתלושים של אשתו ולדוח האשראי המעודכן מהבנק, יחזור אלינו ביום חמישי אחרי הצהריים עם כל המסמכים' }] })
     await new Promise((r) => setTimeout(r, 1500))
   }, [P, RUN, T])
-  ids.push(...['car', 'biz', 'due'].map((k) => 'leads/' + P + k + '-' + RUN))
-  ok(true, 'נתונים סינתטיים: ליד רכב חדש, ליד עסקים חדש, ליד פרטית לחזור היום')
+  ids.push(...['car', 'biz', 'due', 'long'].map((k) => 'leads/' + P + k + '-' + RUN))
+  ok(true, 'נתונים סינתטיים: ליד רכב חדש, ליד עסקים חדש, ליד פרטית לחזור היום, ליד עם הערה ארוכה ושם בלי רווחים')
   const snapOf = () => Promise.all(ids.map((p) => dan.page.evaluate((p) => { const [c, i] = p.split('/'); return JSON.stringify(S[c].get(i)) }, p))).then(JSON.stringify)
   const snap0 = await snapOf()
   // 1. כבוי
@@ -63,9 +65,15 @@ try {
   ok(await had.page.evaluate(() => !document.querySelector('[data-leadview="todo"]') && !document.querySelector('.nllt')), '"רק אצלי" — אצל הדס הלידים כמו קודם')
   for (const [w, h] of [[390, 844], [768, 1000], [1280, 900]]) {
     await dan.page.setViewportSize({ width: w, height: h }); await leads(dan.page)
-    ok(await dan.page.evaluate((w) => document.documentElement.scrollWidth <= w + 2 && !!document.querySelector('.nllt'), w), w + 'px — "לטיפול" בלי גלילה לרוחב')
+    ok(await dan.page.evaluate((w) => document.documentElement.scrollWidth <= w + 2 && !!document.querySelector('.nllt'), w), w + 'px — "לטיפול" בלי גלילה לרוחב (גם עם הערה ארוכה)')
     if (SHOTS) await dan.page.screenshot({ path: SHOTS + '/nlb2-' + w + '.png', fullPage: false })
   }
+  /* נייד אמיתי (isMobile): דף רחב מהמסך מתכווץ — כך זה נמדד בבדיקה החיצונית */
+  { const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Jerusalem' }); await ctx.addCookies(await dan.page.context().cookies()); const pg = await ctx.newPage()
+    await pg.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
+    await pg.goto(dan.page.url()); await pg.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 90000 }); await leads(pg)
+    ok(await pg.evaluate(() => document.documentElement.scrollWidth <= 392 && innerWidth <= 392 && !!document.querySelector('.nllt')), 'טלפון אמיתי 390 — הדף לא מתכווץ ולא רחב מהמסך (' + await pg.evaluate(() => document.documentElement.scrollWidth + '/' + innerWidth) + ')')
+    await ctx.close() }
   await dan.page.setViewportSize({ width: 1280, height: 900 })
   await dan.page.evaluate(() => write('settings/main', { newLook: 'off' }, 'update')); await dan.page.waitForTimeout(500); await leads(dan.page)
   ok(await dan.page.evaluate(() => !document.querySelector('.nllt') && /לוח מעקב/.test(document.querySelector('h1').textContent)), 'כבוי → הלידים הישנים חוזרים')
