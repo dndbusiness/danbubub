@@ -63,17 +63,18 @@ export interface WriteMeta { by?: string; via?: string; guard?: boolean; approve
 /** שינוי שמוחק / מחליף תוכן בלי אישור (lib/rules/change-guard.ts) — הכתיבה לא נעשית */
 export class ApprovalRequired extends Error { code = 'approval_required'; reasons: string[]; constructor(reasons: string[]) { super('נדרש קוד אישור: ' + reasons.join(' · ')); this.reasons = reasons } } /* בלי parameter property — scripts/*.mjs רצים ב---experimental-strip-types */
 let writerCols: Promise<boolean> | null = null
-/** 023 גם במסד שעוד לא הריץ את הסכימה (העמודות נוספות פעם אחת, לא הרסני). נכשל → כותבים בלי "מי" — הכתיבה עצמה לא נפגעת */
+/** עמודות "מי כתב" (023) קיימות? רק בדיקה. 27/12: כאן היה גם alter table — נעילה מלאה של crm_docs בנתיב השמירה (רץ ב-09:03:30),
+ *  שמחכה לכל טרנזקציה פתוחה וחוסם כל קריאה וכתיבה אחריו. העמודות נוספות רק מהסכימה (db/schema/023). חסרות → כותבים בלי "מי" — הכתיבה עצמה לא נפגעת */
 export function ensureWriterCols(): Promise<boolean> {
   return (writerCols ??= (async () => {
-    const [r] = await sql<{ n: number }[]>`select count(*)::int as n from information_schema.columns where table_name = 'crm_docs' and column_name in ('written_by', 'written_via')`
-    if ((r?.n ?? 0) < 2) {
-      await sql`alter table crm_docs add column if not exists written_by text`
-      await sql`alter table crm_docs add column if not exists written_via text`
-    }
+    const [r] = await sql<{ n: number }[]>`select count(*)::int as n from pg_attribute where attrelid = to_regclass('crm_docs') and attname in ('written_by', 'written_via') and not attisdropped`
+    if ((r?.n ?? 0) < 2) { console.error('crm_docs writer cols: missing — run db/schema/023'); writerCols = null; return false }
     return true
   })().catch((e) => { console.error('crm_docs writer cols:', (e as Error).message); writerCols = null; return false }))
 }
+/** 27/12: גבולות לטרנזקציה של שמירה, בצד המסד (רק לטרנזקציה הזו — set_config(..., true)): שאילתה עד 20 שנ׳, המתנה לנעילה עד 10 שנ׳,
+ *  וטרנזקציה שהשרת "נעלם" באמצעה נסגרת אחרי 30 שנ׳ ומשחררת את הנעילות. קודם: 3 טרנזקציות נשארו פתוחות 5 דקות (08:58–09:03). */
+export const TX_LIMITS = { statement_timeout: '20s', lock_timeout: '10s', idle_in_transaction_session_timeout: '30s' } as const
 
 export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: WriteMeta = {}): Promise<{ seq: number }> {
   const p = parsePath(path)
@@ -82,6 +83,8 @@ export async function writeDoc(path: string, op: WriteOp, data: unknown, meta: W
   if (!p) throw Object.assign(new Error('נתיב לא חוקי'), { code: 'invalid_argument' })
   const [coll, id] = p
   return withActor(async (tx) => {
+    await tx`select set_config('statement_timeout', ${TX_LIMITS.statement_timeout}, true), set_config('lock_timeout', ${TX_LIMITS.lock_timeout}, true),
+      set_config('idle_in_transaction_session_timeout', ${TX_LIMITS.idle_in_transaction_session_timeout}, true)`
     /* דן 17/12: "המערכת לעולם לא תשכח לקוח / ליד / כסף" — מחיקה ושינוי תוכן: מהדף רק עם קוד אישור; מהמערכת עצמה (ג׳ובים) מחיקה — אף פעם.
        נבדק על הגרסה הסופית (אחרי protectDoc), כדי ששדה שהשרת שומר ממילא לא ייחשב "נמחק" */
     const guard = (prev: CrmDoc | null, prevRowDeleted: boolean, nextDoc: CrmDoc | null) => {

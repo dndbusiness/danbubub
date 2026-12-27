@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { changesSince } from '@/lib/crm/store'
-import { sql } from '@/lib/db'
+import { sql, withDeadline } from '@/lib/db'
 import { waInternalFor, type StaffSettings } from '@/lib/rules/wa-docs'
 import { staffHasMoney } from '@/lib/crm/auth'
 import { canRead, crmSettings, effectiveSession, gateCookie, gatePassed, sanitizeSettings, sessionPerms } from '@/lib/crm/auth'
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
  * מה השתנה במסמכי ה-CRM אחרי seq — הדף מושך את זה כל כמה שניות (במקום האזנה בזמן אמת).
  * רק מה שהתפקיד של מי שנכנס רשאי לקרוא; לפני כניסה — ההגדרות בלבד (בלי גיבובי הסיסמאות), כדי שמסך הכניסה יעלה.
  */
-export async function GET(req: Request) {
+async function handle(req: Request) {
   const url = new URL(req.url)
   const after = Math.max(0, Number(url.searchParams.get('after')) || 0)
   const colls = url.searchParams.get('colls')?.split(',').filter(Boolean) ?? null
@@ -49,6 +49,15 @@ export async function GET(req: Request) {
     if (s && s.r === 'owner' && !gate) { const gc = await gateCookie(new URL(req.url).protocol === 'https:'); if (gc) res.headers.append('set-cookie', gc) }
     return res
   } catch (e) {
+    return NextResponse.json({ code: 'unavailable', message: (e as Error).message }, { status: 503 })
+  }
+}
+
+/** 27/12 ("שמירות שנתקעות"): תשובה תוך 45 שנ׳ — לא 300 שנ׳ של Vercel. נתקע → 503 עם הסבר, והדף מציג "נכשלה — נסה שוב" (lib/db.ts withDeadline) */
+export async function GET(req: Request) {
+  try { return await withDeadline(handle(req), 45_000, 'sync') }
+  catch (e) {
+    if ((e as { code?: string }).code !== 'db_timeout') throw e
     return NextResponse.json({ code: 'unavailable', message: (e as Error).message }, { status: 503 })
   }
 }

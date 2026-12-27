@@ -5491,7 +5491,8 @@ async function syncLeadSheet(src, quiet, cache) {
     if (!cur) { writes.push(() => write('leads/' + id, { ...body, resp: defaultResp(src.division || 'finance'), ...(clog ? { log: clog } : {}), updatedAt: stamp() })); added++; }
     else if (changed || cur.stage !== body.stage || cur.note !== body.note || cur.name !== body.name || cur.sheetName !== body.sheetName || cur.campaign !== body.campaign || cur.marketer !== body.marketer || cur.channel !== body.channel || cur.ctype !== body.ctype || cur.ad !== body.ad || (body.amountText != null && (cur.amountText || '') !== body.amountText) || (form && (cur.wiseSent || '') !== wise) || (body.clientId && !cur.clientId)) { writes.push(() => write('leads/' + id, { ...body, ...(clog ? { log: clog } : {}), updatedAt: stamp() }, 'update')); updated++; }
   }
-  for (let i = 0; i < writes.length; i += 20) await Promise.all(writes.slice(i, i + 20).map((f) => f().catch(() => null)));
+  /* 27/12 ("שמירות שנתקעות"): 4 שמירות במקביל ולא 20 — לשרת יש 5 חיבורים למסד; אותן שמירות, אותו תוכן */
+  for (let i = 0; i < writes.length; i += 4) await Promise.all(writes.slice(i, i + 4).map((f) => f().catch(() => null)));
   const run = { at: stamp(), seen, added, updated, label: src.label || '' };
   lsSave(src, run); if (['owner', 'admin'].includes(S.level)) await write('runs/leadsync-' + srcKey(src), run).catch(() => {});
   if (!quiet) toast((src.label || 'טבלה') + ': ' + seen + ' לידים · ' + added + ' חדשים · ' + updated + ' עודכנו');
@@ -9053,7 +9054,7 @@ async function pfApply() {
     } else if (r.lid && (r.raw || r.pfId)) { const l = S.leads.get(r.lid); if (l && (l.pfStatus !== r.raw || (r.pfId && l.pfId !== r.pfId))) await write('leads/' + l.id, { pfId: r.pfId || l.pfId || null, pfStatus: r.raw }, 'update').catch(() => null); }
   }
   }
-  toast('מסנכרן ' + jobs.length + ' לידים…'); for (let i = 0; i < jobs.length; i += 20) await Promise.all(jobs.slice(i, i + 20).map((f) => f().catch(() => null)));
+  toast('מסנכרן ' + jobs.length + ' לידים…'); for (let i = 0; i < jobs.length; i += 4) await Promise.all(jobs.slice(i, i + 4).map((f) => f().catch(() => null))); /* 27/12: 4 במקביל ולא 20 ("שמירות שנתקעות") */
   S.pfImport = null; toast(up + ' לידים עודכנו · ' + mk + ' נוצרו'); render();
 }
 /* ── "לחזור מאוחר יותר": שעה מהסימון — התראה במערכת (וגם בדפדפן) + מייל, לא משנה מה עושים. "עוד 10 דק׳" או ביטול; הסטטוס נשאר ── */
