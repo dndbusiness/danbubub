@@ -1702,6 +1702,18 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nlcst { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .nlcmiss { color: var(--expected); font-weight: 600; } .nlclate { color: var(--open); font-weight: 600; }
 @media (max-width: 600px) { .nlcst .rchip { display: none; } }
+/* סימולטור הלוואה מהירה (הקנבס PhoneSim) */
+.nlsim summary { cursor: pointer; font-size: 17px; font-weight: 600; list-style: none; } .nlsim summary::-webkit-details-marker { display: none; }
+.nlsim summary::after { content: " ▾"; color: var(--text-3); } .nlsim[open] summary::after { content: " ▴"; }
+.qlform { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; margin: 14px 0; }
+.qlin { display: flex; align-items: center; gap: 6px; } .qlin input { flex: 1; min-width: 0; } .qlin > span { color: var(--text-3); } .qlstep input { text-align: center; }
+.qlhero { display: flex; flex-direction: column; gap: 2px; padding: 18px 20px; border-radius: 22px; color: #fff; background: linear-gradient(105deg, var(--hdr-1) 0%, var(--hdr-2) 46%, var(--hdr-3) 100%); }
+.qlhero small, .qlhero span { color: rgba(255,255,255,.78); font-size: 14px; } .qlhero b { font-size: 40px; font-weight: 600; letter-spacing: -.02em; }
+.qlkpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; } .qlkpis > div { display: flex; flex-direction: column; padding: 12px 14px; border: 1px solid var(--border); border-radius: 16px; }
+.qlkpis small { color: var(--text-2); font-size: 13px; } .qlkpis b { font-size: 21px; font-weight: 600; white-space: nowrap; }
+.nlsim h3 { margin: 16px 0 6px; font-size: 15px; } .qleq { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 15px; } .qleq span { color: var(--text-2); } .qleq b:last-child { color: var(--actual); }
+.qltbl tr.on td { background: var(--brand-soft); font-weight: 600; } .qlwarn { color: var(--open); font-weight: 600; margin: 8px 0 0; }
+.qlmsg { white-space: pre-wrap; font: inherit; font-size: 14px; line-height: 1.6; background: var(--sunk); border-radius: 14px; padding: 12px 14px; margin: 0 0 10px; }
 /* חלק ג — שיווק: שלושה ריבועים מעל טבלת יחס ההמרה (הקנבס NMkCost) */
 .nlmks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
 .nlmk { display: flex; flex-direction: column; gap: 2px; padding: 18px 20px; border-radius: 22px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-card); text-align: start; font: inherit; color: inherit; }
@@ -10317,6 +10329,7 @@ function vLead(id) {
   return signedBanner(l, true) + '<div class="row"><button class="btn small' + (S.leadBack ? ' primary' : ' ghost') + '" data-leadback>' + (S.leadBack ? '↩ חזרה לרשימה — לאותו מקום' : '← לידים') + '</button><h1 class="grow">' + esc(l.name || '—') + '</h1>' + leadPill(l) + (delPending('leads', l.id) ? '<span class="pill expected">ממתין לאישור מחיקה</span>' : '') +
     (l.callback && l.callback.on ? '<span class="pill expected">⏰ ' + esc(String(l.callback.at).slice(11, 16)) + '</span><button class="btn small ghost" data-cboff="' + esc(l.id) + '">בטל התראה</button>' : '') + (isLeadOpen(l) ? callChip(l) : '') + '</div>' +
     (nlOn() ? ((k, a) => '<p class="nllhead">' + nlLeadAva(l) + '<span>' + [k ? esc(k[1]) : '', a ? plain(a) : ''].filter(Boolean).join(', ') + ((k || a) ? ' · ' : '') + 'נכנס ' + (/^\d/.test(nlAgo(l.createdAt)) && !/\//.test(nlAgo(l.createdAt)) ? 'לפני ' : '') + esc(nlAgo(l.createdAt)) + (leadChannel(l) ? ' · ' + esc(leadChannel(l)) : '') + '</span></p>')(NL_KIND[leadType(l)], leadFacts(l).amount) : '') +
+    (nlOn() && leadType(l) === 'פרטית' ? nlSim(l) : '') +
     '<section class="card"><div class="row" style="align-items:center">' + (l.phone ? '<a class="btn primary" href="tel:' + esc(normPhone(l.phone)) + '">חייג ' + esc(normPhone(l.phone)) + '</a>' + vcBtn(l.phone, true, 'lead:' + l.id) : '') +
       (waLink(l.phone) ? '<a class="btn" href="' + waLink(l.phone) + '" target="_blank" rel="noopener">וואטסאפ</a>' : '') + copyBtns('l:' + l.id, true) +
       '<span class="grow"></span>' + (c ? '<button class="btn" data-client="' + esc(c.id) + '">לכרטיס הלקוח ←</button>' : '') +
@@ -10647,6 +10660,54 @@ function personOf(kind, id) {
     sp: { name: c.spouseName || b1.name || '', idNumber: c.spouseId || b1.idNumber || '', phone: c.spousePhone || b1.phone || '' } };
 }
 const fmtPhone = (p) => { const d = normPhone(p); return d || String(p || '').trim(); };
+/* 🧮 סימולטור הלוואה מהירה (דן 26/12; הקנבס PhoneSim) — רק תחת המתג, בכרטיס ליד "פרטית". רק חישוב במסך: לא נשמר, לא נשלח (העתקה בלבד).
+   אותו חישוב כמו lib/rules/quick-loan.ts — tests/quick-loan.test.ts מריץ את הקטע שבין QL-START ל-QL-END ומשווה. */
+/* QL-START */
+function qlQuote(x) {
+  const r2q = (v) => Math.round((v + Number.EPSILON) * 100) / 100;
+  const pay = (P, rate, k) => { if (!(P > 0) || !(k > 0)) return 0; const i = rate / 100 / 12; return i ? r2q((P * i) / (1 - Math.pow(1 + i, -k))) : r2q(P / k); };
+  const loan = Math.max(0, x.loan || 0), months = Math.max(1, Math.min(96, Math.round(x.months || 0))), vat = x.vatRate || 0;
+  const btbFee = r2q(loan * ((x.btbPct || 0) / 100) * (1 + vat)), gross = r2q(loan + btbFee);
+  const monthly = pay(gross, x.ratePct || 0, months), total = r2q(monthly * months);
+  const feeBase = r2q(loan * ((x.feePct || 0) / 100)), ours = r2q(feeBase * (1 + vat)), hand = r2q(loan - ours);
+  return { loan, months, btbFee, gross, monthly, total, feeBase, ours, hand, feeTooHigh: ours > loan };
+}
+/* QL-END */
+const qlM = (v) => (v < 0 ? '−' : '') + Math.abs(v).toLocaleString('he-IL', { minimumFractionDigits: Math.abs(v) % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' ₪';
+function qlState(l) {
+  const F = (S.f.ql = S.f.ql || {}); if (F[l.id]) return F[l.id];
+  const snaps = Object.values(l.signSnap || {}).filter((s) => s && n(s.feePct) > 0).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  return (F[l.id] = { loan: n(leadFacts(l).amount) || 0, feePct: snaps.length ? n(snaps[0].feePct) : 10, ratePct: 9, btbPct: 8, months: 96, feeFrom: snaps.length ? 'agreement' : '' });
+}
+function qlText(l, st, q) {
+  const first = String(l.name || '').trim().split(/\s+/)[0] || '', yrs = q.months % 12 ? q.months + ' חודשים' : (q.months === 12 ? 'שנה' : q.months / 12 + ' שנים') + ' (' + q.months + ' חודשים)';
+  return ['היי ' + first + ',', 'מצרף שיקוף עסקה לאישורך:', 'סכום ההלוואה: ' + qlM(q.loan), 'תקופה: ' + yrs, 'ריבית קבועה: ' + st.ratePct + '% לשנה',
+    'עמלת הקמה: ' + st.btbPct + '% ומע״מ, ' + qlM(q.btbFee) + ', מתווספת לקרן', 'אין עמלות פירעון מוקדם', 'סכום ההלוואה המלא, כולל העמלה: ' + qlM(q.gross),
+    'החזר חודשי, קרן וריבית: ' + qlM(q.monthly), 'סה״כ החזר: ' + qlM(q.total), 'שכר הטרחה שלנו: ' + st.feePct + '% ומע״מ, ' + qlM(q.ours), 'אחריו נשאר לך ביד: ' + qlM(q.hand)].join('\n');
+}
+function qlOut(l) {
+  const st = qlState(l), q = qlQuote({ ...st, vatRate: VATR() });
+  const tbl = [24, 36, 48, 60, 72, 84, 96].map((k) => { const z = qlQuote({ ...st, months: k, vatRate: VATR() }); return '<tr' + (k === q.months ? ' class="on"' : '') + '><td class="num">' + k + '</td><td class="num">' + qlM(z.monthly) + '</td><td class="num">' + qlM(z.total) + '</td></tr>'; }).join('');
+  return '<div class="qlhero"><small>הלקוח מקבל ביד</small><b class="num" id="qlHand">' + qlM(q.hand) + '</b><span>אחרי שכר טרחה של ' + st.feePct + '%, ' + qlM(q.ours) + ' כולל מע״מ</span></div>' +
+    (q.feeTooHigh ? '<p class="qlwarn" role="alert">שכר הטרחה גבוה מסכום ההלוואה.</p>' : '') +
+    '<div class="qlkpis"><div><small>החזר חודשי</small><b class="num" id="qlMonthly">' + qlM(q.monthly) + '</b></div><div><small>סכום ההלוואה המלא</small><b class="num" id="qlGross">' + qlM(q.gross) + '</b></div><div><small>סה״כ החזר, ' + q.months + ' חודשים</small><b class="num">' + qlM(q.total) + '</b></div></div>' +
+    '<h3>כמה הלקוח מקבל ביד</h3><div class="qleq"><span>סכום ההלוואה</span><b class="num">' + qlM(q.loan) + '</b><span>− שכר טרחה ' + st.feePct + '%, כולל מע״מ</span><b class="num">' + qlM(q.ours) + '</b><span>= הלקוח מקבל ביד</span><b class="num">' + qlM(q.hand) + '</b></div>' +
+    '<p class="hint">שכר הטרחה מחושב מסכום ההלוואה, ' + qlM(q.loan) + ', בלי עמלת BTB. הוא לא משנה את ההחזר.' + (st.feeFrom === 'agreement' ? ' האחוז נלקח מההסכם של הליד.' : '') + '</p>' +
+    '<h3>סכום ההלוואה המלא</h3><div class="qleq"><span>סכום ההלוואה</span><b class="num">' + qlM(q.loan) + '</b><span>+ עמלת BTB, כולל מע״מ</span><b class="num">' + qlM(q.btbFee) + '</b><span>= סכום ההלוואה המלא</span><b class="num">' + qlM(q.gross) + '</b></div>' +
+    '<h3>פריסה</h3><div class="scroll"><table class="qltbl"><thead><tr><th>חודשים</th><th>החזר חודשי</th><th>סה״כ</th></tr></thead><tbody>' + tbl + '</tbody></table></div>' +
+    '<h3>ההודעה ללקוח</h3><pre class="qlmsg" id="qlMsg">' + esc(qlText(l, st, q)) + '</pre><div class="row" style="gap:8px"><button class="btn primary" data-act="qlCopy" data-ql="' + esc(l.id) + '">העתקה</button><span class="hint">לא נשמר ולא נשלח — רק מועתק</span></div>';
+}
+function nlSim(l) {
+  const st = qlState(l), f = (k, label, unit, attrs = '') => '<label class="fl">' + label + '<span class="qlin"><input class="f num" inputmode="decimal" dir="ltr" data-qlsim="' + k + '" data-ql="' + esc(l.id) + '" value="' + esc(String(st[k])) + '" ' + attrs + '><span>' + unit + '</span></span></label>';
+  return '<details class="card nlsim" id="qlSim"' + (S.f.qlOpen === l.id ? ' open' : '') + ' data-qlopen="' + esc(l.id) + '"><summary>🧮 סימולטור הלוואה מהירה</summary>' +
+    '<div class="qlform">' + f('loan', 'סכום ההלוואה', '₪') + f('feePct', 'שכר הטרחה שלנו (ועוד מע״מ)', '%') + f('ratePct', 'ריבית קבועה לשנה', '%') + f('btbPct', 'עמלת BTB (ועוד מע״מ, נוספת לקרן)', '%') +
+    '<label class="fl">מספר חודשים — עד 96<span class="qlin qlstep"><button type="button" class="btn small" data-act="qlStep" data-ql="' + esc(l.id) + '" data-qlstep="-12" aria-label="פחות 12 חודשים">−</button><input class="f num" inputmode="numeric" dir="ltr" data-qlsim="months" data-ql="' + esc(l.id) + '" value="' + st.months + '"><button type="button" class="btn small" data-act="qlStep" data-ql="' + esc(l.id) + '" data-qlstep="12" aria-label="עוד 12 חודשים">+</button></span></label></div>' +
+    '<div id="qlOut">' + qlOut(l) + '</div></details>';
+}
+document.addEventListener('input', (e) => { const el = e.target, k = el && el.dataset && el.dataset.qlsim; if (!k) return; const l = S.leads.get(el.dataset.ql); if (!l) return;
+  const st = qlState(l); st[k] = Math.max(0, n(String(el.value).replace(/[^\d.]/g, ''))); if (k === 'feePct') st.feeFrom = ''; const o = document.getElementById('qlOut'); if (o) o.innerHTML = qlOut(l); });
+/* פתוח / סגור — לפי לחיצה על השורה (לא toggle: הוא נורה גם כשהמסך מצויר מחדש) */
+document.addEventListener('click', (e) => { const s = e.target && e.target.closest && e.target.closest('#qlSim > summary'); if (!s) return; const d = s.parentElement; S.f.qlOpen = d.open ? null : d.dataset.qlopen; }, true);
 async function copyText(t, msg) {
   try { await navigator.clipboard.writeText(t); return toast(msg || 'הועתק'); } catch (e) {}
   try { const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); if (ok) return toast(msg || 'הועתק'); } catch (e) {}
@@ -19182,6 +19243,8 @@ document.addEventListener('click', async (e) => {
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
         case 'leadGroupToggle': S.f.leadGroup = S.f.leadGroup === false; return render();
         case 'nlClTable': S.f.clTable = !S.f.clTable; return render();
+        case 'qlCopy': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); return copyText(qlText(l, st, qlQuote({ ...st, vatRate: VATR() })), 'ההודעה הועתקה'); }
+        case 'qlStep': { const l = S.leads.get(d.ql); if (!l) return; const st = qlState(l); st.months = Math.max(1, Math.min(96, n(st.months) + n(d.qlstep))); S.f.qlOpen = l.id; return render(); }
         case 'nlTaskTable': S.f.nlTaskTable = true; return render();
         case 'nlTaskList': S.f.nlTaskTable = false; return render();
         case 'nlNext': S.f.nlNext = (S.f.nlNext || 0) + 1; return render();
