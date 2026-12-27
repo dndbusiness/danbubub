@@ -33,6 +33,8 @@ export type JobName =
   | 'lead_src_check'
   /** הספק המקורי של לידים ישנים מיומן השינויים — דן אישר (25/12/26): "לא לגרוס כלום מכל מקור". ידני; fill רק מוסיף */
   | 'lead_origin_scan' | 'lead_origin_fill'
+  /** לפני כרטיס לקוח "מצב אחד" ורשימת "נדחו" — דן 26/12: "תיקים שהשדות בהם סותרים: לא לתקן לבד, רק לומר כמה יש". ידני, רק סופר */
+  | 'status_scan'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 
