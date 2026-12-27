@@ -1697,6 +1697,11 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nlleg { display: flex; flex-wrap: wrap; gap: 6px; }
 .nlleg-i { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface); font: inherit; color: inherit; cursor: pointer; }
 .nlleg-i i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+/* חלק ד — לקוחות כרשימה (הקנבס PhoneClients) */
+.nlcl { padding: 0 4px; } .nlcr { padding: 6px 0; }
+.nlcst { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.nlcmiss { color: var(--expected); font-weight: 600; } .nlclate { color: var(--open); font-weight: 600; }
+@media (max-width: 600px) { .nlcst .rchip { display: none; } }
 /* חלק ג — שיווק: שלושה ריבועים מעל טבלת יחס ההמרה (הקנבס NMkCost) */
 .nlmks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
 .nlmk { display: flex; flex-direction: column; gap: 2px; padding: 18px 20px; border-radius: 22px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-card); text-align: start; font: inherit; color: inherit; }
@@ -3513,7 +3518,7 @@ function vClientsInner() {
     body = keys.map((k) => { const g = rows.filter((c) => (c.stage || '') === k && c.status !== 'hold').sort(byOpen); return g.length ? '<section class="card"><header><h2>' + esc(grpStageLbl(k) || 'בלי שלב') + '</h2><span class="pill committed">' + g.length + '</span>' +
       (S.isOwner ? '<span class="hint">פתוח לגביה ' + plain(g.reduce((a, c) => a + clientMoney(c).open, 0)) + '</span>' : '') + '</header>' + clientTable(g, false) + '</section>' : ''; }).join('') + (held.length ? '<p class="hint" style="margin:8px 0 0">' + held.length + ' תיקים במדף לא מוצגים כאן — <button class="xlink" data-cview="shelf">מדף (' + held.length + ')</button></p>' : '') || '<section class="card"><p class="empty">אין לקוחות להצגה</p></section>';
   }
-  return '<div class="row"><div class="grow"><h1>לקוחות</h1><p class="hint">' + all.length + ' לקוחות · לחיצה על שורה פותחת את כרטיס הלקוח' + (f.clientView === 'table' && f.clientStatus ? ' · <b>מוצגים רק "' + esc(L.status[f.clientStatus]) + '"</b> — סגורים ב"הסתיימו"' : '') + '</p></div>' +
+  return '<div class="row"><div class="grow"><h1>לקוחות' + (nlOn() ? ' <button class="btn small ghost" data-act="nlClTable" style="vertical-align:middle">' + (S.f.clTable ? '☰ הצג כרשימה' : '▦ הצג כטבלה') + '</button>' : '') + '</h1><p class="hint">' + all.length + ' לקוחות · לחיצה על שורה פותחת את כרטיס הלקוח' + (f.clientView === 'table' && f.clientStatus ? ' · <b>מוצגים רק "' + esc(L.status[f.clientStatus]) + '"</b> — סגורים ב"הסתיימו"' : '') + '</p></div>' +
     (S.canTask ? '<button class="btn primary" data-act="newCall">+ שיחת מכירה</button>' : '') + (S.canClient ? '<button class="btn" data-act="newClient">+ לקוח חדש</button>' : '') + '<button class="btn" data-act="clientsPdf">PDF לטיפול</button>' + (S.isOwner ? '<button class="btn" data-act="exportClients">ייצוא ל-CSV</button>' : '') + '</div>' +
     '<section class="card">' + kindBar + '<div class="row">' +
       '<div class="seg" role="group" aria-label="תצוגה">' + views.map(([k, v]) => '<button data-cview="' + k + '" aria-pressed="' + (f.clientView === k) + '">' + v + '</button>').join('') + '</div>' +
@@ -3614,6 +3619,7 @@ function nextCell(c, compact) {
 const fullCollOk = (c, m) => S.isOwner && !(c.status === 'won' && (c.settledAt || m.open <= 0)) && (c.status === 'won' || (['open', 'hold'].includes(c.status) && tailCase(c)));
 function clientTable(rows, compact) {
   if (!rows.length) return '<p class="empty">אין לקוחות להצגה</p>';
+  if (nlOn() && !S.f.clTable) return nlClientList(rows);
   const $$ = S.isOwner;
   let tf = 0, tc = 0, to = 0;
   const body = rows.map((c) => {
@@ -14666,6 +14672,19 @@ function nlLeadRow(l, due) {
   return '<div class="nllr">' + nlLeadAva(l) + '<button class="nllm" data-leadopen="' + esc(l.id) + '"><span class="nlln"><b><bdi>' + esc(l.name || '—') + '</bdi></b><span class="hint num">' + esc(when) + '</span></span><span class="nlls">' + (sub || '<span class="hint">—</span>') + '</span></button>' +
     (l.phone ? '<a class="nllc" href="tel:' + esc(normPhone(l.phone)) + '" aria-label="חיוג אל ' + esc(l.name || '') + '">' + IC('call') + '</a>' : '') + '</div>';
 }
+/* 🎨 מראה חדש — חלק ד (הקנבס ← "לקוחות", PhoneClients / DeskClients): שורה לתיק — עיגול בצבע הסוג, שם, "סוג, סכום",
+   השלב וכמה זמן לא זז (lastMove — כמו "תקועים"), או "⚠ חסרים: …" בכתום (nlMissing), והמצב (nlState) + אחראי. רק תצוגה; "▦ הצג כטבלה" מחזיר את הטבלה */
+function nlClientRow(c) {
+  const kd = clientKind(c), k = NL_KIND[kd], ix = S.intakes && S.intakes.get(c.id), a = ix && ix.request ? n(ix.request.amount) : 0;
+  const m = S.isOwner ? clientMoney(c) : null, st = nlState(c, m), miss = nlMissing(c, st), d = bizDaysSince(lastMove(c));
+  const since = d <= 0 ? 'היום' : d === 1 ? 'יום' : d === 2 ? 'יומיים' : d + ' ימים', late = c.status === 'open' && d >= 3;
+  const sub = [k ? esc(k[1]) : esc(c.service || L.product[c.product] || ''), a ? plain(a) : ''].filter(Boolean).join(', ');
+  const line = miss.length ? '<span class="nlcmiss">⚠ חסרים: ' + miss.map(esc).join(', ') + '</span>' : esc(cStageLbl(c) || '—') + ', <span class="num' + (late ? ' nlclate' : '') + '">' + since + '</span>';
+  return '<div class="nllr nlcr"><span class="nlla" style="--k:' + (NL_KIND_C[kd] || 'var(--text-2)') + '" aria-hidden="true">' + (k ? k[0] : '👤') + '</span>' +
+    '<button class="nllm" data-client="' + esc(c.id) + '"><span class="nlln"><b><bdi>' + esc(c.name || '—') + '</bdi></b></span>' + (sub ? '<span class="nlls">' + sub + '</span>' : '') + '<span class="nlls">' + line + '</span></button>' +
+    '<span class="nlcst"><span class="pill ' + NL_TONE[st] + '">' + NL_LABEL[st] + '</span>' + (c.resp ? respChip(c.resp) : '') + '</span></div>';
+}
+function nlClientList(rows) { return '<div class="nlcl">' + rows.map(nlClientRow).join('') + '</div>'; }
 function nlLeadsTodoData(mine) {
   const t0 = today(), all = live(S.leads).filter((l) => (S.division === 'all' || leadDiv(l) === S.division) && (!(S.isCenter || mine) || l.resp === S.myKey) && isLeadOpen(l) && !pfOld(l));
   return { fresh: all.filter((l) => (l.stage || 'new') === 'new').sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))),
@@ -19162,6 +19181,7 @@ document.addEventListener('click', async (e) => {
           if (!r.ok) return toast(j.message || j.error || 'לא עבר');
           toast(d.act === 'dataRepair' ? 'שוחזרו ' + (j.rowsTouched || 0) + ' רשומות' : 'נמצאו ' + ((j.detail && j.detail.docs) || 0) + ' רשומות לשחזור'); return render(); }
         case 'leadGroupToggle': S.f.leadGroup = S.f.leadGroup === false; return render();
+        case 'nlClTable': S.f.clTable = !S.f.clTable; return render();
         case 'nlTaskTable': S.f.nlTaskTable = true; return render();
         case 'nlTaskList': S.f.nlTaskTable = false; return render();
         case 'nlNext': S.f.nlNext = (S.f.nlNext || 0) + 1; return render();
