@@ -3948,7 +3948,7 @@ function vClient(id) {
       '<div style="display:flex;flex-direction:column;gap:16px">' + clientNotesCard(c) +
         (!S.isOwner ? '' : '<section class="card"><header><h2>תנועות</h2>' + (w ? '<button class="btn small" data-act="payIn">+ תקבול</button><button class="btn small" data-act="payOut">+ הוצאה ישירה</button>' : '') + (S.canTask ? '<button class="btn small ghost" data-txtask="" data-txclient="' + esc(c.id) + '">📌 משימה לדן</button>' : '') + '</header>' +
           (m.txs.length ? '<div class="scroll"><table><tbody>' + m.txs.sort((a, b) => String(b.date).localeCompare(a.date)).map((t) =>
-            '<tr><td class="num">' + dLabel(t.date) + '</td><td><span class="pill ' + (t.nature === 'income' ? 'actual' : 'muted') + '">' + L.nature[t.nature] + '</span></td><td class="wide">' + esc(t.description || t.category || '') + '</td><td>' + money(t.net, { cents: true, tone: t.nature === 'income' ? 'actual' : '' }) + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-txtask="' + esc(t.id) + '" title="משימה לדן על התנועה הזו" aria-label="משימה לדן על התנועה">📌</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
+            '<tr><td class="num">' + dLabel(t.date) + '</td><td><span class="pill ' + (t.nature === 'income' ? 'actual' : 'muted') + '">' + L.nature[t.nature] + '</span></td><td class="wide">' + esc(t.description || t.category || '') + '</td><td>' + money(t.net, { cents: true, tone: t.nature === 'income' ? 'actual' : '' }) + refundCell(t, w) + '</td><td>' + (S.canTask ? '<button class="btn small ghost" data-txtask="' + esc(t.id) + '" title="משימה לדן על התנועה הזו" aria-label="משימה לדן על התנועה">📌</button>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
             : '<p class="empty">אין תנועות</p>') + '</section>') +
         (tix.length ? '<section class="card"><header><h2>פניות שירות</h2></header>' + tix.map((x) => '<div class="check"><span class="grow">' + esc(x.subject) + '</span><span class="pill ' + (x.status === 'closed' ? 'actual' : 'expected') + '">' + L.ticket[x.status] + '</span></div>').join('') + '</section>' : '') +
         '<section class="card" id="cLog"><header><h2>יומן</h2></header>' +
@@ -5664,6 +5664,7 @@ function srcSupRow(srcs) {
     '<option value="__manual"' + (srcManual(s) ? ' selected' : '') + '>ידני — בלי עלות, לא של ספק</option></select></label>').join('') +
     '<span class="hint">טבלה "ידני" לא נספרת לאף ספק: בלי מחיר לליד ולא בחשבון הלידים.</span></div>';
 }
+document.addEventListener('toggle', (e) => { if (e.target && e.target.id === 'refundCard') S.f.rfOpen = e.target.open; }, true);
 /* דן 27/12: "הדס כן, רמי לא" — רק דן והדס משנים את הספק של טבלה */
 const canSetSrcSup = () => !!(S.isDan || S.role === 'admin');
 document.addEventListener('change', async (e) => { const k = e.target && e.target.dataset && e.target.dataset.srcsup; if (!k || !canSetSrcSup()) return;
@@ -15889,7 +15890,7 @@ function vSettle() {
     : e.kind === 'ads' ? '<button class="btn small" data-act="settleAdd" data-kind="adsGo" data-m="' + m + '">לקמפיינים</button>'
     : '<button class="btn small" data-act="settleAdd" data-kind="fixedPay" data-exp="' + esc(e.id) + '" data-m="' + m + '">שולם — רשום</button>';
   const tplRows = drill === 'fixed' || drill === 'owe' ? settleFixedLeft(r, m).items.map((e) => '<tr><td class="num"><span class="pill expected">צפוי</span></td><td class="wide">' + esc(e.name) + '<div class="hint">' + esc(e.sub || 'הוצאה קבועה — עוד לא נרשם תשלום החודש') + '</div></td><td>' + money(-e.amount, { cents: true, tone: 'expected' }) + '<div>' + tplBtn(e) + '</div></td></tr>').join('') : '';
-  return finSplitStatusCard(m) + whoGotCard() + nisPointCard() + ledgerCard() + stmtCard() + accrualsCard() + dupCard() + '<div class="row"><div class="seg" role="group" aria-label="חודש">' + card.map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div>' +
+  return finSplitStatusCard(m) + whoGotCard() + nisPointCard() + ledgerCard() + refundCard() + stmtCard() + accrualsCard() + dupCard() + '<div class="row"><div class="seg" role="group" aria-label="חודש">' + card.map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div>' +
       '<span class="pill ' + (R.status === 'final' ? 'actual' : 'expected') + '">' + (R.status === 'final' ? 'סופי' : 'טיוטה') + '</span><span class="grow"></span>' +
       (w && D.unconfirmed.length ? '<button class="btn primary" data-act="confirmMonth">אשר את כל תקבולי החודש (' + D.unconfirmed.length + ')</button>' : '') +
       (w ? '<button class="btn primary" data-act="nissimEntry">+ רישום מול ניסים</button>' : '') + '<button class="btn" data-act="settleXlsx">דוח לאקסל</button><button class="btn" data-act="settleMail">שלח לי במייל</button></div>' +
@@ -16571,6 +16572,42 @@ function ledgerData() {
   rows.sort((a, b) => (b.flags.length - a.flags.length) || String(a.c.name).localeCompare(String(b.c.name), 'he') || a.no - b.no);
   return { rows, orphan, noClient, totInc, sumGot, sumOrphan, ok: Math.abs(totInc - sumGot - sumOrphan) < 1,
     fee: r2(rows.reduce((a, r) => a + r.fee, 0)), got: r2(rows.reduce((a, r) => a + r.got, 0)), dir: r2(rows.reduce((a, r) => a + r.dir, 0)), open: r2(rows.reduce((a, r) => a + r.open, 0)), pot: r2(rows.reduce((a, r) => a + r.pot, 0)) };
+}
+/* ע11 (הרשימה האדומה, 27/12): "הוחזר" בהוצאה ישירה — מה מימנו ללקוח ומה חזר. שדה חדש בתנועה (refund: {amount, date}), מתחיל ריק.
+   לא נכנס לשום חישוב קיים: נגבה / שכ״ט / רווח / התחשבנות / מע״מ נשארים מהתנועות כמו שהן. רק מוצג, והכרטיס "מה מימנו ללקוחות ומה חזר" סופר אותו. */
+const isDirectExp = (t) => !!t && t.nature === 'expense' && !!t.clientId && !t.deletedAt;
+const refundOf = (t) => r2(n(t && t.refund && t.refund.amount));
+function refundCell(t, w) {
+  if (!isDirectExp(t)) return '';
+  const rf = refundOf(t), amt = Math.abs(n(t.gross || t.net));
+  return (rf ? ' <span class="pill ' + (rf >= amt - 0.5 ? 'actual' : 'expected') + '" title="הוחזר ' + esc(dLabel(t.refund.date || '')) + '">↩ הוחזר ' + plain(rf) + '</span>' : '') +
+    (w && S.isOwner ? ' <button class="btn small ghost" data-txrefund="' + esc(t.id) + '" title="כמה הלקוח החזיר מההוצאה הזו">' + (rf ? '✎' : '↩ הוחזר') + '</button>' : '');
+}
+function refundDrawer(id) {
+  const t = S.transactions.get(id); if (!isDirectExp(t) || !S.isOwner) return;
+  const amt = Math.abs(n(t.gross || t.net)), c = S.clients.get(t.clientId) || {}, rf = t.refund || {};
+  drawer('↩ הוחזר — ' + (c.name || ''), '<p class="hint full" style="margin:0">הוצאה ישירה ' + plain(amt) + ' · ' + esc(dLabel(t.date)) + (t.counterparty ? ' · ' + esc(t.counterparty) : '') + '. נרשם רק כמה הלקוח החזיר — לא משנה את השכ״ט, הגבייה, הרווח או ההתחשבנות.</p>' +
+    fi('amount', 'כמה הוחזר (₪)', rf.amount != null ? rf.amount : amt, 'number', 'min="0" step="0.01" inputmode="decimal"') + fi('date', 'מתי', rf.date || today(), 'date') + fi('note', 'הערה', rf.note || ''), async (d) => {
+    const a = r2(d.amount); if (!(a >= 0)) return 'סכום לא תקין'; if (a > amt + 0.5) return 'הוחזר יותר מההוצאה (' + plain(amt) + ')';
+    await write('transactions/' + t.id, { refund: { amount: a, date: d.date || today(), note: String(d.note || '').trim(), at: stamp(), by: S.me.id } }, 'update');
+    await logClient(t.clientId, '↩ הוחזר ' + plain(a) + ' מהוצאה ישירה של ' + plain(amt) + (t.counterparty ? ' (' + t.counterparty + ')' : '')).catch(() => {});
+    toast('נרשם: הוחזר ' + plain(a)); }, '', 'שמור');
+}
+function refundData() {
+  const rows = live(S.transactions).filter(isDirectExp).filter((t) => (t.division || 'finance') === (S.division === 'realestate' ? 'realestate' : 'finance')).map((t) => {
+    const amt = r2(Math.abs(n(t.gross || t.net))), rf = Math.min(amt, refundOf(t)); return { t, c: S.clients.get(t.clientId), amt, rf, open: r2(amt - rf) }; });
+  return { rows: rows.sort((a, b) => b.open - a.open || String(b.t.date).localeCompare(String(a.t.date))), amt: r2(rows.reduce((s, r) => s + r.amt, 0)), rf: r2(rows.reduce((s, r) => s + r.rf, 0)), open: r2(rows.reduce((s, r) => s + r.open, 0)) };
+}
+function refundCard() {
+  if (!S.isOwner || isInvest()) return '';
+  const D = refundData(); if (!D.rows.length) return '';
+  const f = S.f.rfShow || 'open', list = D.rows.filter((r) => f === 'all' || (f === 'open' ? r.open > 0.5 : r.rf > 0));
+  return '<details class="card" id="refundCard"' + (S.f.rfOpen ? ' open' : '') + '><summary class="row" style="cursor:pointer;gap:8px;flex-wrap:wrap;align-items:center"><h2 style="margin:0">↩ מה מימנו ללקוחות ומה חזר</h2><span class="grow"></span>' +
+      '<span class="hint">מימנו</span>' + money(D.amt) + '<span class="hint">חזר</span>' + money(D.rf, { tone: 'actual' }) + '<span class="hint">לא חזר</span>' + money(D.open, { tone: D.open ? 'open' : 'muted' }) + '</summary>' +
+    '<p class="hint" style="margin:6px 0">הוצאות ישירות על לקוחות (שמאי, אגרות וכו׳) ומה הלקוח החזיר — לפי הסימון "↩ הוחזר" בכרטיס הלקוח. מתחיל ריק; לא משנה שום חישוב.</p>' +
+    '<div class="seg" role="group" aria-label="סינון" style="margin-bottom:6px">' + [['open', 'לא חזר'], ['back', 'חזר'], ['all', 'הכל']].map(([k, v]) => '<button data-rfshow="' + k + '" aria-pressed="' + (f === k) + '">' + v + ' (' + D.rows.filter((r) => k === 'all' || (k === 'open' ? r.open > 0.5 : r.rf > 0)).length + ')</button>').join('') + '</div>' +
+    (list.length ? '<div class="scroll"><table><thead><tr><th>תאריך</th><th>לקוח</th><th>ספק</th><th>הוצאה</th><th>חזר</th><th>לא חזר</th></tr></thead><tbody>' + list.slice(0, 300).map((r) =>
+      '<tr><td class="num">' + dLabel(r.t.date) + '</td><td>' + (r.c ? '<button class="xlink" data-client="' + esc(r.c.id) + '"><bdi>' + esc(r.c.name || '') + '</bdi></button>' : '—') + '</td><td><bdi>' + esc(r.t.counterparty || r.t.description || '') + '</bdi></td><td class="num">' + money(r.amt) + '</td><td class="num">' + money(r.rf, { tone: r.rf ? 'actual' : 'muted' }) + (r.t.refund && r.t.refund.date ? '<div class="hint">' + dLabel(r.t.refund.date) + '</div>' : '') + '</td><td class="num">' + money(r.open, { tone: r.open > 0.5 ? 'open' : 'muted' }) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">אין</p>') + '</details>';
 }
 function ledgerCard() {
   if (!S.isOwner || isInvest() || S.division === 'realestate') return '';
@@ -19293,6 +19330,8 @@ document.addEventListener('click', async (e) => {
     }
     if (d.edittx) return formTx(S.transactions.get(d.edittx));
     /* דן 2/12: "אופציה להוסיף משימה באזור התנועות / התקבולים לעריכה של דן" */
+    if (d.txrefund) return refundDrawer(d.txrefund);
+    if (d.rfshow) { S.f.rfShow = d.rfshow; S.f.rfOpen = true; return render(); }
     if (d.txtask != null && el.matches('[data-txtask]')) { const t = d.txtask && S.transactions.get(d.txtask), cl = t && t.clientId ? S.clients.get(t.clientId) : d.txclient ? S.clients.get(d.txclient) : null;
       return formTask(null, { resp: 'dan', priority: 'normal', title: t ? 'לבדוק / לתקן ' + (t.nature === 'income' ? 'תקבול' : L.nature[t.nature] || 'תנועה') + ': ' + (t.counterparty || t.description || '') + ' · ' + dLabel(t.date) + ' · ' + plain(Math.abs(n(t.net))) : '',
         ...(t ? { txId: t.id } : {}), ...(cl ? { clientId: cl.id } : {}) }); }
