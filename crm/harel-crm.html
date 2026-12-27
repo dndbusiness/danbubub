@@ -1509,6 +1509,13 @@ details.card.moreacts { padding: 10px 18px; color: var(--text-3); }
 /* ציר התהליך */
 .card.proc > header h2 { margin: 0; }
 .proc .psteps { flex-wrap: nowrap; gap: 0; overflow-x: auto; padding: 10px 2px 6px; margin: 6px 0 14px; scrollbar-width: thin; }
+.m7 { display: flex; gap: 6px; margin: 6px 0 10px; flex-wrap: wrap; }
+.m7 button { flex: 1 1 0; min-width: 84px; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; padding: 6px 4px; font-size: 12.5px; color: var(--text-2); cursor: pointer; min-height: 44px; }
+.m7 button i { font-style: normal; font-weight: 700; font-size: 12px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); }
+.m7 button.done i { background: var(--actual); color: var(--surface); } .m7 button.cur { border-color: var(--committed); color: var(--text); font-weight: 600; } .m7 button.cur i { background: var(--committed); color: var(--surface); }
+.m7 button small { color: var(--text-3); font-size: 11px; font-weight: 400; }
+details.p16 > summary { cursor: pointer; font-size: 12.5px; color: var(--text-2); margin: 0 0 4px; }
+@media (max-width: 600px) { .m7 button { min-width: calc(25% - 6px); font-size: 11.5px; } }
 .proc .pstep { flex: 1 0 74px; flex-direction: column; gap: 8px; padding: 0 2px; border: 0; background: none; border-radius: 0; position: relative; font-size: 12.5px; color: var(--text-3); text-align: center; min-height: 44px; }
 .proc .pstep::before { content: ""; position: absolute; top: 15px; inset-inline-start: 50%; width: 100%; height: 3px; background: var(--border); z-index: 0; }
 .proc .pstep:last-child::before { display: none; }
@@ -3890,12 +3897,12 @@ function vClient(id) {
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
           (c.tags || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button aria-label="הסר תגית" data-untag="' + esc(t) + '">×</button>' : '') + '</span>').join('') +
         (w ? '<button class="btn small ghost" data-act="addTag">+ תגית</button>' : '') +
-        '</div>' + (st0 ? '<div class="chm hint">' + esc(st0[ci0][1]) + ' · שלב ' + (ci0 + 1) + ' מתוך ' + st0.length + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>' : '') +
+        '</div>' + (st0 ? (m7On(c) ? (() => { const G = m7Groups(c), gi = Math.max(0, G.findIndex((g) => g.state === 'cur')); return '<div class="chm hint">' + esc(G[gi].lbl) + ' · ' + esc(st0[ci0][1]) + ' · שלב ' + (gi + 1) + ' מתוך 7' + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>'; })() : '<div class="chm hint">' + esc(st0[ci0][1]) + ' · שלב ' + (ci0 + 1) + ' מתוך ' + st0.length + (days0 != null ? ' · ' + days0 + ' ימים' : '') + '</div>') : '') +
         /* דן 18/12 (המלצות 9–10): הטלפון מתחת לשם · בלי טלפון — שבב "חסר טלפון" שפותח את העריכה */
         (c.phone ? '<div class="chph"><bdi dir="ltr">' + esc(normPhone(c.phone)) + '</bdi></div>' : w ? '<div class="chsub"><button class="chip ch-miss" data-act="editClient">חסר טלפון — הוסף</button></div>' : '') + '</div>' +
       '<div class="chacts">' + (nlOn() && w && c.status === 'open' && !waitOn(c) ? '<button class="btn ghost" data-waitset="' + esc(c.id) + '" title="סימון בתיק + תזכורת לאחראי. לא נשלח ללקוח">⏳ מחכה ללקוח</button>' : '') + (wa0 ? '<button class="btn wa" data-wacli="' + esc(c.id) + '" title="הודעה ללקוח — נוסח מוכן או חופשי, עריכה, שליחה ורישום בכרטיס">' + IC('wa') + 'וואטסאפ</button>' : '') + (c.phone ? '<a class="btn call chcall" href="tel:' + esc(normPhone(c.phone)) + '">' + IC('call') + 'חיוג</a>' + vcBtn(c.phone, true, 'client:' + c.id) : '') +
         (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w && procType(c) !== 'private' /* דן 17/12: בהלוואה מהירה אין "הכר את הלקוח" — רק הפרטים */ ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
-      (st0 ? '<div class="chprog" aria-hidden="true">' + st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('') + '</div>' : '') +
+      (st0 ? '<div class="chprog" aria-hidden="true">' + (m7On(c) ? m7Groups(c).map((g) => '<i class="' + (g.state === 'next' ? '' : g.state) + '"></i>').join('') : st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('')) + '</div>' : '') +
       '</section>' + (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>במדף</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '');
   /* דן 18/12 (המלצה 3 בסקירת כרטיס הלקוח): "ניהול התיק" מקופל, מתחת למשימות ולכסף — בשורת הסיכום: אחראי · אישור · שלב · סטטוס · מקור. אותם שדות, אותם data-*. */
   const fo0 = fileOf(c.id) || {}, cs0 = closeSrcOf(c);
@@ -11030,6 +11037,21 @@ async function procAdvance(c, to, opt = {}) {
   if (['analysis', 'plan'].includes(cur) && !c.closeEta) await procTask(c, 'closeEta', 'צפי סגירה: מתי תיסגר העסקה? (תאריך + סביר / בטוח)', 'dan', { priority: 'high', extra: { etaAsk: true }, notes: 'התוכנית הסתיימה. התשובה נכנסת למפת החודש ולצפי — עד אז הכסף של התיק לא נספר.' });
   S.f.procView = null; toast('עבר לשלב: ' + step[1]);
 }
+/* ע22 (הרשימה האדומה, 27/12, מאחורי המתג "🎨 מראה חדש"): כרטיס משכנתא — 7 שלבים בתצוגה. כל 16 השלבים נשארים בפנים, עם התאריכים
+   (בלחיצה על "כל השלבים"). רק תצוגה: אותו procCur / procAdvance / hist; שלב שלא ממופה (למשל "גבייה" כשמופעל) נכנס לקבוצה האחרונה. */
+const MORT7 = [['מכירה', ['sale']], ['מסמכים', ['docs', 'docsReview']], ['תוכנית והגשה', ['analysis', 'prep', 'submitTech', 'submitApprove', 'submit']], ['אישור', ['tracking', 'conds']],
+  ['שמאות וחתימות', ['appraisal', 'insurance', 'securities']], ['ביצוע', ['execution', 'tranches']], ['גבייה וסיום', ['collect', 'done']]];
+const m7On = (c) => nlOn() && c && c.division !== 'realestate' && procType(c) === 'mortgage';
+function m7Groups(c) {
+  const st = procSteps(c), ci = procIdx(c, procCur(c)), hist = ((c.proc || {}).hist) || {}, known = new Set(MORT7.flatMap((g) => g[1]));
+  return MORT7.map(([lbl, keys], gi) => { const ks = st.filter((s) => keys.includes(s[0]) || (gi === MORT7.length - 1 && !known.has(s[0]))).map((s) => s[0]), ix = ks.map((k) => procIdx(c, k));
+    const state = ix.length && Math.max(...ix) < ci ? 'done' : ix.includes(ci) ? 'cur' : 'next', first = ks.find((k) => hist[k] && hist[k].start);
+    return { lbl, keys: ks, state, start: first ? hist[first].start : null, cur: ix.includes(ci) ? st[ci][0] : ks[0] }; });
+}
+function m7Strip(c) {
+  const G = m7Groups(c), gi = G.findIndex((g) => g.state === 'cur');
+  return '<div class="m7" role="list" aria-label="7 שלבים">' + G.map((g, i) => '<button role="listitem" class="' + g.state + '" data-procview="' + esc(g.cur) + '" title="' + esc(g.keys.map((k) => (procSteps(c).find((s) => s[0] === k) || [])[1]).join(' · ')) + '"><i>' + (g.state === 'done' ? '✓' : i + 1) + '</i><span>' + esc(g.lbl) + '</span>' + (g.start ? '<small class="num">' + dLabel(dayOf(g.start)).slice(0, 5) + '</small>' : '') + '</button>').join('') + '</div>';
+}
 /* ── תצוגה ── */
 function procCard(c, extra = '') {
   if (c.division === 'realestate') return reJourneyCard(c) + (extra ? '<section class="card proc">' + extra + '</section>' : '');
@@ -11039,7 +11061,7 @@ function procCard(c, extra = '') {
   const typeSel = w ? '<select class="f" data-proctype aria-label="סוג תהליך" style="font-size:12px;padding:2px 6px">' + Object.entries(PROC).map(([k, v]) => '<option value="' + k + '"' + (k === procType(c) ? ' selected' : '') + '>' + v.label + '</option>').join('') + '</select>' : '<span class="pill muted">' + PROC[procType(c)].label + '</span>';
   const vs = st.find((s) => s[0] === view), vi = procIdx(c, view);
   return '<section class="card proc" id="cProc"><header><h2>ציר התהליך</h2>' + typeSel + '<span class="hint">שלב ' + (ci + 1) + ' מתוך ' + st.length + ': <b>' + esc(st[ci][1]) + '</b>' + (hist[cur] && hist[cur].start ? ' · מאז ' + dLabel(dayOf(hist[cur].start)) : '') + '</span></header>' +
-    '<div class="psteps">' + st.map(chip).join('') + '</div>' +
+    (m7On(c) ? m7Strip(c) + '<details class="p16"' + (S.f.procView ? ' open' : '') + '><summary>כל ' + st.length + ' השלבים, עם התאריכים</summary><div class="psteps">' + st.map(chip).join('') + '</div></details>' : '<div class="psteps">' + st.map(chip).join('') + '</div>') +
     '<div class="ppanel"><div class="row" style="align-items:center;gap:6px"><span class="grow"></span>' + scanBtn('proc', view) + '</div>' + scanList(c, view) + '<h3 class="sec">' + esc(vs[1]) + (procOwner(c, view) ? ' <span class="rchip r-' + procOwner(c, view) + '">' + L.resp[procOwner(c, view)] + '</span>' : '') + (vi < ci ? ' <span class="pill actual">הושלם' + (hist[view] && hist[view].done ? ' ' + dLabel(dayOf(hist[view].done)) : '') + '</span>' : vi > ci ? ' <span class="pill muted">עוד לא הגיע</span>' : '') + '</h3>' +
       procPanel(c, view, w) +
       (w && view === cur && ci < st.length - 1 ? '<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap"><button class="btn primary" data-procnext>סיים שלב ← ' + esc(st[ci + 1][1]) + (procOwner(c, st[ci + 1][0]) ? ' (' + L.resp[procOwner(c, st[ci + 1][0])] + ')' : '') + '</button>' +
