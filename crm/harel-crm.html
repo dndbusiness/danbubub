@@ -1697,6 +1697,26 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nlleg { display: flex; flex-wrap: wrap; gap: 6px; }
 .nlleg-i { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface); font: inherit; color: inherit; cursor: pointer; }
 .nlleg-i i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+/* חלק ג — שיווק: שלושה ריבועים מעל טבלת יחס ההמרה (הקנבס NMkCost) */
+.nlmks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 12px 0; }
+.nlmk { display: flex; flex-direction: column; gap: 2px; padding: 18px 20px; border-radius: 22px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-card); text-align: start; font: inherit; color: inherit; }
+.nlmk small { font-size: 14px; color: var(--text-2); } .nlmk b { font-size: 30px; font-weight: 600; letter-spacing: -.01em; } .nlmk span { font-size: 13px; color: var(--text-3); }
+.nlmk.lead { background: linear-gradient(105deg, var(--hdr-1) 0%, var(--hdr-2) 46%, var(--hdr-3) 100%); color: #fff; border: 0; }
+.nlmk.lead small, .nlmk.lead span { color: rgba(255,255,255,.78); } button.nlmk { cursor: pointer; } button.nlmk:hover { box-shadow: var(--shadow-lift); }
+/* חלק ג — דשבורד כספים: כרטיס כהה עם נכנס החודש, נקודת ה-0 וקו מצטבר (הקנבס NDashMoney) */
+.nlmh { display: flex; flex-wrap: wrap; gap: 20px 48px; align-items: stretch; margin: 12px 0; padding: 24px 28px; border-radius: 26px; border: 0; cursor: pointer; text-align: start;
+  background: linear-gradient(105deg, var(--hdr-1) 0%, var(--hdr-2) 46%, var(--hdr-3) 100%); color: #fff; }
+.nlmh-l { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 2px; justify-content: center; }
+.nlmh-c { flex: 2 1 420px; min-width: 0; }
+.nlml { font-size: 15px; color: rgba(255,255,255,.78); }
+.nlmbig { font-size: 52px; font-weight: 600; letter-spacing: -.02em; line-height: 1.12; white-space: nowrap; color: #fff; }
+@media (max-width: 600px) { .nlmbig { font-size: 40px; } .nlmh { padding: 20px; } }
+.nlmrows { margin-top: 14px; }
+.nlmr { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; border-top: 1px solid rgba(255,255,255,.13); font-size: 15px; }
+.nlmr span { color: rgba(255,255,255,.78); } .nlmr b { font-size: 17px; font-weight: 600; color: #fff; white-space: nowrap; } .nlmr b.gold { color: var(--brand-accent); }
+.nlmh svg .ax { stroke: rgba(255,255,255,.13); } .nlmh svg .zl { stroke: rgba(255,255,255,.78); stroke-dasharray: 2 5; } .nlmh svg .zt, .nlmh svg .xt { fill: rgba(255,255,255,.78); font-size: 13px; font-family: inherit; }
+.nlmh svg .ar { fill: var(--brand-accent); fill-opacity: .13; } .nlmh svg .ln { fill: none; stroke: var(--brand-accent); stroke-width: 3; stroke-linejoin: round; } .nlmh svg .dt { fill: var(--brand-accent); stroke: var(--hdr-3); stroke-width: 2; }
+.nlmh:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 3px; }
 /* חלק ב2 — לידים "לטיפול" (הקנבס PhoneLeads / DeskLeads): שורה 72px, סוג ההלוואה בעיגול בצבע שלו, נקודה כחולה = חדש, חיוג עגול */
 .nllt { display: grid; gap: 18px; max-width: 860px; margin-top: 12px; }
 .nllsec h2 { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; font-size: 18px; font-weight: 600; }
@@ -4715,6 +4735,24 @@ function tasksHead(all) {
 /* ═════════════════════════ כספים ═════════════════════════ */
 /* דן 28/10: "אני לא רואה דשבורד כמו שביקשתי" — דשבורד כספים של פתרונות מימון: הלשונית הראשונה בכספים.
    אותם ריבועים, מפל וחישוב כמו בהתחשבנות (settleBottomLine), + מצב החשבוניות והמע״מ. לחיצה על ריבוע → הרשימה בהתחשבנות. */
+/* 🎨 מראה חדש — חלק ג (הקנבס ← "דשבורד כספים"): כרטיס כהה בראש הדשבורד — נכנס החודש גדול, כמה חסר / עברנו את נקודת ה-0,
+   מה שעוד יצא, המקדמות של ניסים, וקו מצטבר של התקבולים מול קו נקודת ה-0. אותם מספרים בדיוק של "השורה התחתונה" (settleCalc) — בלי חישוב חדש.
+   לחיצה → ההתחשבנות, רשימת התקבולים. רק תחת המתג */
+function nlMoneyHero(D, m) {
+  const { r, B, FL } = settleCalc(D, m), last = +addDays(addMonth(m + '-01'), -1).slice(8, 10), t0 = today(), cur = t0.slice(0, 7) === m, upTo = cur ? +t0.slice(8, 10) : last;
+  const byDay = Array(last + 2).fill(0); D.income.forEach((x) => { const d = +String(x.date || '').slice(8, 10); if (d >= 1 && d <= last) byDay[d] += n(x.net); });
+  let acc = 0; const pts = []; for (let d = 1; d <= upTo; d++) { acc += byDay[d]; pts.push([d, acc]); }
+  const W = 690, base = 188, top = Math.max(n(B.zero), acc, 1) * 1.12, X = (d) => 8 + ((d - 1) / Math.max(1, last - 1)) * (W - 16), Y = (v) => base - (v / top) * (base - 14);
+  const ln = pts.map(([d, v], i) => (i ? 'L' : 'M') + X(d).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
+  const svg = '<svg viewBox="0 0 690 210" width="100%" role="img" aria-label="תקבולים מצטברים מתחילת ' + esc(mLabel(m)) + ' מול נקודת ה-0" style="display:block;direction:ltr">' +
+    '<line x1="0" x2="690" y1="188" y2="188" class="ax"/>' + (n(B.zero) > 0 ? '<line x1="0" x2="690" y1="' + Y(B.zero).toFixed(1) + '" y2="' + Y(B.zero).toFixed(1) + '" class="zl"/><text x="4" y="' + (Y(B.zero) - 7).toFixed(1) + '" direction="rtl" text-anchor="end" class="zt">נקודת ה-0: ' + esc(plain(B.zero)) + '</text>' : '') +
+    (pts.length ? '<path d="' + ln + ' L' + X(pts[pts.length - 1][0]).toFixed(1) + ' 188 L' + X(1).toFixed(1) + ' 188 Z" class="ar"/><path d="' + ln + '" class="ln"/><circle cx="' + X(pts[pts.length - 1][0]).toFixed(1) + '" cy="' + Y(acc).toFixed(1) + '" r="5" class="dt"/>' : '') +
+    '<text x="8" y="206" class="xt">1/' + m.slice(5, 7) + '</text>' + (cur ? '<text x="' + X(upTo).toFixed(1) + '" y="206" text-anchor="middle" class="xt">היום</text>' : '') + '<text x="682" y="206" text-anchor="end" class="xt">' + last + '/' + m.slice(5, 7) + '</text></svg>';
+  const row = (k, v, cls) => '<div class="nlmr"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b></div>';
+  return '<article class="card nlmh click" data-sdrill="income" data-stile="1" role="button" tabindex="0"><div class="nlmh-l"><span class="nlml">נכנס ב-' + esc(mLabel(m)) + ' · נטו, לפני מע״מ</span><b class="nlmbig num">' + esc(plain(r.income)) + '</b>' +
+    '<span class="nlml">' + (n(B.zeroGap) >= 0 ? 'עברנו את נקודת ה-0 ב-' + esc(plain(B.zeroGap)) : 'חסרים ' + esc(plain(-n(B.zeroGap))) + ' לנקודת ה-0') + '</span>' +
+    '<div class="nlmrows">' + row('נקודת ה-0', esc(plain(B.zero))) + row('קבועות, שכר ושיווק — עוד יצא', esc(plain(FL.left))) + row('מקדמות ניסים', esc(plain(B.debt)), 'gold') + '</div></div><div class="nlmh-c">' + svg + '</div></article>';
+}
 function vFinDash() {
   const card = nissimCard();
   if (!card.length) return '<section class="card"><p class="empty">אין עדיין נתונים לפתרונות מימון — תקבולים, הוצאות ומקדמות שנרשמים יופיעו כאן.</p></section>';
@@ -4724,7 +4762,7 @@ function vFinDash() {
   const go = (sub, label) => '<button class="btn small ghost" data-books-go="' + sub + '">' + label + ' ←</button>';
   return '<div class="row" style="flex-wrap:wrap;gap:8px;align-items:center"><div class="seg" role="group" aria-label="חודש">' + card.slice(-6).map((x) => '<button data-sm="' + x.month + '" aria-pressed="' + (x.month === m) + '">' + mLabel(x.month) + '</button>').join('') + '</div><span class="grow"></span>' +
       '<button class="btn" data-money="settle">להתחשבנות המלאה ←</button></div>' +
-    settleBottomLine(D, m) +
+    (nlOn() ? nlMoneyHero(D, m) : '') + settleBottomLine(D, m) +
     '<section class="card"><header><h2>חשבוניות ומע״מ</h2><span class="grow"></span>' + go('invctl', 'בקרת חשבוניות') + go('vat', 'מע״מ ותקציב') + '</header><div class="grid4">' +
       kpi('מע״מ לתשלום · ' + V.period, money(V.due, { tone: V.due > 0 ? 'open' : 'actual' }), 'דיווח ב-' + mLabel(V.report) + (V.wait ? ' · אם יגיעו ' + V.waitN + ' חשבוניות: ' + plain(V.best) : ''), null, V.due > 0 ? 'open' : '') +
       kpi('הוצאות בלי חשבונית', '<span class="num">' + expNo.length + '</span>', plain(r2(expNo.reduce((a, t) => a + Math.abs(n(t.gross || t.net)), 0))) + ' · לבקש מהספקים', null, expNo.length ? 'open' : 'actual') +
@@ -6346,8 +6384,20 @@ function costTable(rows, key, label) {
         '<td>' + cell(r, 'signed', r.signed) + '</td><td>' + per(r.signed, r.spend) + '</td><td>' + cell(r, 'exec', r.exec) + '</td><td>' + per(r.exec, r.spend) + '</td>' +
         '<td>' + money(r.collected, { tone: 'actual' }) + '</td><td>' + (roi == null ? '<span class="hint">—</span>' : '<span class="pill ' + (roi >= 0 ? 'actual' : 'open') + '">' + roi + '%</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
 }
+/* 🎨 מראה חדש — חלק ג (הקנבס ← "עלות לפי קמפיין"): שלושה ריבועים מעל הטבלה — עלות ללקוח שחתם, הזול והיקר ביותר.
+   אותם מספרים של שורות הסיכום בטבלת "יחס המרה" (convMonth: הוצאה ÷ סגירות) — בלי חישוב חדש. לחיצה → מי שחתם. רק לבעלים / שותף, רק תחת המתג */
+function nlMktTop(day) {
+  if (!(S.isOwner || S.isPartner)) return '';
+  const m = S.f.convMonth || day.slice(0, 7), A = convMonth(m, m === today().slice(0, 7) ? day : null);
+  const T = Object.values(A).map((g) => ({ t: g.t, sp: g.tot.spendC || g.tot.spendL, cl: g.tot.closed })).filter((x) => x.sp || x.cl);
+  const sp = T.reduce((a, x) => a + n(x.sp), 0), cl = T.reduce((a, x) => a + x.cl, 0), per = T.filter((x) => x.sp && x.cl).map((x) => ({ ...x, v: Math.round(x.sp / x.cl) })).sort((a, b) => a.v - b.v);
+  const drill = (x) => '<button class="nlmk click" data-convdrill="' + esc(m + '|T:' + x.t + '|closed') + '">';
+  const tile = (open, k, v, s) => open + '<small>' + k + '</small><b class="num">' + v + '</b><span>' + s + '</span>' + (open.startsWith('<button') ? '</button>' : '</div>');
+  return '<div class="nlmks">' + tile('<div class="nlmk lead">', 'עלות ללקוח שחתם · ' + esc(mLabel(m)), sp && cl ? esc(plain(Math.round(sp / cl))) : '—', sp ? esc(plain(sp)) + ' על ' + cl + ' לקוחות' : 'אין הוצאה רשומה החודש') +
+    (per.length > 1 ? tile(drill(per[0]), 'הזול ביותר', esc(plain(per[0].v)), esc(per[0].t)) + tile(drill(per[per.length - 1]), 'היקר ביותר', esc(plain(per[per.length - 1].v)), esc(per[per.length - 1].t)) : '') + '</div>';
+}
 function vCost() {
-  return leadMonthHtml(today(), S.isOwner || S.isPartner) + '<h2 style="margin:18px 0 6px">מצטבר — כל הזמן</h2><p class="hint">הוצאה = מה שהוזן בקמפיינים, ואם אין — עלות לליד מהטבלה של המשווק (רק לידים לחיוב). רלוונטי = לא לזיכוי, לא פסול, לא כפול, לא "לא רלוונטי" ולא "לא זכאי". נחתם = חתם / נפתח לקוח. בוצע = התיק הגיע לביצוע (בנדל״ן: חתם אצל היזם). כל מספר נפתח ללידים.</p>' +
+  return (nlOn() ? nlMktTop(today()) : '') + leadMonthHtml(today(), S.isOwner || S.isPartner) + '<h2 style="margin:18px 0 6px">מצטבר — כל הזמן</h2><p class="hint">הוצאה = מה שהוזן בקמפיינים, ואם אין — עלות לליד מהטבלה של המשווק (רק לידים לחיוב). רלוונטי = לא לזיכוי, לא פסול, לא כפול, לא "לא רלוונטי" ולא "לא זכאי". נחתם = חתם / נפתח לקוח. בוצע = התיק הגיע לביצוע (בנדל״ן: חתם אצל היזם). כל מספר נפתח ללידים.</p>' +
     '<section class="card"><header><h2>לפי מקור הגעה</h2><span class="hint">מהלידים שבמערכת — הספק שממנו הליד נכנס (לא משתנה), או הפלטפורמה + סוג. בלי אקסל</span></header>' + costTable(costRows('arrival'), 'arrival', 'מקור הגעה') + '</section>' +
     '<section class="card"><header><h2>לפי קמפיין</h2></header>' + costTable(costRows('campaign'), 'campaign', 'קמפיין') + '</section>' +
     '<section class="card"><header><h2>לפי מקור / משווק</h2></header>' + costTable(costRows('marketer'), 'marketer', 'משווק') + '</section>' +
