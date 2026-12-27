@@ -1642,6 +1642,21 @@ ul.log li time { font-size: 12.5px; color: var(--text-3); }
 .tplrow b { overflow-wrap: anywhere; }
 .check.inrow { flex-wrap: wrap; align-items: center; row-gap: 6px; }
 .check.inrow .inact { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-inline-start: auto; }
+
+/* 🎨 מראה חדש — חלק א (nlBlock). צבעי הוודאות מהטוקנים בלבד */
+.nlTop{margin-top:10px;border-color:var(--committed)}
+.nlHead{align-items:center;gap:8px;flex-wrap:wrap}.nlState{font-size:15px;font-weight:700;padding:5px 14px}
+.pill.locked{background:var(--locked-bg);color:var(--locked)}
+.nlMenu{position:relative}.nlMenu>summary{list-style:none;cursor:pointer}.nlMenu>summary::-webkit-details-marker{display:none}
+.nlGrid{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:30;display:grid;grid-template-columns:repeat(2,minmax(150px,1fr));gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.14)}
+.nlGrid .btn{justify-content:flex-start;min-height:44px}.nlGrid .btn[aria-pressed=true]{outline:2px solid var(--committed)}
+.nlDot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-inline-end:6px;background:var(--locked)}.nlDot.committed{background:var(--committed)}.nlDot.actual{background:var(--actual)}.nlDot.open{background:var(--open)}.nlDot.expected{background:var(--expected)}
+.nlMiss{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--expected-bg);color:var(--text);border:1px solid var(--expected);border-radius:10px;padding:7px 12px;margin-top:10px;font-size:14px}
+.nlHint{margin-top:8px;font-size:14px}.nlConf{font-size:13px}
+.nlCols{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.nlBox{background:var(--sunk);border-radius:12px;padding:10px 12px;min-width:0}
+.nlBox h3{margin:0 0 6px;font-size:14px}.nlKv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:13px}.nlK{color:var(--text-3)}.nlV{min-width:0;overflow-wrap:anywhere}
+.nlLack{color:var(--open)}
+@media (max-width:760px){.nlCols{grid-template-columns:1fr}.nlGrid{position:fixed;inset-inline:8px;top:auto;bottom:8px;grid-template-columns:1fr 1fr}}
 </style>
 
 <a class="skip" href="#main">דלג לתוכן</a>
@@ -3585,6 +3600,157 @@ function clientAfter() {
   clientAfter.io = new IntersectionObserver(([e]) => { const on = !e.isIntersecting && e.boundingClientRect.top < 0; if (on) place(); bar.classList.toggle('on', on); });
   clientAfter.io.observe(h);
 }
+/* ══ 🎨 מראה חדש — חלק א (דן 27/12: ע1–ע4 · docs/CLIENT_STATUS_MAP.md): מצב אחד בראש הכרטיס · חלון קצר לכל מצב · "חסרים פרטים" (כתום) ·
+   פרטי הלקוח · WISE (רק מה שיש) · ציר התהליך הקיים (procCard) בולט, בלי שינוי.
+   מתג — רק דן: settings.newLook = 'off' (ברירת מחדל) | 'dan' | 'all'. כבוי = הכרטיס בדיוק כמו היום.
+   החלונות כותבים את אותם שדות כמו "עריכת לקוח" / "✓ אושר" בציר / טבלת ההגשות, ועוד שני שדות חדשים שמתחילים ריקים: closeKind, rejectReason.
+   מצב / חסרים / סתירות — מחושבים לתצוגה בלבד; שום דבר לא נכתב בלי לחיצה, ותיקים קיימים לא משתנים לבד (ע2). ══ */
+const nlMode = () => (['dan', 'all'].includes(S.settings.newLook) ? S.settings.newLook : 'off');
+const nlOn = () => nlMode() === 'all' || (nlMode() === 'dan' && !!S.isDan);
+const NL_STAGES = ['prospect', 'signed_collecting_docs', 'submitted', 'approved_in_principle', 'appraisal', 'lawyer_signing', 'execution', 'post_execution', 'completed'];
+const nlBefore = (a, b) => NL_STAGES.indexOf(a || 'prospect') < NL_STAGES.indexOf(b);
+const NL_REJECT = ['הכנסה לא מספיקה', 'דירוג אשראי / BDI', 'אחוז מימון / בטוחה', 'חובות / הוצאה לפועל', 'הלקוח ויתר', 'מסמכים חסרים', 'אחר'];
+const NL_LABEL = { open: 'פתוח', submitted: 'הוגש', approved: 'אושר', exec: 'בביצוע', rejected: 'נדחה', hold: 'מדף', won: 'הסתיים בהצלחה', settled: 'הסתיים — הגבייה בוצעה',
+  classify: 'הסתיים — לסיווג', fail: 'הסתיים ללא הצלחה', loss: 'הסתיים בהפסד', cancelled: 'בוטל', rejClosed: 'נדחה' };
+const NL_TONE = { open: 'committed', submitted: 'committed', approved: 'actual', exec: 'actual', rejected: 'open', hold: 'expected', won: 'locked', settled: 'locked', classify: 'locked', fail: 'locked', loss: 'locked', cancelled: 'locked', rejClosed: 'locked' };
+const nlExec = (c) => (c.submissions || []).map((s, i) => ({ s, i })).filter((x) => x.s && x.s.status === 'executed');
+/* הסדר — הטבלה בסעיף 1 של docs/CLIENT_STATUS_MAP.md (הפסד נבדק ראשון) */
+function nlState(c, m) {
+  if (c.closeKind === 'loss') return 'loss';
+  if (['lost', 'cancelled'].includes(c.status) || c.approval === 'cancelled') return 'cancelled';
+  if (c.status === 'rejected' && c.rejNotRel) return 'rejClosed';
+  if (c.status === 'rejected' || c.closeKind === 'fail') return 'fail';
+  if (c.status === 'won') return c.settledAt || (S.isOwner && m && n(m.fee) > 0 && m.open <= 0) ? 'settled' : 'won';
+  if (c.approval === 'finished' || c.stage === 'completed') return 'classify';
+  if (c.approval === 'rejected') return 'rejected';
+  if (c.status === 'hold') return 'hold';
+  if (['execution', 'post_execution'].includes(c.stage) || nlExec(c).length) return 'exec';
+  if (['approved', 'waiting_guarantor'].includes(c.approval) || ['approved_in_principle', 'appraisal', 'lawyer_signing'].includes(c.stage)) return 'approved';
+  if (c.stage === 'submitted') return 'submitted';
+  return 'open';
+}
+/* "חסרים פרטים" — מחושב, לא נשמר (ע3): הסימון יורד כשהפרט נרשם */
+function nlMissing(c, k) {
+  const subs = (c.submissions || []).filter(Boolean), ex = nlExec(c), out = [];
+  if (k === 'submitted' && !subs.length) out.push('לאיזה גוף הוגש');
+  if (k === 'approved' && !subs.some((s) => ['approved', 'executed'].includes(s.status))) out.push('מי אישר');
+  if (k === 'exec' || k === 'won' || k === 'settled') {
+    if (!ex.length) out.push(k === 'exec' ? 'באיזה גוף בוצע' : 'ביצוע (גוף, סכום, תאריך)');
+    else { if (ex.some((x) => !n(x.s.amount))) out.push('סכום ביצוע'); if (ex.some((x) => !x.s.transferredAt)) out.push('תאריך ביצוע'); }
+  }
+  return out;
+}
+/* השלב בציר מול המצב — רק מוצג (סעיף 5ד) */
+function nlConflict(c, k) {
+  const st = c.division === 'realestate' ? null : procSteps(c); if (!st) return '';
+  const cur = procCur(c), i = procIdx(c, cur), step = st[i] || [], last = i >= st.length - 1;
+  if (['fail', 'cancelled', 'loss', 'rejClosed', 'hold'].includes(k) && !last) return '⏸ הציר עצר בשלב "' + esc(step[1] || '') + '"';
+  if (k === 'classify' && c.status !== 'won') return '⚠ הציר בסוף, אבל לא סומן איך הסתיים — לבחור';
+  if (k === 'rejected' && ['approved_in_principle', 'appraisal', 'lawyer_signing', 'execution', 'post_execution'].includes(step[3])) return '⚠ השלב בציר אחרי אישור — לבדוק';
+  if (k === 'approved' && ['prospect', 'signed_collecting_docs'].includes(step[3]) && i > 0) return '⚠ השלב בציר לפני הגשה — לבדוק';
+  return '';
+}
+/* "💡 נראה שהתיק הסתיים בהפסד" — רק לדן (רק הוא רואה תנועות), רק הצעה; לחיצה מסמנת (סעיף 4) */
+const nlLossHint = (c, m, k) => S.isDan && !c.closeKind && ['won', 'settled', 'classify', 'fail', 'cancelled', 'rejected', 'rejClosed'].includes(k) && m && m.txs.length && r2(m.collected + m.direct) < 0;
+function nlBlock(c, m, lead) {
+  const k = nlState(c, m), miss = nlMissing(c, k), conf = nlConflict(c, k), w = S.canClient, tone = NL_TONE[k];
+  const ix = S.intakes && S.intakes.get(c.id), lackBtn = (t) => w ? '<button class="xlink nlLack" data-act="editClient">' + t + '</button>' : '<span class="nlLack">' + t + '</span>';
+  const about = [c.notes, ix && ix.request && n(ix.request.amount) ? 'מבקש ' + plain(ix.request.amount) : '', ix && ix.property && ix.property.type ? 'יש נכס' : '', ix && ix.car && ix.car.has === 'yes' ? 'יש רכב' : ''].filter(Boolean).join(' · ');
+  const src = lead ? [leadChannel(lead) || lead.source, lead.campaign, lead.platform, lead.marketer, lead.createdAt ? dLabel(dayOf(lead.createdAt)) : ''].filter(Boolean).map(esc).join(' · ') : esc(c.source || '');
+  const kv = (t, v) => '<span class="nlK">' + t + '</span><span class="nlV">' + v + '</span>';
+  const wz = c.wise, wu = /^https:\/\//i.test(String(c.wiseUrl || '')) ? c.wiseUrl : '';
+  const wiseSent = wz && wz.status === 'sent' ? 'נשלח ' + dLabel(dayOf(wz.at)) + ' ' + hm(wz.at) : wz && wz.status === 'queued' ? 'ממתין בתור' : wz && wz.status ? 'לא נשלח — ' + esc(wz.error || wz.status) : '';
+  const states = ['open', 'submitted', 'approved', 'exec', 'rejected', 'hold', 'won', ...(S.isDan ? ['settled'] : []), 'fail', ...(S.isDan ? ['loss'] : []), 'cancelled'];
+  return '<section class="card nlTop" id="nlTop" aria-label="מצב התיק">' +
+    '<div class="row nlHead"><span class="nlState pill ' + tone + '" id="nlState" data-nlstate="' + k + '">' + NL_LABEL[k] + '</span>' + (conf ? '<span class="hint nlConf">' + conf + '</span>' : '') + '<span class="grow"></span>' +
+      (w ? '<details class="nlMenu"><summary class="btn small">שינוי מצב ▾</summary><div class="nlGrid" role="group" aria-label="שינוי מצב">' +
+        states.map((s) => '<button type="button" class="btn small" data-nlwin="' + s + '" aria-pressed="' + (s === k) + '"><i class="nlDot ' + NL_TONE[s] + '"></i>' + NL_LABEL[s] + '</button>').join('') + '</div></details>' : '') + '</div>' +
+    (miss.length ? '<div class="nlMiss" id="nlMiss" role="status">⚠ <b>חסרים פרטים:</b> ' + miss.map(esc).join(' · ') + '<span class="grow"></span>' + (w ? '<button class="btn small" data-nlwin="' + (k === 'submitted' ? 'submitted' : k === 'approved' ? 'approved' : 'exec') + '">השלם עכשיו</button>' : '') + '</div>' : '') +
+    (nlLossHint(c, m, k) ? '<div class="nlHint" id="nlLossHint">💡 נראה שהתיק הסתיים בהפסד (נגבה ' + plain(m.collected) + ', הוצאות ' + plain(-m.direct) + ') <button class="btn small" data-nlwin="loss">לסמן?</button></div>' : '') +
+    '<div class="nlCols">' +
+      '<div class="nlBox" id="nlDetails"><h3>👤 פרטי הלקוח</h3><div class="nlKv">' +
+        kv('טלפון', c.phone ? '<bdi dir="ltr">' + esc(normPhone(c.phone)) + '</bdi>' : lackBtn('חסר, להשלים')) + kv('מייל', c.email ? '<bdi dir="ltr">' + esc(c.email) + '</bdi>' : lackBtn('חסר, להשלים')) +
+        kv('אודות', about ? esc(about) : lackBtn('חסר, להשלים')) + kv('מאיפה הגיע', (src || '<span class="hint">לא ידוע</span>') + (lead ? ' · <button class="xlink" data-leadopen="' + esc(lead.id) + '">לליד ↗</button>' : '')) + '</div></div>' +
+      (c.division === 'realestate' ? '' : '<div class="nlBox" id="nlWise"><h3>↗ WISE</h3><div class="nlKv">' +
+        kv('נשלח', wiseSent || (c.wiseUpdated ? '—' : '<span class="hint">לא נשלח</span>' + (S.canTask && window.__harelServer ? ' <button class="btn small ghost" data-wisepush="client:' + esc(c.id) + '">↗ ל-WISE</button>' : ''))) +
+        kv('ידני', c.wiseUpdated ? 'סומן ידנית' : '—') + kv('כרטיס ב-WISE', wu ? '<a href="' + esc(wu) + '" target="_blank" rel="noopener">פתח ↗</a>' : S.canTask ? '<button class="xlink nlLack" data-subwise="' + esc(c.id) + '">חסר, להשלים</button>' : '—') +
+        kv('תיקיות WISE', (c.driveLinks || []).length ? (c.driveLinks || []).map((l) => '<a href="' + folderUrl(l.id) + '" target="_blank" rel="noopener"><bdi>' + esc(l.title || 'תיקייה') + '</bdi></a>').join(' · ') : '—') + '</div>' +
+        '<p class="hint" style="margin:6px 0 0">המערכת שולחת ל-WISE ולא מושכת ממנו. נתונים מ-WISE נכנסים רק מקובץ ייצוא שמעלים ביד.</p></div>') +
+    '</div></section>';
+}
+/* חלון קצר לכל מצב — אותן כתיבות כמו היום. פרט חסר לא חוסם: "להשלים אחר כך" שומר מה שמולא, והסימון נשאר עד שמשלימים */
+function nlWindow(c, k) {
+  const m = clientMoney(c), subs = (c.submissions || []).map((s, i) => ({ s, i })).filter((x) => x.s && x.s.bank), names = [...new Set(live(S.lenders || new Map()).map((l) => l.name).filter(Boolean))];
+  const subOpts = (pref) => [...subs.sort((a, b) => (pref.includes(b.s.status) ? 1 : 0) - (pref.includes(a.s.status) ? 1 : 0)).map((x) => [String(x.i), x.s.bank + ' — ' + (SUBST[x.s.status] || L.sub[x.s.status] || x.s.status || '')]), ['new', '+ גוף אחר']];
+  const newBank = '<label class="fl" id="nlNewBank">שם הגוף (אם "גוף אחר")<input class="f" name="bank" list="dlLenders" autocomplete="off"></label>' + dl('dlLenders', names);
+  const balWarn = S.isOwner && m.open > 0 ? '<label class="check full nlBal"><input type="checkbox" name="balOk" value="1"> היתרה לגבייה <b>' + plain(m.open) + '</b> יורדת מ"פתוח לגביה" ומהתזרים — מאשר/ת</label>' : '';
+  const reason = (name, label) => fs(name, label, [['', '—'], ...NL_REJECT.map((r) => [r, r])], c[name] || '');
+  const pickSub = (fd, status) => { if (fd.sub && fd.sub !== 'new') return Number(fd.sub); return null; };
+  const putSub = (fd, patch, logs) => { const list = (c.submissions || []).slice(); let i = pickSub(fd);
+    if (i == null) { const bank = String(fd.bank || '').trim(); if (!bank) return null; list.push({ bank, status: patch.status, at: stamp() }); i = list.length - 1; logs.push('נוסף גוף: ' + bank); }
+    const s = list[i]; list[i] = { ...s, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) }; return { list, i }; };
+  const save = async (patch, logs) => { await write('clients/' + c.id, { ...patch, updatedAt: stamp() }, 'update', patch.submissions ? { journal: true } : undefined); for (const t of logs) await logClient(c.id, t); toast('נשמר'); };
+  const T = { open: 'פתוח', submitted: 'הוגש', approved: 'אושר', exec: 'בביצוע', rejected: 'נדחה', hold: 'מדף', won: 'הסתיים בהצלחה', settled: 'הסתיים — הגבייה בוצעה', fail: 'הסתיים ללא הצלחה', loss: 'הסתיים בהפסד', cancelled: 'בוטל' };
+  const title = T[k] + ' — ' + c.name, later = '<button class="btn" type="button" id="nlLater">להשלים אחר כך</button>';
+  const hookLater = () => { const b = $('nlLater'); if (b) b.addEventListener('click', () => $('dsave').click()); };
+  const stageTo = (target) => (nlBefore(c.stage, target) ? { stage: target, ...(c.proc ? { proc: { ...c.proc, step: null } } : {}) } : {});
+  const reopen = ['won', 'lost', 'cancelled', 'rejected'].includes(c.status) ? { status: 'open' } : {};
+  if (k === 'settled') { if (!S.isDan) return; return drawer(title, '<p style="margin:0">אותו "אישור גבייה מלאה" כמו היום: התיק עובר ל"הסתיימו", ואם נשארה יתרה — היא נמחלת ולא נספרת בגבייה ובתזרים. אפשר לפתוח מחדש לגבייה.</p>' +
+      '<p class="hint">נגבה ' + plain(m.collected) + ' מתוך שכ״ט ' + plain(m.fee) + (m.open > 0 ? ' · פתוח ' + plain(m.open) : ' · שולם הכל') + '</p>', async () => { setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '<button hidden id="nlSettleGo" data-settle="' + esc(c.id) + '"></button>'); $('nlSettleGo').click(); $('nlSettleGo').remove(); }, 0); }, '', 'המשך לאישור'); }
+  if (k === 'open') return drawer(title, fs('stage', 'איפה בתהליך', [['prospect', L.stage.prospect], ['signed_collecting_docs', L.stage.signed_collecting_docs]], ['prospect', 'signed_collecting_docs'].includes(c.stage) ? c.stage : 'signed_collecting_docs', true) +
+      (reopen.status ? '<p class="hint full">התיק סגור — "פתוח" מחזיר אותו לטיפול.</p>' : ''), async (fd) => {
+      const p = { ...reopen, ...(fd.stage !== c.stage ? { stage: fd.stage, ...(c.proc ? { proc: { ...c.proc, step: null } } : {}) } : {}) };
+      await save(p, [...(p.status ? ['סטטוס: ' + L.status.open] : []), ...(p.stage ? ['שלב: ' + (cStageLbl(c) || c.stage || '—') + ' ← ' + L.stage[fd.stage]] : [])]); });
+  if (k === 'submitted') return drawer(title, fs('sub', 'לאיזה גוף הוגש', subOpts(['prep', 'submitted', 'review']), subs.find((x) => ['prep', 'submitted', 'review'].includes(x.s.status)) ? '' : 'new', true) + newBank +
+      fi('date', 'מתי', today(), 'date'), async (fd) => { const logs = [], r = putSub(fd, { status: 'submitted', submittedAt: fd.date || undefined }, logs);
+      const p = { ...reopen, ...stageTo('submitted'), ...(r ? { submissions: r.list } : {}) }; if (r) logs.push(r.list[r.i].bank + ': הוגש');
+      if (p.stage) logs.push('שלב: ' + (cStageLbl(c) || c.stage || '—') + ' ← ' + L.stage.submitted); if (p.status) logs.push('סטטוס: ' + L.status.open); await save(p, logs); }, later), hookLater();
+  if (k === 'approved') return drawer(title, fs('sub', 'איזה גוף אישר (מההגשות של התיק)', subOpts(['approved', 'submitted', 'review']), (subs.find((x) => ['approved', 'submitted', 'review'].includes(x.s.status)) || { i: 'new' }).i, true) + newBank +
+      fi('date', 'מתי', today(), 'date'), async (fd) => { const logs = [], r = putSub(fd, { status: 'approved', approvedAt: fd.date || undefined }, logs);
+      const p = { ...reopen, ...(c.approval !== 'approved' ? { approval: 'approved' } : {}), ...stageTo('approved_in_principle'), ...(r ? { submissions: r.list } : {}) };
+      if (r) logs.push(r.list[r.i].bank + ': ' + SUBST.approved); if (p.approval) logs.push('אישור: ' + L.approval.approved); if (p.stage) logs.push('שלב: ' + (cStageLbl(c) || c.stage || '—') + ' ← ' + L.stage.approved_in_principle);
+      await save(p, logs); }, later), hookLater();
+  if (k === 'exec') { const pre = subs.find((x) => x.s.status === 'executed') || subs.find((x) => x.s.status === 'approved'), req = n(c.baseAmount) || n(((c.proc || {}).principle || {}).amount);
+    const ex = (c.proc || {}).exec || {}, s0 = pre ? pre.s : {};
+    return drawer(title, fs('sub', 'באיזה גוף / קרן בוצע (מההגשות של התיק)', subOpts(['executed', 'approved']), pre ? String(pre.i) : 'new', true) + newBank +
+      fi('amount', 'כמה בוצע (₪)', s0.amount || '', 'number', 'min="0" step="1000" placeholder="להקליד"') + fi('date', 'מתי', s0.transferredAt || today(), 'date') +
+      '<p class="hint full" id="nlReq">' + (req ? 'הסכום המבוקש: ' + plain(req) + ' — להשוואה, לא ממולא. ' : '') + 'התאריך מסומן מראש להיום — אפשר לתקן או למחוק.</p>' +
+      fi('months', 'תקופה (חודשים)', s0.months || '', 'number', 'min="1" max="480" step="1"') + fs('balloon', 'בלון', [['', 'לא'], ['1', 'כן']], s0.balloon ? '1' : '') +
+      (ex.date || ex.amount ? '<p class="hint full">בציר נרשם: ' + [ex.amount ? plain(ex.amount) : '', ex.date ? dLabel(ex.date) : ''].filter(Boolean).join(' · ') + ' — להשוואה בלבד, לא נמחק ולא מועתק.</p>' : '') +
+      '<p class="hint full">סכום הביצוע לא משנה שכ״ט, גבייה או התחשבנות.</p>', async (fd) => { const logs = [];
+      const r = putSub(fd, { status: 'executed', ...(fd.amount ? { amount: r2(n(fd.amount)) } : {}), ...(fd.date ? { transferredAt: fd.date } : {}), ...(fd.months ? { months: Math.round(n(fd.months)) } : {}), balloon: fd.balloon === '1' ? true : (s0.balloon ? false : undefined) }, logs);
+      const p = { ...reopen, ...stageTo('execution'), ...(r ? { submissions: r.list } : {}) };
+      if (r) logs.push(r.list[r.i].bank + ': ' + SUBST.executed + (fd.amount ? ' · ' + plain(fd.amount) : '') + (fd.date ? ' · ' + dLabel(fd.date) : ''));
+      if (p.stage) logs.push('שלב: ' + (cStageLbl(c) || c.stage || '—') + ' ← ' + L.stage.execution); await save(p, logs); }, later), hookLater(); }
+  if (k === 'rejected') return drawer(title, '<p class="hint full" style="margin:0">"נדחה" = הגוף לא אישר, והתיק נשאר פתוח (אפשר להציע הלוואה אחרת). לסגירה סופית — "הסתיים ללא הצלחה".</p>' +
+      (subs.length ? fs('sub', 'איזה גוף דחה (לא חובה)', [['', '—'], ...subs.map((x) => [String(x.i), x.s.bank])], '', true) : '') + reason('rejectReason', 'סיבה (לא חובה)'), async (fd) => {
+      const logs = ['אישור: ' + L.approval.rejected], p = { approval: 'rejected', ...(fd.rejectReason ? { rejectReason: fd.rejectReason } : {}) };
+      if (fd.sub) { const list = (c.submissions || []).slice(), i = Number(fd.sub); list[i] = { ...list[i], status: 'declined' }; p.submissions = list; logs.push(list[i].bank + ': ' + SUBST.declined); }
+      if (fd.rejectReason) logs.push('סיבת דחייה: ' + fd.rejectReason); await save(p, logs); }, later), hookLater();
+  if (k === 'hold') return drawer(title, fi('holdReason', 'למה במדף (לא חובה)', c.holdReason || '', 'text', '', true) + fi('back', 'מתי לחזור אליו (לא חובה)', '', 'date'), async (fd) => {
+      const p = { status: 'hold', shelvedAt: stamp(), ...(fd.holdReason ? { holdReason: fd.holdReason.trim() } : {}), ...(fd.back ? { nextAction: { text: 'לחזור לתיק מהמדף', date: fd.back } } : {}) };
+      await save(p, ['סטטוס: ' + L.status.hold, ...(fd.holdReason ? ['סיבה: ' + fd.holdReason.trim()] : [])]); });
+  if (k === 'won') return drawer(title, '<p style="margin:0">התיק עובר ל"הסתיימו". היתרה לגבייה נשארת פתוחה, כמו היום.</p>', async () => {
+      const done = c.stage !== 'completed'; await save({ status: 'won', approval: 'finished', ...(done ? { stage: 'completed' } : {}), wonAt: c.wonAt || stamp() }, [...(done ? ['שלב: ' + (cStageLbl(c) || c.stage || '—') + ' ← ' + L.stage.completed] : []), 'סטטוס: ' + L.status.won]); }, '', 'סמן שהסתיים');
+  if (k === 'fail' || k === 'cancelled') return drawer(title, (k === 'fail' ? reason('rejectReason', 'סיבה (לא חובה)') : fi('cancelReason', 'סיבה (לא חובה)', '', 'text', '', true)) + balWarn +
+      (S.isOwner ? '' : '<p class="hint full">אם יש יתרה לגבייה — היא יורדת מ"פתוח לגביה".</p>'), async (fd) => {
+      if (balWarn && !fd.balOk) return 'צריך לאשר שהיתרה לגבייה יורדת';
+      const p = k === 'fail' ? { status: 'rejected', approval: 'rejected', closeKind: 'fail', ...(fd.rejectReason ? { rejectReason: fd.rejectReason } : {}) } : { status: 'cancelled', approval: 'cancelled' };
+      await save(p, ['סטטוס: ' + L.status[p.status], ...(fd.rejectReason ? ['סיבה: ' + fd.rejectReason] : []), ...(fd.cancelReason ? ['סיבה: ' + fd.cancelReason.trim()] : []), ...(balWarn ? ['היתרה לגבייה ' + plain(m.open) + ' ירדה (אושר)'] : [])]); }, '', 'סגור את התיק');
+  if (k === 'loss') { if (!S.isDan) return; const open = !['won', 'lost', 'cancelled', 'rejected'].includes(c.status);
+    return drawer(title, '<p style="margin:0">נגבה ' + plain(m.collected) + ' · הוצאות ישירות ' + plain(-m.direct) + ' · נטו <b>' + plain(r2(m.collected + m.direct)) + '</b></p><p class="hint">סימון בלבד — התנועות, הרווח וההתחשבנות לא משתנים.</p>' +
+      (open ? fs('how', 'איך התיק נסגר', [['won', 'בהצלחה'], ['fail', 'ללא הצלחה'], ['cancelled', 'בוטל']], 'fail', true) + balWarn : ''), async (fd) => {
+      if (open && balWarn && fd.how !== 'won' && !fd.balOk) return 'צריך לאשר שהיתרה לגבייה יורדת';
+      const how = open ? (fd.how === 'won' ? { status: 'won', approval: 'finished', stage: 'completed', wonAt: c.wonAt || stamp() } : fd.how === 'cancelled' ? { status: 'cancelled', approval: 'cancelled' } : { status: 'rejected', approval: 'rejected' }) : {};
+      await save({ ...how, closeKind: 'loss' }, [...(how.status ? ['סטטוס: ' + L.status[how.status]] : []), 'סומן: הסתיים בהפסד (נטו ' + plain(r2(m.collected + m.direct)) + ')']); }, '', 'סמן הפסד'); }
+}
+function newLookCard() {
+  if (!S.isDan) return '';
+  const md = nlMode(), b = (v, t) => '<button data-newlook="' + v + '" aria-pressed="' + (md === v) + '">' + t + '</button>';
+  return '<section class="card" id="newLookCard"><header><h2>🎨 מראה חדש — כרטיס לקוח</h2><span class="pill ' + (md === 'off' ? 'muted' : 'actual') + '">' + ({ off: 'כבוי', dan: 'רק אצלי', all: 'אצל כולם' })[md] + '</span></header>' +
+    '<p class="hint" style="margin:-4px 0 10px">חלק א מההדמיה: מצב אחד בראש הכרטיס, חלון קצר לכל מצב, "חסרים פרטים", פרטי הלקוח, WISE והציר הבולט. כבוי = הכרטיס בדיוק כמו קודם — שום נתון לא משתנה במעבר בין המצבים.</p>' +
+    '<div class="seg" role="group" aria-label="מראה חדש">' + b('off', 'כבוי') + b('dan', 'רק אצלי') + b('all', 'אצל כולם') + '</div></section>';
+}
 function vClient(id) {
   const c = S.clients.get(id);
   if (!c || c.deletedAt || !canSeeDiv(c.division)) return '<p class="empty">הלקוח לא נמצא. <button class="xlink" data-go="clients">חזרה ללקוחות</button></p>';
@@ -3599,7 +3765,7 @@ function vClient(id) {
   const since0 = st0 && hist0[cur0] && hist0[cur0].start, days0 = since0 ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(dayOf(since0))) / 864e5)) : null;
   const wa0 = c.phone && waLink(c.phone), stTone = { open: 'committed', won: 'actual', hold: 'expected' }[c.status] || 'muted';
   const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) + balloonBanner(c) +
-    '<section class="card chead"><div class="chtop">' + avaOf(c.name) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1><span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span></div>' +
+    '<section class="card chead"><div class="chtop">' + avaOf(c.name) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1>' + (nlOn() && c.division !== 'realestate' ? '' : '<span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span>') + '</div>' +
         '<div class="chsub">' + '<span class="chip ch-div">' + IC('pin') + L.division[c.division || 'finance'] + '</span>' + '<span class="chip">' + (L.product[c.product] || esc(c.product || 'ללא מוצר')) + '</span>' +
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
           (c.tags || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button aria-label="הסר תגית" data-untag="' + esc(t) + '">×</button>' : '') + '</span>').join('') +
@@ -3652,7 +3818,8 @@ function vClient(id) {
   const stick = '<div class="cstick" id="cstick" aria-label="פעולות מהירות"><div class="row cst1"><b class="grow">' + esc(c.name) + '</b>' + (wa0 ? '<button class="btn small wa" data-wacli="' + esc(c.id) + '" aria-label="וואטסאפ">' + IC('wa') + '</button>' : '') + (c.phone ? '<a class="btn small call" href="tel:' + esc(normPhone(c.phone)) + '" aria-label="חיוג">' + IC('call') + '</a>' : '') +
       (S.canTask ? '<button class="btn small" data-cjump="cLog" data-cfocus="noteText">📝 יומן</button><button class="btn small" data-act="newTask">+ משימה</button>' : '') + '</div>' +
       '<nav class="cjumps">' + jumps.map(([k, t]) => '<button type="button" class="chip" data-cjump="' + k + '">' + t + '</button>').join('') + '</nav></div>';
-  return head + clientPins(c) + needsDanTop + '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>' + caseSummaryCard(c) + fundCard(c, w) + procCard(c) + tasksCard + tiles + mgmt + clientTools(c, w) +
+  const nl0 = nlOn() && c.division !== 'realestate';
+  return head + (nl0 ? nlBlock(c, m, lead) + procCard(c) : '') + clientPins(c) + needsDanTop + '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>' + caseSummaryCard(c) + fundCard(c, w) + (nl0 ? '' : procCard(c)) + tasksCard + tiles + mgmt + clientTools(c, w) +
     '<div class="grid2">' +
       '<div style="display:flex;flex-direction:column;gap:16px">' +
 
@@ -13339,7 +13506,7 @@ function vSettings() {
     '<div class="row">' + (s[key] || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button data-rm="' + key + '" data-v="' + esc(t) + '" aria-label="הסר">×</button>' : '') + '</span>').join('') + (!(s[key] || []).length ? '<span class="hint">ריק</span>' : '') + '</div>' +
     (w ? '<div class="row" style="margin-top:10px"><input class="f grow" id="add_' + key + '" placeholder="הוסף…" aria-label="' + label + '"><button class="btn small" data-addto="' + key + '">הוסף</button></div>' : '') + '</section>';
   const team = live(S.team);
-  return '<h1>הגדרות</h1>' + healthCard() + decisionsCard(true) + auditCard() + finGapsCard() + finReconCard() + aiBudgetCard() +
+  return '<h1>הגדרות</h1>' + healthCard() + newLookCard() + decisionsCard(true) + auditCard() + finGapsCard() + finReconCard() + aiBudgetCard() +
     '<section class="card"><header><h2>הצוות</h2><span class="grow"></span></header><p class="hint" style="margin:-4px 0 10px">מי שבצוות מופיע ברשימות האחראים, מקבל התראות למייל שרשום כאן כשמשייכים לו משימה, ומנהל יום עבודה משלו. מחפשים לפי שם מתוך הארגון; שם ומייל ממלאים פעם אחת לכל אחד — המיילים האוטומטיים (בוקר, ערב, התראות) נשלחים לפיהם, ובלי שם יופיע "חבר צוות".</p>' +
       '<div class="tlist">' + teamIds().map((id) => { const t = team.find((x) => x.userId === id) || {};
         return '<div class="trow"><div class="tname"><span class="who">' + avatar(id) + esc(nameOf(id)) + (id === S.me.id ? ' (את/ה)' : '') + '</span>' + (t.role ? '<span class="hint"> · ' + esc(t.role) + '</span>' : '') + '</div><div class="tfields">' +
@@ -18285,6 +18452,8 @@ document.addEventListener('click', async (e) => {
       await write('clients/' + c.id, { scans, ...(ok ? { checklist: list } : {}), updatedAt: stamp() }, 'update');
       return logClient(c.id, ok ? '✓ ' + (it ? it.label : sc.ai.label) + ' — מוואטסאפ (Claude זיהה, אושר)' : 'הצעת Claude נדחתה: ' + sc.name + ' אינו ' + sc.ai.label);
     }
+    if (d.nlwin) { const c = S.clients.get(S.view.clientId); if (!c || !S.canClient) return; const mn = el.closest('details.nlMenu'); if (mn) mn.open = false; return nlWindow(c, d.nlwin); }
+    if (d.newlook && S.isDan) { await write('settings/main', { newLook: d.newlook }, 'update'); return toast({ off: 'מראה חדש — כבוי', dan: 'מראה חדש — רק אצלך', all: 'מראה חדש — אצל כולם' }[d.newlook] || ''); }
     if (d.procdecide) { const c = S.clients.get(S.view.clientId); if (!c) return;
       if (d.procdecide === 'yes') { await write('clients/' + c.id, { approval: 'approved', updatedAt: stamp() }, 'update', { journal: true }); return procAdvance({ ...c, approval: 'approved' }, 'fundSign', { note: 'אושר' }); }
       await write('clients/' + c.id, { approval: 'rejected', updatedAt: stamp() }, 'update', { journal: true }); await logClient(c.id, '✕ לא אושר בגורם המממן').catch(() => {}); return toast('סומן: לא אושר'); }
