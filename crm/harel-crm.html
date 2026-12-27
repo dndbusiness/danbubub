@@ -12430,6 +12430,117 @@ function leadBill(month, div) {
     (ads[cat] = ads[cat] || { cat, amount: 0, camps: [] }).amount = r2(ads[cat].amount + v); ads[cat].camps.push(c.name); });
   return { sup: Object.values(sup).sort((a, b) => b.cost - a.cost), ads: Object.values(ads), due: billDueOf(month) };
 }
+/* SW-START — 📊 כמה כל ספק שווה (דן 27/12: "לדעת כמה כל ספק שווה לעסק בסוף — כמה עולה ליד, כמה עולה לקוח שחתם / משלם, יחס מענה, המרה, סגירה,
+   היקף שנחתם מול מה שנגבה בפועל, קטנות / נכס, העמלות של רמי · כל ספק לידים נשמרים על לידים ממנו"). פונקציה טהורה — בלי I/O.
+   P.leads: [{id, sup, m:'YYYY-MM', lv, kind, price}] — sup = הספק שממנו הליד נכנס · lv כמו convLevel: -1 לזיכוי / פסול · 0 לא נענה · 1 נענה · 2 בדיקה · 3 נחתם
+            kind: 'small' | 'prop' | 'other' · price = מה שהליד עלה (0 בזיכוי ובחבילה חודשית)
+   P.deals: [{id, leadId, kind, fee, collected}] — עסקה = לקוח שנפתח מהליד וחתם (לא בוטל), פעם אחת לליד. נגבה = עד היום, גם בחודשים שאחרי
+   P.monthly: {[sup]: {[m]: עלות לפני מע״מ}} · P.comm: {[dealId]: עמלת נציג} · P.priced: ספקים שיש להם מחיר / חבילה בהגדרות (בלי — העלות "לא ידוע") */
+function supWorthCalc(P) {
+  const R2 = (v) => Math.round((Number(v) || 0) * 100) / 100, per = (a, b) => b ? R2(a / b) : null, pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : null, X2 = (a, b) => b ? Math.round(a / b * 100) / 100 : null;
+  const dealOf = new Map(); for (const d of (P.deals || [])) if (d && d.leadId && !dealOf.has(d.leadId)) dealOf.set(d.leadId, d);
+  const comm = P.comm || {}, priced = new Set(P.priced || []);
+  const z = (k) => ({ k, leads: 0, credit: 0, valid: 0, answered: 0, check: 0, signed: 0, paying: 0, fee: 0, collected: 0, leadCost: 0, monthly: 0, comm: 0,
+    ids: { leads: [], credit: [], valid: [], answered: [], check: [] }, dealIds: [], payIds: [] });
+  const add = (x, l, d) => {
+    x.leads++; x.ids.leads.push(l.id); x.leadCost = R2(x.leadCost + (Number(l.price) || 0));
+    if (Number(l.lv) < 0 && !d) { x.credit++; x.ids.credit.push(l.id); return; }
+    x.valid++; x.ids.valid.push(l.id);
+    if (Number(l.lv) >= 1 || d) { x.answered++; x.ids.answered.push(l.id); }
+    if (Number(l.lv) >= 2 || d) { x.check++; x.ids.check.push(l.id); }
+    if (d) { x.signed++; x.dealIds.push(d.id); x.fee = R2(x.fee + (Number(d.fee) || 0)); x.collected = R2(x.collected + (Number(d.collected) || 0)); x.comm = R2(x.comm + (Number(comm[d.id]) || 0));
+      if ((Number(d.collected) || 0) > 0) { x.paying++; x.payIds.push(d.id); } }
+  };
+  const sups = {}, get = (k) => (sups[k] = sups[k] || { ...z(k), kinds: {}, months: {} });
+  for (const l of (P.leads || [])) { const d = dealOf.get(l.id), s = get(l.sup || 'לא ידוע'), kk = (d && d.kind) || l.kind || 'other';
+    for (const x of [s, (s.kinds[kk] = s.kinds[kk] || z(kk)), (s.months[l.m] = s.months[l.m] || z(l.m))]) add(x, l, d); }
+  for (const [k, ms] of Object.entries(P.monthly || {})) for (const [m, v] of Object.entries(ms || {})) { if (!(Number(v) > 0)) continue; const s = get(k), mm = (s.months[m] = s.months[m] || z(m)); s.monthly = R2(s.monthly + Number(v)); mm.monthly = R2(mm.monthly + Number(v)); }
+  const fin = (x, known) => { const c = known ? R2(x.leadCost + x.monthly) : null;
+    return { k: x.k, leads: x.leads, credit: x.credit, valid: x.valid, answered: x.answered, check: x.check, signed: x.signed, paying: x.paying, fee: x.fee, collected: x.collected, open: R2(x.fee - x.collected), comm: x.comm,
+      ids: x.ids, dealIds: x.dealIds, payIds: x.payIds, leadCost: x.leadCost, monthly: x.monthly, cost: c,
+      answerRate: pct(x.answered, x.valid), checkRate: pct(x.check, x.valid), signRate: pct(x.signed, x.valid), payRate: pct(x.paying, x.valid), cashRate: pct(x.collected, x.fee),
+      perLead: c == null ? null : per(c, x.leads), perValid: c == null ? null : per(c, x.valid), perSigned: c == null ? null : per(c, x.signed), perPaying: c == null ? null : per(c, x.paying),
+      feePerLead: per(x.fee, x.leads), collectedPerLead: per(x.collected, x.leads), net: c == null ? null : R2(x.collected - c - x.comm),
+      multiple: c ? X2(x.collected, c) : null, feeMultiple: c ? X2(x.fee, c) : null }; };
+  /* קטגוריה בתוך ספק: החבילה החודשית מתחלקת לפי מספר הלידים (כל ליד נושא חלק שווה — כמו הסקירה החודשית) */
+  const rows = Object.values(sups).map((s) => { const known = priced.has(s.k);
+    return { ...fin(s, known), kinds: Object.values(s.kinds).map((x) => fin({ ...x, monthly: s.leads ? R2(s.monthly * x.leads / s.leads) : 0 }, known)).sort((a, b) => b.fee - a.fee || b.leads - a.leads),
+      months: Object.values(s.months).sort((a, b) => String(a.k).localeCompare(String(b.k))).map((x) => fin(x, known)) }; })
+    .sort((a, b) => b.collected - a.collected || b.fee - a.fee || b.leads - a.leads);
+  const T = z('סה״כ'); for (const r of rows) { for (const k of ['leads', 'credit', 'valid', 'answered', 'check', 'signed', 'paying']) T[k] += r[k]; for (const k of ['fee', 'collected', 'comm']) T[k] = R2(T[k] + r[k]);
+    if (r.cost != null) { T.leadCost = R2(T.leadCost + r.leadCost); T.monthly = R2(T.monthly + r.monthly); } for (const k of Object.keys(T.ids)) T.ids[k].push(...r.ids[k]); T.dealIds.push(...r.dealIds); T.payIds.push(...r.payIds); }
+  const tot = fin(T, rows.some((r) => r.cost != null));
+  return { rows, tot, unpriced: rows.filter((r) => r.cost == null).map((r) => r.k) };
+}
+/* SW-END */
+const SW_KIND = { small: '💳 עסקאות קטנות — פרטית / רכב', prop: '🏠 כנגד נכס', other: 'אחר — עסקים / משכנתא / לא ידוע' };
+const swKind = (t) => t === 'פרטית' || t === 'רכב' ? 'small' : t === 'נכסים' ? 'prop' : 'other';
+/* מה הליד עלה לפי הספק שממנו נכנס: חבילה חודשית = 0 לליד (העלות פעם בחודש) · לזיכוי = 0 (חוץ מזיכוי שנדחה — כמו בחשבון) · אחרת המחיר של הספק לאותו חודש */
+function swOrigPrice(l, sup, m) {
+  if (monthlyTermAt(leadMonthlyOf(sup), m)) return 0;
+  if (isCredit(l) && creditOf(l) !== 'rejected') return 0;
+  const src = l.source === 'sheet' ? srcOfLead(l) : null, base = src && !srcManual(src) && supOfSrc(src) === sup ? n(src.costPerLead) : 0;
+  return termsPrice(leadTermsOf(sup), m, base);
+}
+const swPeriod = (p, cur) => p === '1' ? [cur, cur] : p === 'prev' ? [addMonths(cur + '-01', -1).slice(0, 7), addMonths(cur + '-01', -1).slice(0, 7)] : p === '3' ? [addMonths(cur + '-01', -2).slice(0, 7), cur] : ['2000-01', cur];
+function supWorthData(div, fromM, toM) {
+  const t0 = today(), cur = t0.slice(0, 7), inR = (m) => !!m && m >= fromM && m <= toM;
+  const LS = live(S.leads).filter((l) => leadDiv(l) === div && !l.dupOf), originOf = new Map();
+  [...LS].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).forEach((l) => { if (l.clientId && !originOf.has(l.clientId)) originOf.set(l.clientId, l.id); });
+  const leads = LS.map((l) => { const sup = leadSupOrig(l), m = billMonthOf(l); return { id: l.id, sup, m, lv: convLevel(l), kind: swKind(leadType(l)), price: swOrigPrice(l, sup, m) }; }).filter((x) => inR(x.m));
+  const deals = live(S.clients).filter((c) => (c.division || 'finance') === div && c.stage !== 'prospect' && !['lost', 'cancelled', 'rejected'].includes(c.status) && (c.signDate || c.createdAt)).map((c) => {
+    const oid = (c.leadId && S.leads.has(c.leadId) && !(S.leads.get(c.leadId) || {}).dupOf) ? c.leadId : originOf.get(c.id) || null, m = clientMoney(c);
+    return { id: c.id, leadId: oid, kind: swKind(clientKind(c)), fee: m.fee, collected: m.collected }; }).filter((d) => d.leadId);
+  const monthly = {}; for (const sup of monthlySups()) for (let m = fromM < '2024-01' ? (leads.map((x) => x.m).sort()[0] || cur) : fromM; m <= toM && m <= cur; m = addMonth(m + '-01').slice(0, 7)) {
+    const t = monthlyTermAt(leadMonthlyOf(sup), m); if (t && (t.division || 'finance') === div) (monthly[sup] = monthly[sup] || {})[m] = monthlyCost(t, VATR()).net; }
+  const sups = new Set(leads.map((x) => x.sup)), priced = [...sups].filter((s) => leadMonthlyOf(s).length || leadTermsOf(s).some((x) => n(x.price) > 0) || leads.some((x) => x.sup === s && x.price > 0)).concat(Object.keys(monthly));
+  /* עמלות נציגי מוקד — אותו חישוב בשרת (/api/crm/center-pay, lib/rules/center-pay.ts), שורה לכל עסקה. רק דן; עד 12 חודשים אחורה */
+  const comm = {}; let commWait = 0, commOn = false;
+  if (S.isDan && window.__harelServer) { const reps = (S.settings.users || []).filter((u) => !u.deletedAt && (userRole(u) === 'center' || u.leadSup)), lo = addMonths(cur + '-01', -11).slice(0, 7);
+    commOn = reps.length > 0;
+    for (const u of reps) for (let m = fromM > lo ? fromM : lo; m <= toM && m <= cur; m = addMonth(m + '-01').slice(0, 7)) { payLoad(userKey(u), m); const J = (S.payData || {})[userKey(u) + '|' + m];
+      if (!J) { commWait++; continue; } for (const x of ((J.pay || {}).lines || [])) comm[x.dealId] = r2(n(comm[x.dealId]) + n(x.amount)); } }
+  return { ...supWorthCalc({ leads, deals, monthly, comm, priced }), commWait, commOn, fromM, toM };
+}
+function vSupWorth(div) {
+  const t0 = today(), cur = t0.slice(0, 7), p = ['all', '3', '1', 'prev'].includes(S.f.swP) ? S.f.swP : 'all', [fromM, toM] = swPeriod(p, cur), X = supWorthData(div, fromM, toM);
+  const ids = (S._billIds = {}), dr = (key, title, list, kind, label) => { ids[key] = { title, list, kind }; return list.length ? '<button class="xlink num" data-billdrill="' + esc(key) + '">' + (label != null ? label : list.length) + '</button>' : (label != null ? label : '0'); };
+  const P2 = (v) => v == null ? '—' : plain(v), pc = (v) => v == null ? '—' : v + '%', mx = (v) => v == null ? '—' : '×' + v.toLocaleString('he-IL');
+  const seg = '<div class="seg" role="group" aria-label="תקופה">' + [['all', 'כל התקופה'], ['3', '3 חודשים'], ['prev', mLabel(addMonths(cur + '-01', -1).slice(0, 7))], ['1', mLabel(cur)]].map(([k, v]) => '<button data-swp="' + k + '" aria-pressed="' + (p === k) + '">' + esc(v) + '</button>').join('') + '</div>';
+  const per = p === 'all' ? 'כל התקופה' : fromM === toM ? mLabel(fromM) : mLabel(fromM) + ' – ' + mLabel(toM);
+  const head = '<div class="row" style="align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap"><button class="btn small ghost" data-supworth="">← חשבון לידים</button><h2 class="grow" style="margin:0">📊 כמה כל ספק שווה לעסק · ' + esc(L.division[div]) + '</h2>' + seg + '</div>' +
+    '<p class="hint" style="margin:0 0 10px">כל ליד נשאר על הספק שממנו נכנס (גם אם הטבלה שויכה אחר כך לספק אחר). הלידים — לפי החודש שבו נכנסו; נחתם ונגבה — של אותם לידים, עד היום (גבייה שהגיעה חודש־חודשיים אחרי נספרת לחודש של הליד). ' +
+    'עלות = המחיר של הספק לליד באותו חודש (לזיכוי לא נספר) או החבילה החודשית לפני מע״מ. עמלות = נציגי מוקד, אותו חישוב של "העמלות שלי". נטו = נגבה − עלות − עמלות (בלי שעות עבודה). תצוגה בלבד.</p>';
+  if (S.f.swSup) return swDetail(div, X, S.f.swSup, { head, dr, P2, pc, mx, per });
+  const row = (r, tot) => { const k = tot ? 'T' : r.k, nm = tot ? '<b>סה״כ</b>' : '<button class="xlink" data-swsup="' + esc(r.k) + '"><b>' + esc(r.k) + '</b></button>';
+    return '<tr' + (tot ? ' class="tot"' : '') + '><td class="wide">' + nm + '</td><td>' + dr(k + '|l', r.k + ' · לידים · ' + per, r.ids.leads) + (r.credit ? '<div class="hint">' + r.credit + ' לזיכוי</div>' : '') + '</td>' +
+      '<td>' + dr(k + '|a', r.k + ' · נענו · ' + per, r.ids.answered, 'lead', pc(r.answerRate)) + '</td><td>' + dr(k + '|s', r.k + ' · נחתמו · ' + per, r.dealIds, 'client') + '<div class="hint">' + pc(r.signRate) + '</div></td>' +
+      '<td>' + dr(k + '|p', r.k + ' · שילמו · ' + per, r.payIds, 'client') + '<div class="hint">' + pc(r.payRate) + '</div></td><td class="num">' + P2(r.fee) + '</td><td class="num">' + money(r.collected, { tone: 'actual' }) + '</td>' +
+      '<td class="num">' + (r.cost == null ? '<span class="hint">אין מחיר</span>' : P2(r.cost)) + '</td><td class="num">' + P2(r.perLead) + '</td><td class="num">' + P2(r.perSigned) + '</td><td class="num">' + P2(r.perPaying) + '</td>' +
+      '<td class="num">' + (X.commOn ? P2(r.comm) : '—') + '</td><td class="num"><b>' + (r.net == null ? '—' : money(r.net, { tone: r.net < 0 ? 'open' : 'actual' })) + '</b></td><td class="num"><b>' + mx(r.multiple) + '</b></td></tr>'; };
+  const table = '<section class="card"><header><h2>השוואה בין הספקים · ' + esc(per) + '</h2>' + (X.commWait ? '<span class="hint">מחשב עמלות…</span>' : '') + '</header>' + (X.rows.length ? '<div class="scroll"><table><thead><tr><th>ספק</th><th>לידים</th><th>נענו</th><th>נחתמו</th><th>שילמו</th><th>שווי שנחתם</th><th>נגבה</th><th>עלות</th><th>לליד</th><th>ללקוח שחתם</th><th>ללקוח משלם</th><th>עמלות</th><th>נטו</th><th>מכפיל</th></tr></thead><tbody>' +
+    X.rows.map((r) => row(r)).join('') + row(X.tot, true) + '</tbody></table></div><p class="hint" style="margin:6px 0 0">לחיצה על ספק = הפירוט שלו: קטנות / נכס, חודש אחרי חודש. לחיצה על מספר = השורות. מכפיל = נגבה ÷ עלות.' +
+    (X.unpriced.length ? ' בלי מחיר בהגדרות (העלות לא ידועה): ' + X.unpriced.map(esc).join(', ') + '.' : '') + (S.isDan || !X.commOn ? '' : ' עמלות — רק אצל דן.') + '</p>' : '<p class="empty">אין לידים בתקופה.</p>') + '</section>';
+  return head + table;
+}
+function swDetail(div, X, name, U) {
+  const { head, dr, P2, pc, mx, per } = U, r = X.rows.find((x) => x.k === name);
+  const back = '<div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:wrap"><button class="btn small ghost" data-swsup="">← כל הספקים</button><button class="btn small ghost" data-supstmt="' + esc(name) + '">📄 דוח מרוכז — כמה לשלם</button></div>';
+  if (!r) return head + back + '<p class="empty">אין לידים מ' + esc(name) + ' בתקופה.</p>';
+  const k = (lbl, v, sub) => '<div class="kpi"><small>' + lbl + '</small><b class="num">' + v + '</b>' + (sub ? '<span class="hint">' + sub + '</span>' : '') + '</div>';
+  const K = '<div class="grid4">' + k('לידים', dr('d|l', name + ' · לידים · ' + per, r.ids.leads), r.credit + ' לזיכוי / פסולים · ' + r.valid + ' תקינים') + k('יחס מענה', dr('d|a', name + ' · נענו', r.ids.answered, 'lead', pc(r.answerRate)), r.answered + ' מתוך ' + r.valid + ' תקינים · בדיקה ' + pc(r.checkRate)) +
+    k('נחתמו', dr('d|s', name + ' · נחתמו', r.dealIds, 'client'), 'המרה ' + pc(r.signRate) + ' · שילמו ' + r.paying + ' (' + pc(r.payRate) + ')') + k('שווי שנחתם', P2(r.fee), 'נגבה ' + P2(r.collected) + ' (' + pc(r.cashRate) + ') · פתוח ' + P2(r.open)) +
+    k('עלות', r.cost == null ? '<span class="hint">אין מחיר בהגדרות</span>' : P2(r.cost), r.monthly ? 'חבילה חודשית ' + P2(r.monthly) + ' לפני מע״מ' : 'לפי ליד') + k('לליד / ללקוח שחתם', P2(r.perLead) + ' / ' + P2(r.perSigned), 'ללקוח משלם ' + P2(r.perPaying)) +
+    k('עמלות נציגים', X.commOn ? P2(r.comm) : '—', X.commWait ? 'מחשב…' : 'מהעסקאות של הלידים') + k('נטו / מכפיל', r.net == null ? '—' : money(r.net, { tone: r.net < 0 ? 'open' : 'actual' }), 'נגבה ÷ עלות ' + mx(r.multiple) + ' · שווי ÷ עלות ' + mx(r.feeMultiple)) + '</div>';
+  const t = (rows, lbl, key) => '<div class="scroll"><table><thead><tr><th>' + lbl + '</th><th>לידים</th><th>נענו</th><th>נחתמו</th><th>שילמו</th><th>שווי</th><th>נגבה</th><th>עלות</th><th>ללקוח שחתם</th><th>עמלות</th><th>נטו</th><th>מכפיל</th></tr></thead><tbody>' +
+    rows.map((x) => '<tr><td class="wide">' + esc(key(x.k)) + '</td><td>' + dr('d|' + x.k + '|l', name + ' · ' + key(x.k) + ' · לידים', x.ids.leads) + '</td><td>' + pc(x.answerRate) + '</td><td>' + dr('d|' + x.k + '|s', name + ' · ' + key(x.k) + ' · נחתמו', x.dealIds, 'client') + ' <span class="hint">' + pc(x.signRate) + '</span></td>' +
+      '<td>' + dr('d|' + x.k + '|p', name + ' · ' + key(x.k) + ' · שילמו', x.payIds, 'client') + '</td><td class="num">' + P2(x.fee) + '</td><td class="num">' + P2(x.collected) + '</td><td class="num">' + P2(x.cost) + '</td><td class="num">' + P2(x.perSigned) + '</td><td class="num">' + (X.commOn ? P2(x.comm) : '—') + '</td>' +
+      '<td class="num">' + (x.net == null ? '—' : money(x.net, { tone: x.net < 0 ? 'open' : 'actual' })) + '</td><td class="num">' + mx(x.multiple) + '</td></tr>').join('') + '</tbody></table></div>';
+  const mon = (() => { const t1 = monthlyTermAt(leadMonthlyOf(name), today().slice(0, 7)); return t1 && (n(t1.min) || n(t1.max)) ? '<p class="hint" style="margin:6px 0 0">החבילה: ' + plain(t1.fee) + ' ' + monVatLbl(t1) + ' לחודש · ' + (n(t1.min) ? 'מינימום ' + cnt0(t1.min) : '') + (n(t1.max) ? ' – ' + cnt0(t1.max) : '') + ' לידים — מול "לידים" בכל חודש (סיפקו יותר / פחות).</p>' : ''; })();
+  return head + back + '<h3 style="margin:0 0 8px">' + esc(name) + ' · ' + esc(per) + '</h3>' + K +
+    '<section class="card"><header><h2>קטנות / נכס</h2></header>' + t(r.kinds, 'סוג', (x) => SW_KIND[x] || x) + '<p class="hint" style="margin:6px 0 0">הסוג — מהתיק שנחתם, ולליד שלא נחתם — מהליד. חבילה חודשית מתחלקת לפי מספר הלידים.</p></section>' +
+    '<section class="card"><header><h2>חודש אחרי חודש — המגמה</h2></header>' + t(r.months, 'החודש שבו הליד נכנס', (x) => mLabel(x)) + '<p class="hint" style="margin:6px 0 0">נגבה — עד היום, גם כשהגבייה הגיעה חודש־חודשיים אחרי. חודש אחרון עוד לא נגמר.</p>' + mon + '</section>';
+}
 /* 📄 דוח מרוכז לספק (דן 27/12: "אבינועם — הלידים והעסקאות ממנו ודוח מרוכז, כולל כמה אני צריך לשלם לו").
    תצוגה בלבד — אותו חישוב של חשבון הלידים לכל חודש (leadBill, כלל 20), אותו שיוך (הספק של הטבלה היום).
    חבילות — פעם אחת (לא לכל חודש שבו החבילה פעילה). עסקאות — ldrSupValue של "כל התקופה", לפי אותו שיוך. */
@@ -12465,7 +12576,7 @@ function supStatement(name, div) {
   const away = LS.filter((l) => leadSupOrig(l) === name && leadSupNow(l) !== name), awayTo = {}; away.forEach((l) => { const k = leadSupNow(l); awayTo[k] = (awayTo[k] || 0) + 1; });
   const into = LS.filter((l) => leadSupNow(l) === name && leadSupOrig(l) !== name);
   const kpi = (lbl, v, sub, tone) => '<div class="kpi"><small>' + lbl + '</small><b class="num">' + money(v, tone ? { tone } : undefined) + '</b>' + (sub ? '<span class="hint">' + sub + '</span>' : '') + '</div>';
-  const head = '<div class="row" style="align-items:center;margin-bottom:8px;gap:8px"><button class="btn small ghost" data-supstmt="">← חשבון לידים</button><h2 class="grow" style="margin:0">📄 דוח מרוכז — ' + esc(name) + ' · ' + esc(L.division[div]) + '</h2><button class="btn small ghost" data-act="supPrint">🖨 הדפסה</button></div>' +
+  const head = '<div class="row" style="align-items:center;margin-bottom:8px;gap:8px"><button class="btn small ghost" data-supstmt="">← חשבון לידים</button><h2 class="grow" style="margin:0">📄 דוח מרוכז — ' + esc(name) + ' · ' + esc(L.division[div]) + '</h2><button class="btn small ghost" data-supworth="1" data-swsupgo="' + esc(name) + '">📊 כמה הספק שווה</button><button class="btn small ghost" data-act="supPrint">🖨 הדפסה</button></div>' +
     '<p class="hint" style="margin:0 0 10px">כל החודשים, אותו חישוב של חשבון הלידים: לפי ליד — לזיכוי לא מחויב, תשלום עד ה-10 בחודש שאחרי; חבילות — פעם אחת, 50% בתחילה ו-50% בסוף. הספק של כל ליד = הספק של הטבלה היום. נכון ל-' + dLabel(t0) + '.</p>';
   const warn = away.length ? '<p class="pill open" style="display:block;white-space:normal;margin:0 0 10px">⚠ ' + drill('away', 'נכנסו מ' + name + ' ושויכו היום לספק אחר', away.map((l) => l.id)) + ' לידים נכנסו מ' + esc(name) + ' ושויכו היום ל' + Object.entries(awayTo).map(([k, v]) => esc(k) + ' (' + v + ')').join(', ') + ' — לא נספרים כאן. השיוך נקבע בהגדרות ← טבלאות לידים ← "הספק של כל טבלה".</p>' : '';
   const warn2 = into.length ? '<p class="hint" style="margin:0 0 10px">' + drill('into', 'שויכו ל' + name + ' ונכנסו מספק אחר', into.map((l) => l.id)) + ' לידים נכנסו מספק אחר ושויכו היום ל' + esc(name) + ' — נספרים כאן.</p>' : '';
@@ -12489,6 +12600,7 @@ function supStatement(name, div) {
 function vLeadBill(div) {
   if (!(S.isOwner && S.can('money'))) return '<p class="empty">חשבון הלידים — לבעלים בלבד.</p>';
   if (S.f.supStmt) return supStatement(S.f.supStmt, div);
+  if (S.f.supWorth) return vSupWorth(div);
   const t0 = today(), cur = t0.slice(0, 7), months = Array.from({ length: 6 }, (_, i) => addMonths(cur + '-01', -i).slice(0, 7));
   /* חודש ישן מהדוח המרוכז — נוסף לבורר */ if (/^\d{4}-\d{2}$/.test(S.f.billM || '') && S.f.billM < months[5]) months.push(S.f.billM);
   const m = S.f.billM && months.includes(S.f.billM) ? S.f.billM : cur;
@@ -12517,7 +12629,7 @@ function vLeadBill(div) {
     cats.map((g) => { const T = g.tot, k = (b) => '<button class="xlink num" data-convdrill="' + esc(m + '|T:' + g.t + '|' + b) + '">' + T.ids[b].length + '</button>', cc = cost(g.t === 'אחר' ? 'אחר' : g.t);
       return '<tr><td class="wide">' + esc(g.t) + '</td><td>' + k('in') + '</td><td>' + k('credit') + '</td><td>' + k('handled') + '</td><td>' + k('check') + '</td><td><b>' + k('closed') + '</b></td><td><b>' + (T.handled ? Math.round(T.closed / T.handled * 1000) / 10 + '%' : '—') + '</b></td><td>' + (cc ? money(cc) : '—') + '</td><td>' + (cc && T.closed ? plain(Math.round(cc / T.closed)) : '—') + '</td></tr>'; }).join('') +
     '</tbody></table></div>' : '<p class="empty">אין לידים בחודש הזה.</p>') + '<p class="hint" style="margin:6px 0 0">לפי התאריך של הליד בטבלה. טופלו = מי שדיברו איתו; לזיכוי ועוד לא טופלו לא נספרים ביחס.</p></section>';
-  return '<div class="row" style="align-items:center;margin-bottom:8px"><h2 class="grow" style="margin:0">חשבון לידים · ' + esc(L.division[div]) + '</h2>' + (S.canWrite ? '<button class="btn small ghost" data-leadmonthly="">+ חבילה חודשית</button>' : '') + sel + '</div>' +
+  return '<div class="row" style="align-items:center;margin-bottom:8px"><h2 class="grow" style="margin:0">חשבון לידים · ' + esc(L.division[div]) + '</h2>' + '<button class="btn small" data-supworth="1">📊 כמה כל ספק שווה</button>' + (S.canWrite ? '<button class="btn small ghost" data-leadmonthly="">+ חבילה חודשית</button>' : '') + sel + '</div>' +
     '<p class="hint" style="margin:0 0 10px">חודש = מה-1 עד סוף החודש, לפי התאריך של הליד בטבלה (לא מתי הועלה). לפי ליד: לזיכוי לא מחויב, תשלום עד ה-10 בחודש שאחרי (' + dLabel(B.due) + '). בחבילה: 50% בתחילתה, 50% בסופה, ולזיכוי מוחלף בליד חלופי — לא בכסף.</p>' +
     noSup + monthlyReviewCards(div, m, drill) + (supCards || '<p class="empty">אין לידים בתשלום לליד בחודש הזה' + (live(S.leadBills).length ? '' : ' (מחיר לליד מוגדר בהגדרות ← טבלאות לידים)') + '.</p>') + ads + conv;
 }
@@ -18816,7 +18928,10 @@ document.addEventListener('click', async (e) => {
     if (d.convm) { const cur = S.f.convMonth || today().slice(0, 7), nx = addMonths(cur + '-01', +d.convm).slice(0, 7); S.f.convMonth = nx > today().slice(0, 7) ? today().slice(0, 7) : nx; S.f.convOpen = true; return render(); }
     if (d.convdrill) return convDrill(d.convdrill);
     if (d.billm) { S.f.billM = d.billm; return render(); }
-    if (d.supstmt !== undefined) { S.f.supStmt = d.supstmt || null; window.scrollTo(0, 0); return render(); }
+    if (d.supworth !== undefined) { S.f.supWorth = d.supworth ? true : null; S.f.swSup = d.swsupgo || null; if (d.supworth) S.f.supStmt = null; window.scrollTo(0, 0); return render(); }
+    if (d.swsup !== undefined) { S.f.swSup = d.swsup || null; window.scrollTo(0, 0); return render(); }
+    if (d.swp) { S.f.swP = d.swp; return render(); }
+    if (d.supstmt !== undefined) { if (d.supstmt) S.f.supWorth = null; S.f.supStmt = d.supstmt || null; window.scrollTo(0, 0); return render(); }
     if (d.supstmtm) { S.f.supStmt = null; S.f.billM = d.supstmtm; return render(); }
     if (d.billpay) return billPayForm(d.billpay, screenDiv('mktDiv'));
     if (d.pkgnew) return pkgForm(d.pkgnew, screenDiv('mktDiv'));
@@ -18832,7 +18947,7 @@ document.addEventListener('click', async (e) => {
     if (d.ldrshift) { S.f.ldrAnchor = ldrShift(S.f.ldrKind || 'week', S.f.ldrAnchor || today(), +d.ldrshift); return render(); }
     if (d.ldrnow !== undefined) { S.f.ldrAnchor = null; return render(); }
     if (d.ldrdrill) { const x = (S._ldrIds || {})[d.ldrdrill]; if (!x) return; const get = x.kind === 'client' ? S.clients : S.leads; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => get.get(id)).filter(Boolean).map((v) => dashRowHtml(x.kind, v)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
-    if (d.billdrill) { const x = (S._billIds || {})[d.billdrill]; if (!x) return; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => S.leads.get(id)).filter(Boolean).map((l) => dashRowHtml('lead', l)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
+    if (d.billdrill) { const x = (S._billIds || {})[d.billdrill]; if (!x) return; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? (x.kind === 'client' ? x.list.map((id) => S.clients.get(id)).filter(Boolean).map((c) => dashRowHtml('client', c)) : x.list.map((id) => S.leads.get(id)).filter(Boolean).map((l) => dashRowHtml('lead', l))).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
     if (d.dash !== undefined) { S.f.dash = d.dash || null; S.f.dashEdit = false; const x = dashCur(); if (x) S.f.dashRange = x.range || 'month'; return render(); }
     if (d.dashrange) { S.f.dashRange = d.dashrange; return render(); }
     if (d.dashshift) { dashShift(+d.dashshift); return render(); }
