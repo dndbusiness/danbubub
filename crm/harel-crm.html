@@ -11437,6 +11437,23 @@ function docsAskText(name, missing, company) {
   return 'שלום' + (first ? ' ' + first : '') + ',\nכדי להתקדם בתיק אנחנו צריכים את המסמכים הבאים:\n' + missing.map((m, i) => (i + 1) + '. ' + m).join('\n') + '\n\nאפשר לשלוח צילום ברור או PDF, בוואטסאפ או במייל.\nתודה,\n' + (company || 'הר-אל');
 }
 /* ══ סוף איסוף מסמכים ══ */
+/* ע28 (הרשימה האדומה, 27/12, מאחורי המתג "🎨 מראה חדש"): בדיקת המסמכים — אישור אחד לכל המסמכים; כל מסמך נפתח בלחיצה וניתן להחזיר אותו (עם סיבה).
+   "✓ אשר את כל המסמכים" = אותו "סיים שלב" (procAdvance). "↩ החזר להדס" — רק המסומנים: חוזרים ל"חסר" עם הסיבה, והתיק חוזר לאיסוף מסמכים (כמו "החזר להדס עם הערה"). */
+function docsReviewNl(c, w) {
+  const items = c.checklist || [], st = (S.docRes || {})[c.id], files = ((st && st.files) || []).filter((f) => !f.folderLink), ret = ((S.f.docRet || {})[c.id]) || {};
+  if (hasDocs(c) && S.mcp && !st) setTimeout(() => docsLoad(c), 60);
+  const done = items.filter((i) => i.status === 'done').length, nRet = Object.keys(ret).length;
+  const rows = items.map((i, idx) => { const f = files.length ? docMatch(i.label, files) : null, r = ret[idx] != null;
+    return '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;padding:4px 0;border-bottom:1px solid var(--border)"><span class="grow"><bdi>' + esc(i.label) + '</bdi>' + (r ? ' <span class="pill open">↩ להחזיר' + (ret[idx] ? ': ' + esc(ret[idx]) : '') + '</span>' : '') + '</span>' +
+      '<span class="pill ' + (i.status === 'done' ? 'actual' : 'open') + '">' + (i.status === 'done' ? 'התקבל' : 'חסר') + '</span>' +
+      (f ? '<a class="btn small ghost" href="' + esc(f.viewUrl || 'https://drive.google.com/file/d/' + f.id + '/view') + '" target="_blank" rel="noopener">פתח</a>' : '') +
+      (w && i.status === 'done' ? '<button class="btn small' + (r ? ' primary' : '') + '" data-docret="' + esc(c.id + '|' + idx) + '">' + (r ? 'בטל החזרה' : '↩ החזר') + '</button>' : '') + '</div>'; }).join('');
+  return '<div id="docsOk"><p style="margin:0 0 6px"><b>' + done + ' מתוך ' + items.length + '</b> מסמכים התקבלו' + (done < items.length ? ' · <b>חסר:</b> ' + items.filter((i) => i.status !== 'done').map((i) => esc(i.label)).join(' · ') : '') + '</p>' +
+    '<p class="hint" style="margin:0 0 6px">דן: פותחים כל מסמך בלחיצה. הכל תקין ← אישור אחד לכולם. מסמך לא תקין ← "↩ החזר" עם סיבה, ואז "החזר להדס".</p>' +
+    (items.length ? rows : '<p class="empty">אין רשימת מסמכים</p>') +
+    (w ? '<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">' + (nRet ? '<button class="btn danger" data-act="docsRetSend">↩ החזר להדס (' + nRet + ')</button>' : '<button class="btn primary" data-act="docsOkAll">✓ אשר את כל המסמכים (' + done + ')</button>') +
+      '<button class="btn small ghost" data-act="procDocsBack">החזר להדס עם הערה</button></div>' : '') + '</div>';
+}
 function docsCollectBox(c, w) {
   const items = c.checklist || [], tot = items.length, done = items.filter((i) => i.status === 'done').length, st = (S.docRes || {})[c.id], files = ((st && st.files) || []).filter((f) => !f.folderLink);
   if (hasDocs(c) && S.mcp && !st) setTimeout(() => docsLoad(c), 60);
@@ -11465,7 +11482,7 @@ function procPanel(c, k, w) {
       '<p class="hint" style="margin:6px 0 0">בכניסה לשלב נפתחת להדס משימה חוזרת כל יומיים עד שהשלב מסתיים. מסמך שהתקבל — מסמנים ✓ ברשימה למעלה.</p>';
     case 'sale': return '<p class="hint" style="margin:0 0 6px">ניסים: שיחת המכירה, הקמת הלקוח ו"הכר את הלקוח" מלא. בסיום — התיק עובר להדס לאיסוף מסמכים, ונפתחת משימה לתיאום שמאי לפי השווי הנדרש.</p>' +
       parea(c, 'sale.note', 'סיכום השיחה — מה חשוב לדעת על הלקוח', 'מטרה, מצב, רגישויות, מה הובטח ללקוח') + '<div class="row">' + pf(c, 'appr.target', 'שווי נכס נדרש (לשמאות)', 'number', 'step="10000"') + '<button class="btn small ghost" data-intake="' + esc(c.id) + '">הכר את הלקוח ↗</button></div>';
-    case 'docsReview': return '<p style="margin:0 0 6px">' + (tot ? (tot - miss.length) + ' מתוך ' + tot + ' מסמכים התקבלו' : 'אין רשימת מסמכים') + (miss.length ? ' · <b>חסר:</b> ' + miss.map(esc).join(' · ') : '') + '</p>' +
+    case 'docsReview': if (nlOn()) return docsReviewNl(c, w); return '<p style="margin:0 0 6px">' + (tot ? (tot - miss.length) + ' מתוך ' + tot + ' מסמכים התקבלו' : 'אין רשימת מסמכים') + (miss.length ? ' · <b>חסר:</b> ' + miss.map(esc).join(' · ') : '') + '</p>' +
       '<p class="hint" style="margin:0 0 6px">דן: מעבר על המסמכים — שהם אכן המסמכים, קריאים ובתוקף. תקין ← "סיים שלב". חסר או לא תקין ← חוזר להדס עם הערה.</p>' +
       (w ? '<div class="row"><button class="btn small" data-act="procDocsBack">החזר להדס עם הערה</button></div>' : '');
     case 'prep': return apprPickPanel(c, S.canTask) + '<p class="hint" style="margin:0 0 6px">דן: מה מגישים, לאילו גופים ובאיזה תמהיל. בסיום — עובר להדס לביצוע הטכני של ההגשה. <b>אי אפשר לעבור להגשה בלי הנחיות.</b></p>' + planBox(c, w, true) + parea(c, 'prep.note', 'הנחיות להגשה (חובה לפני ההגשה)', 'לאילו גופים, איזה תמהיל, מה להדגיש במכתב') + subsTable(c, w);
@@ -19098,6 +19115,9 @@ document.addEventListener('click', async (e) => {
     if (d.ldrshift) { S.f.ldrAnchor = ldrShift(S.f.ldrKind || 'week', S.f.ldrAnchor || today(), +d.ldrshift); return render(); }
     if (d.ldrnow !== undefined) { S.f.ldrAnchor = null; return render(); }
     if (d.ldrdrill) { const x = (S._ldrIds || {})[d.ldrdrill]; if (!x) return; const get = x.kind === 'client' ? S.clients : S.leads; $('layer').innerHTML = '<div class="scrim" id="gsScrim"><div class="drawer" role="dialog" aria-modal="true" aria-label="' + esc(x.title) + '"><header><h2 class="grow">' + esc(x.title) + ' <span class="hint">' + x.list.length + '</span></h2><button type="button" class="btn small ghost" data-gsclose aria-label="סגור">✕</button></header><div class="gsres">' + (x.list.length ? x.list.map((id) => get.get(id)).filter(Boolean).map((v) => dashRowHtml(x.kind, v)).join('') : '<p class="empty">אין</p>') + '</div></div></div>'; return; }
+    if (d.docret) { const i = d.docret.lastIndexOf('|'), cid = d.docret.slice(0, i), idx = d.docret.slice(i + 1), cur = { ...(((S.f.docRet || {})[cid]) || {}) };
+      if (cur[idx] != null) delete cur[idx]; else { const why = prompt('למה להחזיר? (יופיע להדס)', ''); if (why === null) return; cur[idx] = why.trim(); }
+      S.f.docRet = { ...(S.f.docRet || {}), [cid]: cur }; return render(); }
     if (d.waitset) return waitDrawer(d.waitset);
     if (d.waitdone) return waitDone(d.waitdone);
     if (d.tmdrill) { const [k, kind] = d.tmdrill.split('|'), r = teamMetricsCalc(live(S.leads), S.settings.teamMetricsFrom || '9999', null).find((x) => x.k === k); if (!r) return;
@@ -19683,6 +19703,15 @@ document.addEventListener('click', async (e) => {
           if (!r.ok) return toast(r.why || 'המייל לא נשלח'); await write('clients/' + c.id, { docsAskAt: stamp(), docsAskVia: 'מייל', updatedAt: stamp() }, 'update'); await logClient(c.id, 'נשלחה ללקוח במייל בקשת מסמכים').catch(() => {}); return toast('נשלח ל-' + c.email); }
         case 'docReqAdd': { const v = ($('docReq').value || '').trim(); if (!v || !c) return; await write('clients/' + c.id, { checklist: [...(c.checklist || []), { label: v, status: 'pending' }], updatedAt: stamp() }, 'update', { journal: true }); return logClient(c.id, 'מסמך נוסף לדרישה: ' + v); }
         case 'remindHadas': { const miss = missingDocs(c); const id = uid(); await write('tasks/' + id, { id, title: 'תזכורת השלמת מסמכים — ' + c.name, resp: 'hadas', assigneeId: userOfResp('hadas') || null, due: today(), priority: 'high', status: 'open', clientId: c.id, notes: miss.join('\n'), createdAt: stamp(), createdBy: S.me.id }); await logClient(c.id, 'תזכורת להדס: ' + (miss.length ? miss.length + ' מסמכים חסרים' : 'השלמת מסמכים')); return toast('נשלחה תזכורת להדס'); }
+        case 'docsOkAll': { if (procCur(c) !== 'docsReview') return; const n0 = (c.checklist || []).filter((i) => i.status === 'done').length;
+          if (!confirm('לאשר את כל ' + n0 + ' המסמכים ולהעביר לתוכנית ותמהיל?')) return;
+          await logClient(c.id, '✓ ' + whoAmI() + ' אישר/ה את כל ' + n0 + ' המסמכים (אישור אחד)').catch(() => {}); await procAdvance(c, null, { note: 'כל המסמכים אושרו' }); return; }
+        case 'docsRetSend': { const ret = ((S.f.docRet || {})[c.id]) || {}, ix = Object.keys(ret).map(Number); if (!ix.length || procCur(c) !== 'docsReview') return;
+          const list = (c.checklist || []).map((i, idx) => ix.includes(idx) ? { ...i, status: 'pending', returnNote: ret[idx] || '', returnedAt: stamp(), returnedBy: S.me.id } : i);
+          const note = ix.map((k) => (c.checklist[k] || {}).label + (ret[k] ? ' — ' + ret[k] : '')).join(' · ');
+          await write('clients/' + c.id, { checklist: list, updatedAt: stamp() }, 'update');
+          await logClient(c.id, '↩ הוחזרו להדס ' + ix.length + ' מסמכים: ' + note).catch(() => {});
+          S.f.docRet = { ...(S.f.docRet || {}), [c.id]: {} }; await procAdvance(S.clients.get(c.id) || c, 'docs', { note: 'הוחזרו: ' + note }); return toast('חזר להדס עם ' + ix.length + ' מסמכים'); }
         case 'procDocsBack': { const note = prompt('מה חסר או לא תקין? (יופיע במשימה של הדס)', ''); if (note === null || !note.trim()) return; await procAdvance(c, 'docs', { note: note.trim() }); return toast('חזר להדס עם ההערה'); }
         case 'procAskDan': { const q = prompt('מה צריך מדן? (התיק נשאר בשלב הזה)', ''); if (q === null || !q.trim()) return; const k = 'ask:' + uid(), st = procSteps(c).find((x) => x[0] === procCur(c)) || [];
           await procTask(c, k, 'שאלה מ' + whoAmI() + ' (' + (st[1] || '') + ')', 'dan', { priority: 'high', notes: q.trim() }); await logClient(c.id, 'שאלה לדן (' + (st[1] || '') + '): ' + q.trim()).catch(() => {}); return toast('נפתחה משימה לדן'); }
