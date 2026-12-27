@@ -10336,6 +10336,15 @@ document.addEventListener('change', (e) => { const k = e.target && e.target.data
 /* דן 25/12: "מה היה, איך היה" — כל שינוי בשיוך הליד (ספק / מקור / ערוץ / טבלה), מהחדש לישן; נרשם בשרת ולא נמחק */
 const SRC_HE = { source: 'מקור', marketer: 'ספק', platform: 'פלטפורמה', channel: 'ערוץ', campaign: 'קמפיין', sheet: 'טבלה', srcKey: 'טבלה', apiConn: 'חיבור' };
 const srcHistText = (l) => (Array.isArray(l.srcHist) ? l.srcHist : []).map((e) => dLabel(dayOf(e.at)) + ': ' + Object.keys(e.to || {}).filter((k) => k !== 'srcKey' || !('sheet' in (e.to || {}))).map((k) => (SRC_HE[k] || k) + ' ' + ((e.from || {})[k] || '—') + ' ← ' + ((e.to || {})[k] || '—')).join(', ')).join(' · ');
+/* ע7 (הרשימה האדומה, 27/12, מאחורי המתג "🎨 מראה חדש"): "מה היה בשיחה?" — 5 תוצאות כמו בקנבס (PhoneLeads), כל השאר תחת "עוד מצבים".
+   אותם כפתורים בדיוק (data-leadquick) — שום מצב לא נמחק, ליד קיים לא משתנה. */
+const CALL_TOP = ['noanswer', 'followup', 'fin_waiting', 'thinking', 'lost'];
+function callOutcomes(l, quick) {
+  const btn = ([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>';
+  const top = CALL_TOP.map((k) => quick.find((q) => q[0] === k)).filter(Boolean), rest = quick.filter((q) => !CALL_TOP.includes(q[0]));
+  return '<div class="nlcall" style="margin-top:10px"><p class="hint" style="margin:0 0 6px"><b>מה היה בשיחה?</b></p><div class="seg" role="group" aria-label="מה היה בשיחה">' + top.map(btn).join('') + '</div>' +
+    (rest.length ? '<details class="nlmore" style="margin-top:6px"' + (S.f.callMore ? ' open' : '') + '><summary class="btn small ghost" style="display:inline-flex;list-style:none;cursor:pointer">עוד מצבים (' + rest.length + ') ▾</summary><div class="seg" role="group" aria-label="עוד מצבים" style="margin-top:6px;flex-wrap:wrap">' + rest.map(btn).join('') + '</div></details>' : '') + '</div>';
+}
 function vLead(id) {
   const l = S.leads.get(id); if (!l || l.deletedAt || !canSeeDiv(leadDiv(l)) || !leadVisible(l)) return '<p class="empty">הליד לא נמצא</p><p><button class="btn" data-tab="leads">← לידים</button></p>';
   const w = S.canTask, c = l.clientId && S.clients.get(l.clientId), x = S.intakes.get(l.id), t0 = today();
@@ -10364,7 +10373,7 @@ function vLead(id) {
         '<label class="fl">מעקב הבא<input class="f" type="date" data-leadfollow="' + esc(l.id) + '" value="' + esc(l.followUp || '') + '"' + (w ? '' : ' disabled') + '></label>' +
         (l.followUp && leadDue(l, t0) ? '<span class="pill open">מעקב ' + (l.followUp < t0 ? 'באיחור' : 'להיום') + '</span>' : '') + (l.stage === 'noanswer' && n(l.tries) >= 5 ? '<span class="pill open">' + n(l.tries) + ' ניסיונות — לשקול לא רלוונטי או לזיכוי</span>' : '') +
         (!isRE && creditable(l) ? '<span class="pill ' + CREDIT_TONE[creditOf(l)] + '">זיכוי: ' + CREDIT_ST[creditOf(l)] + '</span>' : '') + '</div>' +
-      (w ? '<div class="seg" style="margin-top:10px" role="group" aria-label="פעולה מהירה">' + quick.map(([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>').join('') + '</div>' : '') +
+      (w ? (nlOn() && !isRE ? callOutcomes(l, quick) : '<div class="seg" style="margin-top:10px" role="group" aria-label="פעולה מהירה">' + quick.map(([k, v]) => '<button data-leadquick="' + k + '" data-id="' + esc(l.id) + '">' + v + '</button>').join('') + '</div>') : '') +
       (!c && S.canClient && l.stage === 'won' ? '<div class="row" style="margin-top:10px"><select class="f" data-linklead="' + esc(l.id) + '" aria-label="קשר ללקוח" style="max-width:240px"><option value="">או קשר ללקוח קיים…</option>' + live(S.clients).filter((k) => k.status !== 'cancelled').sort((a, b) => String(a.name).localeCompare(String(b.name), 'he')).map((k) => '<option value="' + esc(k.id) + '">' + esc(k.name) + '</option>').join('') + '</select></div>' : '') + '</section>' +
     (isRE ? '' : leadVerifyCard(l)) + leadGradeCard(l) + leadOfferHtml(l) + leadDupCard(l, w) + waCard(l.phone, 'lead:' + l.id) + callsCard('leadId', l.id) + mailsCard(l) + leadHistCard(l) + kvLogCard(l) + signCard(leadSignObj(l)) + leadScriptCard(l) + (isRE ? leadQCard(l, w) + reMeetCard('l:' + l.id) + reProfileCard(l) : '') +
     '<div class="grid2"><section class="card"><header><h2>יומן והערות</h2><span class="pill muted">' + (l.log || []).length + '</span></header>' +
