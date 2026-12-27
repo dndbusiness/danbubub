@@ -1718,6 +1718,9 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nlcl { padding: 0 4px; } .nlcr { padding: 6px 0; }
 .nlcst { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .nlcmiss { color: var(--expected); font-weight: 600; } .nlclate { color: var(--open); font-weight: 600; }
+.nlcmain { flex: 1; min-width: 0; display: flex; flex-direction: column; } .nlcmain .nllm { padding-bottom: 2px; }
+.nlcnext { font-size: 14px; padding: 0 0 10px; color: var(--text); } .nlcnext .rchip { flex: none; }
+.nlcmoney { font-size: 13px; color: var(--text-2); white-space: nowrap; }
 @media (max-width: 600px) { .nlcst .rchip { display: none; } }
 /* סימולטור הלוואה מהירה (הקנבס PhoneSim) */
 .nlsim summary { cursor: pointer; font-size: 17px; font-weight: 600; list-style: none; } .nlsim summary::-webkit-details-marker { display: none; }
@@ -15068,14 +15071,20 @@ function nlLeadRow(l, due) {
 /* 🎨 מראה חדש — חלק ד (הקנבס ← "לקוחות", PhoneClients / DeskClients): שורה לתיק — עיגול בצבע הסוג, שם, "סוג, סכום",
    השלב וכמה זמן לא זז (lastMove — כמו "תקועים"), או "⚠ חסרים: …" בכתום (nlMissing), והמצב (nlState) + אחראי. רק תצוגה; "▦ הצג כטבלה" מחזיר את הטבלה */
 function nlClientRow(c) {
+  /* דן 27/12 ("איפה כל הפרטים — השלב, הפעולה והמשימה הבאה"): אותם פרטים של הטבלה הישנה — השלב וכמה זמן לא זז, אישור,
+     הצעד הבא + המשימות הפתוחות (nextCell) / "לאן להגיש" (submitToCell), שכ״ט ופתוח לדן. "⚠ חסרים" ו"⏳ מחכה" — בנוסף, לא במקום השלב */
   const kd = clientKind(c), k = NL_KIND[kd], ix = S.intakes && S.intakes.get(c.id), a = ix && ix.request ? n(ix.request.amount) : 0;
   const m = S.isOwner ? clientMoney(c) : null, st = nlState(c, m), miss = nlMissing(c, st), d = bizDaysSince(lastMove(c));
   const since = d <= 0 ? 'היום' : d === 1 ? 'יום' : d === 2 ? 'יומיים' : d + ' ימים', late = c.status === 'open' && d >= 3;
   const sub = [k ? esc(k[1]) : esc(c.service || L.product[c.product] || ''), a ? plain(a) : ''].filter(Boolean).join(', ');
-  const line = (waitOn(c) ? '<span class="nlcmiss">⏳ מחכה ללקוח: ' + esc(c.waitClient.what || '') + '</span> · ' : '') + (miss.length ? '<span class="nlcmiss">⚠ חסרים: ' + miss.map(esc).join(', ') + '</span>' : esc(cStageLbl(c) || '—') + ', <span class="num' + (late ? ' nlclate' : '') + '">' + since + '</span>');
-  return '<div class="nllr nlcr"><span class="nlla" style="--k:' + (NL_KIND_C[kd] || 'var(--text-2)') + '" aria-hidden="true">' + (k ? k[0] : '👤') + '</span>' +
-    '<button class="nllm" data-client="' + esc(c.id) + '"><span class="nlln"><b><bdi>' + esc(c.name || '—') + '</bdi></b></span>' + (sub ? '<span class="nlls">' + sub + '</span>' : '') + '<span class="nlls">' + line + '</span></button>' +
-    '<span class="nlcst"><span class="pill ' + NL_TONE[st] + '">' + NL_LABEL[st] + '</span>' + (c.resp ? respChip(c.resp) : '') + '</span></div>';
+  const stage = esc(cStageLbl(c) || '—') + ', <span class="num' + (late ? ' nlclate' : '') + '">' + since + '</span>' + (c.approval ? ' · ' + esc(L.approval[c.approval] || c.approvalText || '') : '');
+  const warn = (waitOn(c) ? '<span class="nlcmiss">⏳ מחכה ללקוח: ' + esc(c.waitClient.what || '') + '</span>' : '') + (waitOn(c) && miss.length ? ' · ' : '') + (miss.length ? '<span class="nlcmiss">⚠ חסרים: ' + miss.map(esc).join(', ') + '</span>' : '');
+  const next = c.status === 'open' || c.status === 'hold' ? (submitToCell(c) || nextCell(c, true)) : '';
+  return '<div class="nllr nlcr"><span class="nlla" style="--k:' + (NL_KIND_C[kd] || 'var(--text-2)') + '" aria-hidden="true">' + (k ? k[0] : '👤') + '</span><div class="nlcmain">' +
+    '<button class="nllm" data-client="' + esc(c.id) + '"><span class="nlln"><b><bdi>' + esc(c.name || '—') + '</bdi></b></span>' + (sub ? '<span class="nlls">' + sub + '</span>' : '') + '<span class="nlls">' + stage + '</span>' + (warn ? '<span class="nlls">' + warn + '</span>' : '') + '</button>' +
+    (next ? '<div class="nlcnext">' + next + '</div>' : '') + '</div>' +
+    '<span class="nlcst"><span class="pill ' + NL_TONE[st] + '">' + NL_LABEL[st] + '</span>' + (c.resp ? respChip(c.resp) : '') +
+    (m && (m.fee || m.open) ? '<span class="nlcmoney">שכ״ט ' + plain(m.fee) + (m.open ? ' · פתוח ' + plain(m.open) : '') + '</span>' : '') + '</span></div>';
 }
 function nlClientList(rows) { return '<div class="nlcl">' + rows.map(nlClientRow).join('') + '</div>'; }
 function nlLeadsTodoData(mine) {
