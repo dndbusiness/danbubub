@@ -18835,6 +18835,49 @@ function wiseCard() {
 }
 /* הגדרות ← "מרכזייה (וויאסנטר) — מצב החיבור" (דן 2/12: "המערכת עוד לא מתממשקת לוויאסנטר — צריך בדיקה") */
 function vcStatusLoad() { S.vcStatus = null; fetch('/api/voicenter/status', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.vcStatus = j; render(); }).catch(() => { S.vcStatus = { ok: false, error: 'השרת לא ענה' }; render(); }); }
+/* 📧 דן 27/12: קליטה זמנית של שיחות מהמייל — דוח 13196 "רשימת שיחות למערכת הר-אל" (CSV כל 3 שעות), עד שה-CDR יעבוד.
+   מתג כבוי כברירת מחדל · דלוק = רק תצוגה מקדימה · "אשר" = מעכשיו נקלט (בסריקת המייל הקיימת). מספר לא מוכר לא פותח ליד. השרת: lib/crm/voicenter-mail.ts */
+function vcMailLoad() { S.vcMail = S.vcMail || { loading: true }; fetch('/api/voicenter/mail', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.vcMail = j; render(); }).catch(() => { S.vcMail = { error: 'השרת לא ענה' }; render(); }); }
+function vcMailText(p) {
+  if (!p) return '';
+  return (p.dry ? '🔎 תצוגה מקדימה — עוד לא נכתב כלום' : '📥 נקלט') + ' · ' + esc(p.file || '') + (p.from ? ' · מ-' + esc(p.from) : '') + (p.enc ? ' · קידוד ' + esc(p.enc) : '') + (p.at ? ' · ' + dLabel(dayOf(p.at)) + ' ' + hm(p.at) : '') +
+    '<ul class="vcmail"><li><b>' + p.rows + '</b> שורות בקובץ' + (p.bad ? ' · ' + p.bad + ' בלי תאריך תקין' : '') + (p.internal ? ' · ' + p.internal + ' פנימיות (לא נרשמות)' : '') + (p.noNumber ? ' · ' + p.noNumber + ' בלי מספר' : '') + '</li>' +
+    '<li><b>' + p.added + '</b> שיחות חדשות' + (p.dry ? ' ייכנסו' : ' נכנסו') + ': ' + p.lead + ' בכרטיס ליד · ' + p.client + ' בכרטיס לקוח · ' + p.unknown + ' ממספר לא מוכר (נשמרות בלי ליד חדש)</li>' +
+    '<li>הותאמו ולא נרשמות שוב: <b>' + p.again + '</b> כבר נקלטו ממייל קודם · <b>' + p.matched + '</b> כבר רשומות מהמרכזייה / מקובץ / בכרטיס</li>' +
+    '<li>📞 משימות "לחזור ללקוח": <b>' + p.tasks + '</b>' + (p.dry ? ' ייפתחו' : ' נפתחו') + ' (אחת לכל מספר) · ' + p.calledBack + ' כבר חזרו אליהם · ' + p.taskOpen + ' כבר יש משימה</li>' +
+    (Object.keys(p.reps || {}).length ? '<li>לפי נציג: ' + Object.entries(p.reps).map(([k, n]) => esc(L.resp[k] || k) + ' ' + n).join(' · ') + '</li>' : '') +
+    (p.unknownReps && p.unknownReps.length ? '<li style="color:var(--open)">⚠ נציג לא מזוהה: ' + p.unknownReps.map(esc).join(', ') + '</li>' : '') +
+    (p.errors ? '<li style="color:var(--open)">' + p.errors + ' שגיאות</li>' : '') + '</ul>';
+}
+function vcMailCard() {
+  if (S.vcMail === undefined) setTimeout(vcMailLoad, 0);
+  const cfg = S.settings.vcMail || {}, M = S.vcMail || {}, on = cfg.on === true, ok = on && !!cfg.approvedAt;
+  return '<div class="card" id="vcMailCard" style="margin-top:8px;background:var(--surface-2)"><b>📧 קליטה זמנית מהמייל — הדוח "רשימת שיחות למערכת הר-אל"</b>' +
+    '<span class="pill ' + (ok ? 'actual' : on ? 'expected' : 'muted') + '" style="margin-inline-start:6px">' + (ok ? 'קולט' : on ? 'תצוגה מקדימה בלבד' : 'כבוי') + '</span>' +
+    '<p class="hint" style="margin:4px 0">עד שהחיבור האוטומטי יעבוד: הדוח מוויאסנטר מגיע למייל כל 3 שעות (א–ו, 09:00–23:00), והשיחות נרשמות בכרטיס הליד / הלקוח לפי הטלפון. שיחה שכבר רשומה לא נרשמת שוב. מספר לא מוכר <b>לא</b> פותח ליד. נכנסת שלא נענתה → משימת "לחזור ללקוח" אחת לכל מספר, ולא אם כבר חזרו אליו. לא נשלח כלום החוצה.</p>' +
+    '<div class="row" style="gap:6px;flex-wrap:wrap">' +
+      (!on ? '<button class="btn small" data-act="vcMailOn">הפעל — תצוגה מקדימה בלבד</button>' : '<button class="btn small" data-act="vcMailOff">כבה</button>') +
+      (on && !ok ? '<button class="btn small" data-act="vcMailPreview">🔎 בדוק את המייל האחרון</button><label class="btn small" style="cursor:pointer">או קובץ לתצוגה מקדימה<input type="file" accept=".csv,text/csv,text/plain" hidden data-vcmailfile="preview"></label>' : '') +
+      (on && !ok && M.preview ? '<button class="btn small primary" data-act="vcMailApprove">✓ ראיתי — מעכשיו לקלוט</button>' : '') +
+      (ok ? '<button class="btn small" data-act="vcMailRun">📥 קלוט עכשיו מהמייל</button><label class="btn small" style="cursor:pointer">או קלוט קובץ<input type="file" accept=".csv,text/csv,text/plain" hidden data-vcmailfile="run"></label>' : '') +
+    '</div>' +
+    (M.msg ? '<div class="hint" role="status" style="margin-top:6px">' + esc(M.msg) + '</div>' : '') +
+    (on && !ok && M.preview ? '<div class="hint" style="margin-top:6px" id="vcMailPreview">' + vcMailText(M.preview) + '</div>' : '') +
+    (ok && M.last ? '<div class="hint" style="margin-top:6px" id="vcMailLast">' + vcMailText(M.last) + (M.doneCount ? ' · ' + M.doneCount + ' מיילים נקלטו' : '') + '</div>' : '') +
+    (ok ? '<div class="hint">אושר ' + dLabel(dayOf(cfg.approvedAt)) + ' — נקלט בכל סריקת מייל (כל 15 דק׳).</div>' : '') + '</div>';
+}
+async function vcMailPost(body, label) {
+  S.vcMail = { ...(S.vcMail || {}), msg: label + '…' }; render();
+  try { const r = await fetch('/api/voicenter/mail', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({}));
+    if (!r.ok) { S.vcMail = { ...(S.vcMail || {}), msg: '⚠ ' + (j.message || 'לא הצליח') }; return render(); }
+    const keep = S.vcMail || {}; vcMailLoad(); S.vcMail = { ...keep, msg: j.none ? j.message : '' };
+  } catch { S.vcMail = { ...(S.vcMail || {}), msg: '⚠ אין חיבור לשרת' }; } render();
+}
+document.addEventListener('change', async (e) => { const t = e.target; if (!t || !t.dataset || !t.dataset.vcmailfile || !t.files || !t.files[0]) return;
+  const f = t.files[0], mode = t.dataset.vcmailfile; t.value = '';
+  const buf = new Uint8Array(await f.arrayBuffer()); let text = new TextDecoder('utf-8').decode(buf);
+  if (buf[0] === 0xff && buf[1] === 0xfe) text = new TextDecoder('utf-16le').decode(buf.subarray(2)); else if (text.includes('\uFFFD')) { try { text = new TextDecoder('windows-1255').decode(buf); } catch (_) {} }
+  vcMailPost({ action: mode === 'run' ? 'run' : 'preview', text, file: f.name }, mode === 'run' ? 'קולט ' + f.name : 'בודק ' + f.name); });
 /* 📋 דן 26/12: המפתח מסומן Sensitive ב-Vercel ואי אפשר לקרוא אותו שם — הכתובת המלאה מהשרת (רק לבעלים, רק עם קוד האישור — נבדק בשרת),
    נכנסת ללוח ולא מוצגת. ביומן השרת: רק מי ומתי */
 async function vcCopyCdr() {
@@ -18875,7 +18918,7 @@ function vcStatusCard() {
     '</tbody></table>' +
     '<div class="card" style="margin-top:8px;background:var(--surface-2)"><b>📥 ייבוא שיחות מקובץ של וויאסנטר</b><p class="hint" style="margin:4px 0">בפורטל: היסטוריית שיחות ← ייצוא ← Calls.csv. כל שיחה נרשמת בכרטיס הליד / הלקוח לפי הטלפון, לנציג לפי השם. אותו קובץ פעמיים = בלי כפילויות. עד שה-CDR מוגדר — כך השיחות נכנסות.</p>' +
       '<label class="btn small" style="cursor:pointer">בחר קובץ<input type="file" accept=".csv,text/csv" hidden data-vcimport="1"></label>' +
-      (S.vcImport ? '<div class="hint" role="status" style="margin-top:6px">' + esc(S.vcImport) + '</div>' : '') + '</div>' + (V.code && mine && S.settings.ownerPhone ? '<div class="row" style="margin-top:8px"><button class="btn small" data-vccall="' + esc(normPhone(S.settings.ownerPhone)) + '">📞 חייג אליי לבדיקה</button><span class="hint">השלוחה שלך מצלצלת, ואז הנייד שלך. אחרי השיחה — "רענן": אמורה להופיע שיחה חדשה ב-CDR.</span></div>' : '')) + '</section>';
+      (S.vcImport ? '<div class="hint" role="status" style="margin-top:6px">' + esc(S.vcImport) + '</div>' : '') + '</div>' + vcMailCard() + (V.code && mine && S.settings.ownerPhone ? '<div class="row" style="margin-top:8px"><button class="btn small" data-vccall="' + esc(normPhone(S.settings.ownerPhone)) + '">📞 חייג אליי לבדיקה</button><span class="hint">השלוחה שלך מצלצלת, ואז הנייד שלך. אחרי השיחה — "רענן": אמורה להופיע שיחה חדשה ב-CDR.</span></div>' : '')) + '</section>';
 }
 async function vcEnd() { try { const r = await fetch('/api/voicenter/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'terminate' }) }); const j = await r.json().catch(() => ({})); toast(j.message || 'נותק'); } catch (e) { toast('אין חיבור למרכזייה'); } const b = document.getElementById('vcbar'); if (b) b.remove(); }
 document.addEventListener('change', async (e) => { const t = e.target; if (!t || !t.dataset || !t.dataset.vcimport || !t.files || !t.files[0]) return;
@@ -19628,6 +19671,11 @@ document.addEventListener('click', async (e) => {
         case 'cannon': return cannonOpen();
         case 'vcStatusReload': return vcStatusLoad();
         case 'vcCopyCdr': return vcCopyCdr();
+        case 'vcMailOn': if (!S.isDan) return; await write('settings/main', { vcMail: { on: true } }, 'update'); return toast('הופעל — תצוגה מקדימה בלבד, עוד לא נכתב כלום');
+        case 'vcMailOff': if (!S.isDan) return; await write('settings/main', { vcMail: { on: false } }, 'update'); return toast('כבוי — המיילים לא נקלטים');
+        case 'vcMailPreview': return vcMailPost({ action: 'preview' }, 'בודק את המייל האחרון');
+        case 'vcMailApprove': if (!S.isDan || !confirm('מעכשיו השיחות מהמייל ייכנסו לכרטיסים, ומשימות "לחזור ללקוח" ייפתחו. לאשר?')) return; await write('settings/main', { vcMail: { on: true, approvedAt: stamp(), approvedBy: 'dan' } }, 'update'); return toast('אושר — נקלט בסריקת המייל הבאה, או "קלוט עכשיו"');
+        case 'vcMailRun': return vcMailPost({ action: 'run' }, 'קולט מהמייל');
         case 'wiseReload': return wiseLoad();
         case 'auditLoad': S.f.auditLim = 60; return auditLoad();
         case 'fgLoad': return finGapsLoad();
