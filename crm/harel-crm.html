@@ -5692,6 +5692,13 @@ document.addEventListener('toggle', (e) => { if (e.target && e.target.id === 're
 const canSetSrcSup = () => !!(S.isDan || S.role === 'admin');
 document.addEventListener('change', async (e) => { const k = e.target && e.target.dataset && e.target.dataset.srcsup; if (!k || !canSetSrcSup()) return;
   const v = e.target.value, list = leadSources().map((s) => srcKey(s) !== k ? s : v === '__manual' ? { ...s, manual: true, marketer: 'ידני' } : { ...s, manual: false, marketer: v });
+  /* דן 27/12: הבחירה נשמרה בכל מעבר ברשימה (חיצים / גלגלת) — הספק של "כנגד נכס" קפץ בין אבינועם / אפטר יו / אלכס עשרות פעמים, וכל קפיצה עדכנה מאות לידים.
+     מעכשיו — אישור עם השם הקודם, החדש וכמה לידים יעברו. ביטול = הבחירה חוזרת, כלום לא נשמר */
+  const s0 = leadSources().find((s) => srcKey(s) === k), was = s0 ? (srcManual(s0) ? 'ידני — בלי עלות' : (s0.marketer || 'אבינועם')) : '', now0 = v === '__manual' ? 'ידני — בלי עלות' : v;
+  const cnt = live(S.leads).filter((l) => l.source === 'sheet' && srcOfLead(l) && srcKey(srcOfLead(l)) === k).length;
+  if (was === now0) return;
+  if (!confirm('לשנות את הספק של "' + ((s0 && s0.label) || 'הטבלה') + '" מ"' + was + '" ל"' + now0 + '"?\n' + cnt + ' לידים מהטבלה יעברו לחשבון של "' + now0 + '" (המחיר לליד והחשבון של הספק). הספק שממנו כל ליד נכנס נשמר בליד ולא משתנה.')) {
+    e.target.value = s0 && srcManual(s0) ? '__manual' : ((s0 && s0.marketer) || 'אבינועם'); return; }
   await write('settings/main', { leadSheets: list }, 'update');
   /* הלידים שכבר נכנסו מהטבלה — המשווק לפי הבחירה (הסנכרון הבא ממילא כותב כך) */
   const src = list.find((s) => srcKey(s) === k), mk = srcManual(src) ? (src.label || 'ידני') : (src.marketer || 'אבינועם'); let n0 = 0;
