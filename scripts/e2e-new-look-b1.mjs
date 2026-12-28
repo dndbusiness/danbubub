@@ -45,7 +45,7 @@ try {
   ok(await dan.page.evaluate(() => getComputedStyle(document.querySelector('#tabs [data-tab="day"]'), '::before').content === '""' || getComputedStyle(document.querySelector('#tabs [data-tab="day"]'), '::before').content === 'none'), 'מתג כבוי: התפריט עם האייקונים הקיימים (בלי אימוג׳י)')
   // 2. רק אצלי
   await dan.page.evaluate(() => write('settings/main', { newLook: 'dan' }, 'update')); await dan.page.waitForTimeout(500); await day(dan.page)
-  ok(await dan.page.evaluate(() => document.documentElement.classList.contains('nl') && !!document.querySelector('.nld .nlhero')), '"רק אצלי": הפריסה החדשה — "נכנס החודש" גדול למעלה')
+  ok(await dan.page.evaluate(() => document.documentElement.classList.contains('nl') && !!document.querySelector('.nld') && !!document.querySelector('.nlband .nlhero')), '"רק אצלי": הפריסה החדשה — "נכנס החודש" גדול למעלה')
   ok(await dan.page.evaluate(() => /☀️/.test(getComputedStyle(document.querySelector('#tabs [data-tab="day"]'), '::before').content) && /🎯/.test(getComputedStyle(document.querySelector('#tabs [data-tab="leads"]'), '::before').content)), 'אימוג׳י לכל אזור בתפריט (☀️ היום שלי · 🎯 לידים)')
   const H = await dan.page.evaluate(() => { const D = danDayData(), A = nlAllMoney(D); return { got: A.got, txt: document.querySelector('.nlhero .nlbig').textContent, key: document.querySelector('.nlhero').dataset.ddrill } })
   ok(H.txt.replace(/[^\d]/g, '') === String(Math.round(H.got)) && H.got >= 1180, 'נכנס החודש = אותו סכום של "נגבה מתחילת החודש" (כולל התקבול הסינתטי)')
