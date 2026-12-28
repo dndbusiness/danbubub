@@ -58,3 +58,24 @@ describe('WISE — שליחה', () => {
     await expect(sendWise({ url: WISE_ADD_URL, token: 'bad' }, { name: 'דנה', phonenayad: '0521234567' }, f)).rejects.toMatchObject({ permanent: true })
   })
 })
+
+import { isQuickLoan, wiseAutoSkip } from '@/lib/rules/wise-push'
+describe('הלוואה מהירה בלי WISE אוטומטי (דן 28/12, ש1)', () => {
+  it('פרטית לפי proc / מוצר / ctype — כמו procType', () => {
+    expect(isQuickLoan({ proc: { type: 'private' } })).toBe(true)
+    expect(isQuickLoan({ product: 'private_loan' })).toBe(true)
+    expect(isQuickLoan({ ctype: 'פרטית' })).toBe(true)
+    expect(isQuickLoan({ proc: { type: 'car' }, ctype: 'פרטית' })).toBe(false)
+    expect(isQuickLoan({ product: 'car_loan', ctype: 'פרטית' })).toBe(false)
+    expect(isQuickLoan({ product: 'mortgage' })).toBe(false)
+    expect(isQuickLoan({})).toBe(false)
+    expect(isQuickLoan(null)).toBe(false)
+  })
+  it('נעצר כברירת מחדל; wiseQuickSend=true מחזיר; לא-פרטית לא נעצרת', () => {
+    expect(wiseAutoSkip({ product: 'private_loan' }, {})).toBe(true)
+    expect(wiseAutoSkip({ product: 'private_loan' }, null)).toBe(true)
+    expect(wiseAutoSkip({ product: 'private_loan' }, { wiseQuickSend: true })).toBe(false)
+    expect(wiseAutoSkip({ product: 'private_loan' }, { wiseQuickSend: 'true' })).toBe(true)
+    expect(wiseAutoSkip({ proc: { type: 'mortgage' } }, {})).toBe(false)
+  })
+})

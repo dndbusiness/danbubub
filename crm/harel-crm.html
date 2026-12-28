@@ -18848,10 +18848,13 @@ async function wisePush(kind, id) {
 }
 /* דן 15/12: "רק ליד שחתם (לקוח)" — אוטומטי כברירת מחדל (המתג בהגדרות מכבה). שקט: בלי חלון אישור, פעם אחת לכרטיס (השרת חוסם כפילות) */
 const wiseAutoOn = () => S.settings.wiseAuto !== false;
+/* דן 28/12 (ש1): "לעצור את ה-WISE להלוואות מהירות" — לקוח פרטית לא נשלח אוטומטית (הבדיקה גם בשרת, lib/rules/wise-push.ts wiseAutoSkip). "↗ ל-WISE" ידני נשאר. המתג בהגדרות מחזיר */
+const wiseQuickSend = () => S.settings.wiseQuickSend === true;
 function wiseAutoClient(id) {
   if (!wiseAutoOn() || !window.__harelServer) return;
-  setTimeout(() => fetch('/api/crm/wise', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'client', id }) }).then((r) => r.json())
-    .then((j) => { if (j.ok && j.status !== 'dup') toast('✓ נשלח ל-WISE'); else if (!j.ok && j.status !== 'queued' && !/לא מחובר/.test(j.error || '')) toast('WISE: ' + (j.error || 'לא נשלח')); }).catch(() => {}), 800);
+  setTimeout(() => { const c = S.clients.get(id); if (c && procType(c) === 'private' && !wiseQuickSend()) return;
+    fetch('/api/crm/wise', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'client', id, auto: true }) }).then((r) => r.json())
+    .then((j) => { if (j.status === 'skipped') return; if (j.ok && j.status !== 'dup') toast('✓ נשלח ל-WISE'); else if (!j.ok && j.status !== 'queued' && !/לא מחובר/.test(j.error || '')) toast('WISE: ' + (j.error || 'לא נשלח')); }).catch(() => {}); }, 800);
 }
 function wiseLoad() { S.wiseSt = null; fetch('/api/crm/wise', { cache: 'no-store' }).then((r) => r.json()).then((j) => { S.wiseSt = j; render(); }).catch(() => { S.wiseSt = { ok: false, error: 'השרת לא ענה' }; render(); }); }
 /* הגדרות ← 🛟 שחזור נתונים (דן 17/12: "נמחק מידע — חוסר בכספים ובנתוני הלקוחות. איך משחזרים ומבינים איפה הפערים").
@@ -19032,6 +19035,7 @@ function wiseCard() {
         (V.last ? '<div class="hint">אחרון: ' + dLabel(dayOf(V.last.at)) + ' ' + hm(V.last.at) + ' · ' + esc({ sent: 'נשלח', pending: 'בתור', failed: 'לא נשלח' }[V.last.status] || V.last.status) + (V.last.error ? ' — ' + esc(V.last.error) : '') + '</div>' : '') + '</td></tr>' +
     '</tbody></table>') +
     '<label class="check" style="margin-top:8px"><input type="checkbox" data-wiseauto' + (wiseAutoOn() ? ' checked' : '') + '><span>ליד שחתם ונפתח לו כרטיס לקוח — נשלח ל-WISE אוטומטית</span></label>' +
+    '<label class="check" style="margin-top:4px"><input type="checkbox" data-wisequick' + (wiseQuickSend() ? ' checked' : '') + '><span>גם הלוואה מהירה (פרטית) — נשלחת ל-WISE אוטומטית</span></label><p class="hint" style="margin:2px 0 0">כבוי (דן 28/12): לקוח פרטית לא נשלח לבד. "↗ ל-WISE" בכרטיס עדיין שולח ידנית.</p>' +
     '<p class="hint" style="margin:6px 0 0">בכל כרטיס ליד ולקוח: "↗ ל-WISE" — נפתח מתעניין ב-WISE עם השם, הנייד, המייל והת״ז. כל כרטיס נשלח פעם אחת (אפשר "שוב" באישור). הכל דרך תיבת היוצא, עם ניסיון חוזר ולוג.</p></section>';
 }
 /* הגדרות ← "מרכזייה (וויאסנטר) — מצב החיבור" (דן 2/12: "המערכת עוד לא מתממשקת לוויאסנטר — צריך בדיקה") */
@@ -20342,6 +20346,7 @@ document.addEventListener('change', async (e) => {
   if (el.matches('[data-npto]')) { S.f.npTo = el.value || null; return render(); }
   if (el.matches('[data-frall]')) { S.f.frAll = !!el.checked; return render(); }
   if (el.matches('[data-auditdays]')) { S.f.auditDays = Number(el.value) || 14; return auditLoad(); }
+  if (el.matches('[data-wisequick]')) { if (!S.isOwner) return; await write('settings/main', { wiseQuickSend: el.checked }, 'update'); return toast(el.checked ? 'הלוואה מהירה — נשלחת ל-WISE אוטומטית' : 'הלוואה מהירה — לא נשלחת ל-WISE אוטומטית'); }
   if (el.matches('[data-wiseauto]')) { if (!S.isOwner) return; await write('settings/main', { wiseAuto: el.checked }, 'update'); return toast(el.checked ? 'ליד שחתם — נשלח ל-WISE אוטומטית' : 'שליחה אוטומטית ל-WISE כבויה'); }
   if (el.id === 'leadNewTask') { if (!S.isOwner) return; await write('settings/main', { leadNewTask: el.checked }, 'update'); toast(el.checked ? 'משימה אוטומטית לליד חדש — פעיל' : 'משימה אוטומטית לליד חדש — כבוי'); if (el.checked) leadTaskSweep().catch(() => {}); return; }
   if (el.dataset && el.dataset.lsel) { if (el.checked) SEL.add(el.dataset.lsel); else SEL.delete(el.dataset.lsel); return render(); }

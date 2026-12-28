@@ -54,3 +54,16 @@ export function parseWiseReply(text: string, status = 200): { ok: boolean; messa
 export function wisePermanent(message: string, status: number): boolean {
   return status === 401 || status === 403 || /token|api\s*key|unauthori|הרשאה|מפתח/i.test(message)
 }
+
+/**
+ * הלוואה מהירה (פרטית) — דן 28/12 (ש1): "לעצור את ה-WISE להלוואות מהירות". אותו סדר כמו procType ב-CRM:
+ * proc.type, ואם אין — לפי המוצר (private_loan), ואם אין מוצר מוכר — לפי ctype "פרטית". רכב / עסקים / משכנתא — לא.
+ */
+const PROC_OF_PRODUCT: Record<string, string> = { private_loan: 'private', car_loan: 'car', vehicle_lien: 'car', business_nonbank: 'business', state_guarantee: 'business', business_credit: 'business' }
+export function isQuickLoan(d: { proc?: { type?: unknown } | null; product?: unknown; ctype?: unknown } | null | undefined): boolean {
+  if (!d) return false
+  const pt = d.proc && d.proc.type ? String(d.proc.type) : PROC_OF_PRODUCT[String(d.product ?? '')] || (s(d.ctype) === 'פרטית' ? 'private' : '')
+  return pt === 'private'
+}
+/** שליחה אוטומטית ל-WISE (ליד שחתם → לקוח): הלוואה מהירה נעצרת, אלא אם בהגדרות סומן במפורש wiseQuickSend. השליחה הידנית ("↗ ל-WISE") לא נעצרת */
+export const wiseAutoSkip = (d: Parameters<typeof isQuickLoan>[0], settings: { wiseQuickSend?: unknown } | null | undefined): boolean => isQuickLoan(d) && settings?.wiseQuickSend !== true
