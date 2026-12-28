@@ -1704,6 +1704,7 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nlrows .nlrow:first-child, .nlsec header + .nlrow { border-top: 0; }
 .nlrow .grow > span { display: block; font-weight: 500; }
 .nlrow > b { font-size: 20px; white-space: nowrap; }
+.nlapr { cursor: default; gap: 8px; } .nlapr-t { display: block; background: none; border: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; padding: 0; min-width: 0; } .nlapr-t > span { display: block; font-weight: 500; }
 .nlrow:hover { background: var(--sunk); }
 .nlsec { padding-bottom: 6px; }
 .nlsec .nlrow { padding-inline: 0; }
@@ -2728,11 +2729,13 @@ function vDay() {
       sq + dayInboxCard() + qacts + '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
       funnelCard + '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' + attCard() + attLive() + birthdaysCard() + dayExtras() + '</details></div>';
   }
-  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + (nlOn() ? nlStaffTop({ overdue, dueToday }) : '') + decisionsCard() + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
+  /* שלב 9.4 (28/12, מראה חדש): שעון המשמרת בראש "היום שלי" של העובדים (רמי, הדס…) — אותו כרטיס, רק עולה למעלה. המערכת לא מוציאה לבד, ושעות לא משתנות */
+  const attTop = nlOn() && S.myKey && !S.isDan ? attCard() : '';
+  return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + attTop + (nlOn() ? nlStaffTop({ overdue, dueToday }) : '') + decisionsCard() + waApproveCard() + callTodayCard() + (S.isCenter || myLeadSup() ? payCard(S.myKey) : '') + sq + dayInboxCard() + qacts +
     '<div class="dgrid12">' + (B.hero ? '<div class="c5">' + B.hero + '</div>' : '') + '<div class="' + (B.hero ? 'c7' : 'c12') + ' dside">' + (B.money ? '<div class="dmoney">' + B.money + '</div>' : '') + B.suggest + '</div></div>' +
     funnelCard + (!B.funnel && !B.stages && B.seg ? '<div class="row">' + B.seg + '</div>' : '') +
     '<div class="dgrid12">' + (stagesCard ? '<div class="c7">' + stagesCard + '</div>' : '') + '<div class="' + (stagesCard ? 'c5' : 'c12') + '">' + feed + dmTiles + '</div></div>' +
-    attCard() + attLive() + calTodayCard() + birthdaysCard() + dayExtras() +
+    (attTop ? '' : attCard()) + attLive() + calTodayCard() + birthdaysCard() + dayExtras() +
     (rem.length ? '<section class="card"><header><h2>תזכורות יומיות</h2><span class="pill open">' + rem.length + '</span><span class="hint">חוזרות כל יום עד שמסמנים בכרטיס</span></header>' +
       rem.map((x) => '<div class="check"><span class="grow"><button class="xlink" data-client="' + esc(x.c.id) + '">' + esc(x.c.name) + '</button> — ' + esc(x.text) + '</span><span class="pill ' + (x.kind === 'fund' ? 'open' : 'expected') + '">' + (x.kind === 'fund' ? 'קרן' : 'פעימה') + '</span></div>').join('') + '</section>' : '') +
     '<div class="grid2">' +
@@ -4916,6 +4919,8 @@ function taskCard(t, t0) {
       (w && t.status !== 'done' ? '<button class="btn small ghost" data-taskmorrow="' + esc(t.id) + '">למחר</button>' : '') + (w ? '<button class="btn small ghost" data-edittask="' + esc(t.id) + '">עריכה</button>' : '') + '</div></article>';
 }
 function vTasks() {
+  /* שלב 9.5 (28/12, מראה חדש): משימות — רשימה (באיחור / היום / בהמשך) כברירת מחדל; "לוח יומי" נשאר לשונית, והבחירה של כל משתמש נשמרת במכשיר */
+  if (nlOn() && !S.f.taskViewInit) { S.f.taskViewInit = true; if (S.f.taskView === 'lanes') { let v = ''; try { v = localStorage.getItem('harel-taskview-' + S.me.id) || ''; } catch (e) {} S.f.taskView = v || 'mine'; } }
   const t0 = today(), wk = addDays(t0, 7), me = S.me.id;
   const all = live(S.tasks).filter(taskInDiv);
   const mine = (t) => isMyTask(t, me);
@@ -15355,7 +15360,10 @@ function nlDanTop(x) {
     row(key + ':colToday', 'נגבה היום · כולל מע״מ', ddSum(A.colToday, cashIn), A.colToday.length + ' תקבולים', 'actual') + '</div>' : '';
   const nDec = danDecCount(), ap = x.apprP || [];
   const dec = nDec || ap.length ? '<section class="card nlsec"><header><h2>מחכות להחלטה שלך</h2><span class="grow"></span><button class="btn small ghost" data-go="decisions">כל ה-' + (nDec || ap.length) + '</button></header>' +
-    (ap.length ? ap.slice(0, 3).map((a) => '<button type="button" class="nlrow" data-go="decisions"><span class="grow"><span>' + esc(a.label || 'בקשה לאישור') + '</span><small class="hint">' + esc(a.at ? 'מ-' + dLabel(dayOf(a.at)) : '') + '</small></span><span class="btn small">לפתוח</span></button>').join('')
+    (ap.length ? ap.slice(0, 3).map((a) => /* שלב 9.1 (28/12): "לאשר" ישר מכאן — רק לאישור מסמכים להגשה (אותה פעולה כמו "אשר מסמכים" במסך האישורים: בלי שליחה, הדס שולחת). מחיקה / מה שדורש בחירה או קוד — "לפתוח" */
+      '<div class="nlrow nlapr"><button type="button" class="grow nlapr-t" data-go="decisions"><span>' + esc((a.kind === 'submission' ? 'מסמכים להגשה: ' : a.kind === 'delete' ? 'מחיקה: ' : '') + (a.label || 'בקשה לאישור')) + '</span><small class="hint">' + esc(a.at ? 'מ-' + dLabel(dayOf(a.at)) : '') + '</small></button>' +
+      (a.kind === 'submission' && S.isDan && a.status === 'pending' ? '<button type="button" class="btn small primary" data-approkonly="' + esc(a.id) + '" title="המסמכים עוברים לתיקיית מאושר לשליחה, והדס שולחת. לא נשלח כלום לגוף">לאשר</button>' : '') +
+      '<button type="button" class="btn small" data-go="decisions">לפתוח</button></div>').join('')
       : '<button type="button" class="nlrow" data-go="decisions"><span class="grow"><span>🧭 ההחלטות שלי</span><small class="hint">' + nDec + ' פתוחות</small></span><span class="btn small">לפתוח</span></button>') + '</section>' : '';
   const OC = nlOpenCases(), byK = {}; OC.forEach((c) => { const k = clientKind(c); if (k) byK[k] = (byK[k] || 0) + 1; });
   const KS = CLIENT_KINDS.filter(([k]) => byK[k]), tot = KS.reduce((a, [k]) => a + byK[k], 0);
@@ -19653,7 +19661,7 @@ document.addEventListener('click', async (e) => {
     if (d.week) { S.f.repWeek = addDays(S.f.repWeek || weekStart(today()), Number(d.week)); return render(); }
     if (d.svc) { S.f.svc = d.svc; return render(); }
     if (d.cat) { S.f.txQ = d.cat; S.f.txMonth = S.f.pnlMonth || ''; S.f.txNature = 'expense'; S.f.money = 'tx'; return render(); }
-    if (d.tv) { S.f.taskView = d.tv; return render(); }
+    if (d.tv) { S.f.taskView = d.tv; if (nlOn()) { S.f.taskViewInit = true; try { localStorage.setItem('harel-taskview-' + S.me.id, d.tv); } catch (e) {} } return render(); }
     if (d.cview) { S.f.clientView = d.cview; return render(); }
     if (d.wisepush) { const v = String(d.wisepush), k = v.split(':')[0]; return wisePush(k, v.slice(k.length + 1)); }
     if (d.paymonth) { S.f.payMonth = d.paymonth; return render(); }
