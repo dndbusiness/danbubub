@@ -1781,6 +1781,122 @@ html.nl [data-tab="marketing"] { --emo: "📣"; } html.nl [data-tab="lenders"] {
 .nlnext { padding: 20px; } .nlnext h2 { font-size: 24px; margin: 4px 0; } .nlnext p { margin: 0 0 12px; color: var(--text-2); }
 .nlstaff .nlsec .nltr { margin-inline-start: 0; }
 html.nl table.leads .lwho .nlla { margin-inline-end: 4px; }
+/* ══ 🎨 מראה חדש — חלק ה (דן 28/12: "תעבוד גם על הנראות לפי התיאורים"). מראה בלבד, רק תחת html.nl: פס כהה בראש "היום שלי" וכרטיס הלקוח,
+   צבע קבוע לכל אזור בתפריט, שני טורים בכרטיס הלקוח, ציר עם טבעת זהב, לשוניות עם קו זהב. צבעי הוודאות והמצבים — בלי שינוי ══ */
+html.nl { --nl-band: linear-gradient(255deg, var(--hdr-3) 0%, #15355E 48%, #1A5560 100%); --nl-on: #FFFFFF; --nl-on2: rgba(255,255,255,.80); --nl-glass: rgba(255,255,255,.13); --nl-line: rgba(255,255,255,.15); --nl-glow1: #E6CD8E; --nl-glow2: #8FD6B4;
+  --a-yellow: #E0A100; --a-red: #E5484D; --a-blue: #3B82F6; --a-green: #22A35A; --a-orange: #E8833A; --a-grey: #7C8799;
+  --r-surface: var(--surface); --r-text: var(--text); --r-text-2: var(--text-2); --r-text-3: var(--text-3); --r-border: var(--border); --r-border-2: var(--border-2); --r-sunk: var(--sunk); }
+html.nl[data-brand="realestate"] { --nl-band: linear-gradient(255deg, var(--hdr-3) 0%, var(--hdr-2) 48%, var(--hdr-1) 100%); }
+@media (prefers-color-scheme: dark) { html.nl:not([data-theme="light"]):not([data-brand="realestate"]) { --nl-band: linear-gradient(255deg, #0F1B31 0%, #15294A 50%, #174049 100%); } }
+html.nl[data-theme="dark"]:not([data-brand="realestate"]) { --nl-band: linear-gradient(255deg, #0F1B31 0%, #15294A 50%, #174049 100%); }
+html.nl .nlmh, html.nl .nlmk.lead, html.nl .qlhero { background: var(--nl-band); }
+
+/* תפריט: אריח צבעוני לכל אזור, והפעיל בגוון של האזור שלו */
+html.nl nav.tabs [data-tab] { --at: var(--a-grey); }
+html.nl nav.tabs :is([data-tab="day"], [data-tab="money"], [data-tab="private"]) { --at: var(--a-yellow); }
+html.nl nav.tabs :is([data-tab="leads"], [data-tab="marketing"]) { --at: var(--a-red); }
+html.nl nav.tabs :is([data-tab="clients"], [data-tab="home"], [data-tab="books"], [data-tab="acct"], [data-tab="reports"], [data-tab="lenders"]) { --at: var(--a-blue); }
+html.nl nav.tabs :is([data-tab="tasks"], [data-tab="wa"]) { --at: var(--a-green); }
+html.nl nav.tabs :is([data-tab="forms"], [data-tab="pdfedit"]) { --at: var(--a-orange); }
+@media (min-width: 768px) {
+  html.nl nav.tabs button[data-tab]::before { display: inline-grid; place-items: center; width: 30px; height: 30px; font-size: 15px; border-radius: 10px; background: color-mix(in srgb, var(--at) 15%, var(--surface)); }
+  html.nl nav.tabs button[data-tab][aria-selected="true"] { background: color-mix(in srgb, var(--at) 15%, var(--surface)); }
+  html.nl nav.tabs button[data-tab][aria-selected="true"]::before { background: color-mix(in srgb, var(--at) 26%, var(--surface)); }
+}
+@media (min-width: 1024px) { html.nl nav.tabs button[data-tab] { padding-block: 6px; } }
+
+/* "היום שלי" — פס כהה אחד */
+.nlband { color: var(--nl-on); background: var(--nl-band); border-radius: 26px; padding: 24px 28px; box-shadow: var(--shadow-card);
+  --text: var(--nl-on); --text-2: var(--nl-on2); --text-3: var(--nl-on2); --border: var(--nl-line); --border-2: var(--nl-line); --surface: var(--nl-glass); --sunk: var(--nl-glass); --brand-text: var(--nl-on); --actual: #7BE0A3; --committed: #A9CBFF; --expected: #FFD27A; --open: #FFB4B4; }
+.vday .nlband .dayhead { padding: 0; } .vday .nlband .dayhead h1.big { color: var(--nl-on); font-size: 28px; }
+.nlband .chip.dc { background: var(--nl-glass); border-color: transparent; color: var(--nl-on); box-shadow: none; } .nlband .chip.dc.open { box-shadow: inset 0 0 0 1px var(--open); }
+.nlband .btn { box-shadow: none; } .nlband .btn.go, .nlband .btn.primary { background: #FFFFFF; border-color: #FFFFFF; color: #0E2240; } .nlband .btn.ghost { background: var(--nl-glass); border-color: transparent; color: var(--nl-on); }
+.nlbg { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px 40px; align-items: center; margin-top: 18px; }
+.nlband .card { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+.nlband .nlhero { gap: 28px; border-radius: 18px; } .nlband .nlbig { font-size: 48px; letter-spacing: -.02em; white-space: nowrap; color: var(--nl-on); }
+.nlband .nlhero .hint { color: var(--nl-on2); } .nlband .nlring { width: 112px; height: 112px; } .nlband .nlring circle { stroke: var(--nl-line); stroke-width: 5; } .nlband .nlring circle.v { stroke: var(--nl-glow1); }
+.nlband .nlpct { top: 34px; font-size: 24px; } .nlband .nlringw > small { position: absolute; top: 66px; font-size: 12px; }
+.nlband .nlrow { padding-inline: 4px; } .nlband .nlrow:hover { background: var(--nl-glass); } .nlband .nlrow > b, .nlband .nlrow .money { color: var(--nl-on); font-size: 20px; }
+.nlband :focus-visible, html.nl .chead :focus-visible { outline: 3px solid var(--nl-glow1); outline-offset: 2px; }
+html.nl .nld .check input[data-taskdone], html.nl .ctasks input[data-taskdone], html.nl .nltr input.cb { appearance: none; -webkit-appearance: none; width: 24px; height: 24px; margin: 0; border: 2px solid var(--border-2); border-radius: 50%; background: var(--surface); cursor: pointer; flex: none; display: inline-grid; place-items: center; }
+html.nl .nld .check input[data-taskdone]:checked, html.nl .ctasks input[data-taskdone]:checked, html.nl .nltr input.cb:checked { background: var(--actual); border-color: var(--actual); }
+html.nl .nld .check input[data-taskdone]:checked::after, html.nl .ctasks input[data-taskdone]:checked::after, html.nl .nltr input.cb:checked::after { content: "✓"; color: var(--surface); font-size: 14px; font-weight: 700; line-height: 1; }
+html.nl .nld .check .hint.num { white-space: nowrap; }
+
+/* כרטיס לקוח — כותרת כהה גם במחשב */
+html.nl .chead { color: var(--nl-on); background: var(--nl-band); border: 0; overflow: visible; position: relative; z-index: 3;
+  --text: var(--nl-on); --text-2: var(--nl-on2); --text-3: var(--nl-on2); --border: var(--nl-line); --border-2: var(--nl-line); --surface: var(--nl-glass); --sunk: var(--nl-glass); }
+html.nl .chead h1 { color: var(--nl-on); } html.nl .chead .chip { background: var(--nl-glass); color: var(--nl-on); border-color: transparent; }
+html.nl .chead .chip.ch-miss { background: var(--open-bg); color: var(--open); }
+html.nl .chead .chsub .btn.ghost { color: var(--nl-on); background: none; border-color: transparent; }
+html.nl .chead .chacts .btn { box-shadow: none; } html.nl .chead .chacts .btn.ghost, html.nl .chead .chacts .btn.call { background: var(--nl-glass); color: var(--nl-on); border-color: transparent; }
+html.nl .chead .chacts .btn.primary { background: #FFFFFF; border-color: #FFFFFF; color: #0E2240; }
+.nlkind { font-size: 16px; color: var(--text-2); margin: 2px 0 8px; }
+.ava.nlkava { background: #FFFFFF; background: color-mix(in srgb, var(--k) 16%, #FFFFFF); font-size: 26px; }
+html.nl .chead .nlTop { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--nl-line); }
+html.nl .chead .nlHead > .pill, html.nl .chead .nlMiss { --text: var(--r-text); }
+html.nl .chead .nlState { background: var(--r-surface); }
+html.nl .chead .nlMenu > summary { background: var(--nl-glass); color: var(--nl-on); border-color: transparent; }
+html.nl .chead .nlGrid, html.nl .chead .nlMiss { --surface: var(--r-surface); --text: var(--r-text); --text-2: var(--r-text-2); --text-3: var(--r-text-3); --border: var(--r-border); --border-2: var(--r-border-2); --sunk: var(--r-sunk); color: var(--r-text); }
+html.nl .chead .nlMenu > summary.btn, html.nl .chead .nlMiss .btn { height: 40px; min-height: 40px; padding-block: 0; display: inline-flex; align-items: center; } html.nl .chead .chph { margin-top: 2px; } html.nl .chead .chsub { margin-bottom: 0; }
+html.nl .chead .nlHint { color: var(--nl-on); }
+.nlSide .nlCols { margin-top: 0; }
+@media (min-width: 768px) { html.nl .chead .chprog { display: none; } }
+
+/* שני טורים בכרטיס */
+.nlcg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+.nlcg > div { display: flex; flex-direction: column; gap: 16px; min-width: 0; } .nlcg > div > * { margin-block: 0; }
+@media (min-width: 1360px) {
+  .nlcg { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto 1fr; gap: 20px; }
+  .nlca { grid-area: 1 / 1; } .nlcb { grid-area: 2 / 1; } .nlcs { grid-area: 1 / 2 / 3 / 3; }
+  .nlSide .nlCols { grid-template-columns: minmax(0, 1fr); }
+}
+.nlSide .nlBox { background: none; padding: 0; } .nlSide .nlBox + .nlBox { border-top: 1px solid var(--border); padding-top: 14px; }
+.nlSide .nlBox h3 { font-size: 16px; } .nlSide .nlKv { gap: 0 14px; font-size: 14.5px; } .nlSide .nlK, .nlSide .nlV { padding: 9px 0; border-top: 1px solid var(--border); } .nlSide .nlK:first-child, .nlSide .nlK:first-child + .nlV { border-top: 0; }
+/* כסף — מספר אחד גדול, השאר שורות */
+.nlmoney > header { align-items: center; } .nlmoney > header h2 { margin: 0; }
+.nlmp { width: 72px; height: 72px; border-radius: 50%; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15;
+  background: radial-gradient(closest-side, var(--surface) 84%, transparent 85%), conic-gradient(var(--brand-accent) calc(var(--v) * 1%), var(--sunk) 0); }
+.nlmp b { font-size: 16px; } .nlmp small { font-size: 11px; color: var(--text-2); }
+.nlmoney .mtiles { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.nlmoney .card.mtile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 12px 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
+.nlmoney .mtile .mth > .ic { display: none; } .nlmoney .mtile > .v { font-size: 20px; } .nlmoney .mtile > small, .nlmoney .mtile > .pwhen { grid-column: 1 / -1; }
+.nlmoney .mtile.t-expected { order: -1; border-top: 0; padding-top: 0; } .nlmoney .mtile.t-expected > .v { font-size: 30px; }
+
+/* ציר: מה שנעשה — ✓ רך, השלב הנוכחי — כחול כהה עם טבעת זהב */
+html.nl .proc .pstep.done i { background: color-mix(in srgb, var(--lt-private) 14%, var(--surface)); color: var(--lt-private); }
+html.nl .proc .pstep.done::before { background: var(--brand-strong); }
+html.nl .proc .pstep.cur i { background: var(--brand-strong); color: var(--on-brand); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--brand-accent); }
+html.nl .proc .pstep.cur i::after { display: none; }
+html.nl .m7 { gap: 4px; } html.nl .m7 button { border-color: transparent; } html.nl .m7 button i { width: 32px; height: 32px; font-size: 13px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--border); }
+html.nl .m7 button.done i { background: color-mix(in srgb, var(--lt-private) 14%, var(--surface)); color: var(--lt-private); box-shadow: none; }
+html.nl .m7 button.cur { border-color: transparent; background: var(--sunk); } html.nl .m7 button.cur i { background: var(--brand-strong); color: var(--on-brand); box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--brand-accent); }
+
+/* כספים — לשוניות עם קו זהב */
+html.nl .mnyhead .seg { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; gap: 4px; border-bottom: 1px solid var(--border); }
+html.nl .mnyhead .seg button { background: none; box-shadow: none; border-radius: 0; min-height: 44px; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+html.nl .mnyhead .seg button[aria-pressed="true"] { background: none; color: var(--text); font-weight: 600; border-bottom-color: var(--brand-accent); }
+
+/* לידים "לטיפול" — שני טורים במסך רחב, במקום חצי מסך ריק */
+@media (min-width: 1240px) { .nllt:not(.nltl) { max-width: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; align-items: start; } .nllt:not(.nltl) > p { grid-column: 1 / -1; } }
+
+@media (max-width: 960px) { .nlbg { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) {
+  html.nl header.top, html.nl body:has(main > .vday:first-child) header.top, html.nl body:has(main > .lhead:first-child) header.top, html.nl body:has(main > .crumb:first-child + .chead) header.top { background: linear-gradient(255deg, var(--hdr-3), #15355E 60%, #174A58); }
+  html.nl .vday .phead { border-radius: 0; background: linear-gradient(255deg, var(--hdr-3), #15355E 60%, #174A58); }
+  .nlband { margin: -16px -16px 0; border-radius: 0 0 30px 30px; padding: 4px 18px 18px; background: linear-gradient(255deg, var(--hdr-3), #15355E 60%, #174A58); box-shadow: none; }
+  .nlband .dayhead .dchips { margin: 0 -18px; padding: 0 18px; } .nlband .nlbig { font-size: 38px; } .nlband .nlring { width: 96px; height: 96px; } .nlband .nlpct { top: 27px; font-size: 20px; } .nlband .nlringw > small { top: 54px; }
+  html.nl .chead, html.nl main > .crumb:first-child + .chead { background: linear-gradient(255deg, var(--hdr-3), #15355E 60%, #174A58); } html.nl main > .crumb:first-child { background: linear-gradient(255deg, var(--hdr-3), #15355E 60%, #174A58); }
+  html.nl .chead .nlMiss .btn { flex: 1 1 100%; justify-content: center; }
+  /* תיקון: "🎯 תותח שיחות" היה לבן על לבן בנייד */
+  html.nl main > .lhead:first-child, html.nl main > .lhead:first-child + .ltools { background: linear-gradient(255deg, var(--hdr-3), #15355E 60%, #174A58); }
+  html.nl main > .lhead:first-child > .btn:not(.lnew) { background: var(--nl-glass); border-color: transparent; color: #FFFFFF; box-shadow: none; }
+  /* כותרת בשתי שורות במקום שלוש; לשוניות בשורה אחת שנגללת */
+  html.nl header.top .topin { column-gap: 6px; row-gap: 8px; padding-bottom: 10px; } html.nl header.top .divs button { padding-inline: 10px; font-size: 13px; }
+  html.nl header.top .who { max-width: 44px; overflow: hidden; text-overflow: ellipsis; }
+  html.nl main > .seg, html.nl main > .row > .seg { max-width: 100%; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-radius: 99px; } html.nl main > .seg button, html.nl main > .row > .seg button { flex: none; white-space: nowrap; }
+  html.nl main > .lhead:first-child .seg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: flex-start; border-radius: 99px; } html.nl main > .lhead:first-child .seg button { flex: none; padding-inline: 14px; }
+}
 </style>
 
 <a class="skip" href="#main">דלג לתוכן</a>
@@ -2605,7 +2721,7 @@ function vDay() {
     const pane = open === 'cal' ? (calTodayCard() || '<p class="empty">אין אירועים ביומן להיום, או שהיומן עוד נטען.</p>') :
       open === 'urgent' ? '<section class="card"><header><h2>משימות דחופות להיום</h2><span class="pill ' + (urgent.length ? 'open' : 'muted') + '">' + urgent.length + '</span></header>' + (urgent.length ? urgent.map(taskRow).join('') : '<p class="empty">אין דחוף להיום</p>') + '</section>' :
       open === 'morning' ? (() => { const mm = morningMail(me, t0); return '<section class="card"><header><h2>☀️ תקציר בוקר</h2><span class="grow"></span>' + (S.canTask ? '<button class="btn small" data-act="mailMorning">שלח לי במייל</button>' : '') + '</header><div class="emailprev">' + mm.html + '</div></section>'; })() : '';
-    return '<div class="vday">' + phead + head.replace('<!--DCHIPS-->', chips) + (nlOn() ? nlDanTop({ apprP, overdue, dueToday, follow, taskRow, stagesCard }) : danTopHtml()) +
+    return '<div class="vday">' + phead + (nlOn() ? nlDanTop({ apprP, overdue, dueToday, follow, taskRow, stagesCard, head: head.replace('<!--DCHIPS-->', chips) }) : head.replace('<!--DCHIPS-->', chips) + danTopHtml()) +
       '<div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn' + (nDec ? ' primary' : '') + '" data-go="decisions">🧭 ההחלטות שלי' + (nDec ? ' (' + nDec + ')' : '') + '</button>' +
       btn('cal', '📅 היומן שלי') + btn('urgent', '🔴 משימות דחופות להיום' + (urgent.length ? ' (' + urgent.length + ')' : '')) + btn('morning', '☀️ תקציר בוקר') + '</div>' + pane + callTodayCard() +
       '<details class="card" style="margin-top:10px"' + (S.f.danMore ? ' open' : '') + ' data-danmore><summary><b>עוד ▾</b> <span class="hint">כל מה שהיה במסך — משפך, תיקים, משמרת, תזכורות, סדר היום</span></summary>' +
@@ -3789,13 +3905,14 @@ function nlBlock(c, m, lead) {
   const wz = c.wise, wu = /^https:\/\//i.test(String(c.wiseUrl || '')) ? c.wiseUrl : '';
   const wiseSent = wz && wz.status === 'sent' ? 'נשלח ' + dLabel(dayOf(wz.at)) + ' ' + hm(wz.at) : wz && wz.status === 'queued' ? 'ממתין בתור' : wz && wz.status ? 'לא נשלח — ' + esc(wz.error || wz.status) : '';
   const states = ['open', 'submitted', 'approved', 'exec', 'rejected', 'hold', 'won', ...(S.isDan ? ['settled'] : []), 'fail', ...(S.isDan ? ['loss'] : []), 'cancelled'];
-  return '<section class="card nlTop" id="nlTop" aria-label="מצב התיק">' +
+  /* חלק ה: המצב, "שינוי מצב" ו"חסרים פרטים" — בתוך הכותרת הכהה; פרטי הלקוח ו-WISE — בטור הצד. אותו תוכן, אותם מזהים */
+  return { top: '<div class="nlTop" id="nlTop" role="group" aria-label="מצב התיק">' +
     '<div class="row nlHead"><span class="nlState pill ' + tone + '" id="nlState" data-nlstate="' + k + '">' + NL_LABEL[k] + '</span>' + (conf ? '<span class="hint nlConf">' + conf + '</span>' : '') + '<span class="grow"></span>' +
       (w ? '<details class="nlMenu"><summary class="btn small">שינוי מצב ▾</summary><div class="nlGrid" role="group" aria-label="שינוי מצב">' +
         states.map((s) => '<button type="button" class="btn small" data-nlwin="' + s + '" aria-pressed="' + (s === k) + '"><i class="nlDot ' + NL_TONE[s] + '"></i>' + NL_LABEL[s] + '</button>').join('') + '</div></details>' : '') + '</div>' +
     (miss.length ? '<div class="nlMiss" id="nlMiss" role="status">⚠ <b>חסרים פרטים:</b> ' + miss.map(esc).join(' · ') + '<span class="grow"></span>' + (w ? '<button class="btn small" data-nlwin="' + (k === 'submitted' ? 'submitted' : k === 'approved' ? 'approved' : 'exec') + '">השלם עכשיו</button>' : '') + '</div>' : '') +
-    (nlLossHint(c, m, k) ? '<div class="nlHint" id="nlLossHint">💡 נראה שהתיק הסתיים בהפסד (נגבה ' + plain(m.collected) + ', הוצאות ' + plain(-m.direct) + ') <button class="btn small" data-nlwin="loss">לסמן?</button></div>' : '') +
-    '<div class="nlCols">' +
+    (nlLossHint(c, m, k) ? '<div class="nlHint" id="nlLossHint">💡 נראה שהתיק הסתיים בהפסד (נגבה ' + plain(m.collected) + ', הוצאות ' + plain(-m.direct) + ') <button class="btn small" data-nlwin="loss">לסמן?</button></div>' : '') + '</div>',
+    side: '<section class="card nlSide" aria-label="פרטים">' + '<div class="nlCols">' +
       '<div class="nlBox" id="nlDetails"><h3>👤 פרטי הלקוח</h3><div class="nlKv">' +
         kv('טלפון', c.phone ? '<bdi dir="ltr">' + esc(normPhone(c.phone)) + '</bdi>' : lackBtn('חסר, להשלים')) + kv('מייל', c.email ? '<bdi dir="ltr">' + esc(c.email) + '</bdi>' : lackBtn('חסר, להשלים')) +
         kv('אודות', about ? esc(about) : lackBtn('חסר, להשלים')) + kv('מאיפה הגיע', (src || '<span class="hint">לא ידוע</span>') + (lead ? ' · <button class="xlink" data-leadopen="' + esc(lead.id) + '">לליד ↗</button>' : '')) + '</div></div>' +
@@ -3804,7 +3921,7 @@ function nlBlock(c, m, lead) {
         kv('ידני', c.wiseUpdated ? 'סומן ידנית' : '—') + kv('כרטיס ב-WISE', wu ? '<a href="' + esc(wu) + '" target="_blank" rel="noopener">פתח ↗</a>' : S.canTask ? '<button class="xlink nlLack" data-subwise="' + esc(c.id) + '">חסר, להשלים</button>' : '—') +
         kv('תיקיות WISE', (c.driveLinks || []).length ? (c.driveLinks || []).map((l) => '<a href="' + folderUrl(l.id) + '" target="_blank" rel="noopener"><bdi>' + esc(l.title || 'תיקייה') + '</bdi></a>').join(' · ') : '—') + '</div>' +
         '<p class="hint" style="margin:6px 0 0">המערכת שולחת ל-WISE ולא מושכת ממנו. נתונים מ-WISE נכנסים רק מקובץ ייצוא שמעלים ביד.</p></div>') +
-    '</div></section>';
+    '</div></section>' };
 }
 /* חלון קצר לכל מצב — אותן כתיבות כמו היום. פרט חסר לא חוסם: "להשלים אחר כך" שומר מה שמולא, והסימון נשאר עד שמשלימים */
 function nlWindow(c, k) {
@@ -3893,10 +4010,12 @@ function vClient(id) {
      אותם שדות, אותם data-* ואותן כתיבות — רק סידור. ══ */
   const st0 = c.division === 'realestate' ? null : procSteps(c), cur0 = st0 ? procCur(c) : null, ci0 = st0 ? procIdx(c, cur0) : -1, hist0 = (c.proc || {}).hist || {};
   const since0 = st0 && hist0[cur0] && hist0[cur0].start, days0 = since0 ? Math.max(0, Math.round((Date.parse(today()) - Date.parse(dayOf(since0))) / 864e5)) : null;
+  const nl0 = nlOn() && c.division !== 'realestate', NB = nl0 ? nlBlock(c, m, lead) : null;
+  const kd0 = nl0 ? clientKind(c) : '', nk0 = NL_KIND[kd0], ix0 = nl0 && S.intakes ? S.intakes.get(c.id) : null, am0 = ix0 && ix0.request ? n(ix0.request.amount) : 0;
   const wa0 = c.phone && waLink(c.phone), stTone = { open: 'committed', won: 'actual', hold: 'expected' }[c.status] || 'muted';
   const head = '<nav class="crumb"><button class="xlink" data-go="clients">‹ לקוחות</button></nav>' + signedBanner(c) + balloonBanner(c) + waitBanner(c) + signFillCard(c) +
-    '<section class="card chead"><div class="chtop">' + avaOf(c.name) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1>' + (nlOn() && c.division !== 'realestate' ? '' : '<span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span>') + '</div>' +
-        '<div class="chsub">' + '<span class="chip ch-div">' + IC('pin') + L.division[c.division || 'finance'] + '</span>' + '<span class="chip">' + (L.product[c.product] || esc(c.product || 'ללא מוצר')) + '</span>' +
+    '<section class="card chead"><div class="chtop">' + (nk0 ? '<span class="ava nlkava" style="--k:' + (NL_KIND_C[kd0] || 'var(--text-2)') + '" aria-hidden="true">' + nk0[0] + '</span>' : avaOf(c.name)) + '<div class="chn"><div class="chname"><h1>' + esc(c.name) + '</h1>' + (nlOn() && c.division !== 'realestate' ? '' : '<span class="pill ' + stTone + '">' + esc(L.status[c.status] || c.status || '') + '</span>') + '</div>' +
+        (nk0 ? '<div class="nlkind">' + esc(nk0[1]) + (am0 ? ', ' + plain(am0) : '') + '</div>' : '') + '<div class="chsub">' + '<span class="chip ch-div">' + IC('pin') + L.division[c.division || 'finance'] + '</span>' + (nk0 && !c.product ? '' : '<span class="chip">' + (L.product[c.product] || esc(c.product || 'ללא מוצר')) + '</span>') +
           (c.resp ? '<span class="chip">' + IC('user') + 'אחראי: ' + esc(L.resp[c.resp] || nameOf(c.resp) || c.resp) + '</span>' : '') + (c.source ? '<span class="chip ch-src">מקור: ' + esc(c.source) + '</span>' : '') +
           (c.tags || []).map((t) => '<span class="tag">' + esc(t) + (w ? ' <button aria-label="הסר תגית" data-untag="' + esc(t) + '">×</button>' : '') + '</span>').join('') +
         (w ? '<button class="btn small ghost" data-act="addTag">+ תגית</button>' : '') +
@@ -3905,7 +4024,7 @@ function vClient(id) {
         (c.phone ? '<div class="chph"><bdi dir="ltr">' + esc(normPhone(c.phone)) + '</bdi></div>' : w ? '<div class="chsub"><button class="chip ch-miss" data-act="editClient">חסר טלפון — הוסף</button></div>' : '') + '</div>' +
       '<div class="chacts">' + (nlOn() && w && c.status === 'open' && !waitOn(c) ? '<button class="btn ghost" data-waitset="' + esc(c.id) + '" title="סימון בתיק + תזכורת לאחראי. לא נשלח ללקוח">⏳ מחכה ללקוח</button>' : '') + (wa0 ? '<button class="btn wa" data-wacli="' + esc(c.id) + '" title="הודעה ללקוח — נוסח מוכן או חופשי, עריכה, שליחה ורישום בכרטיס">' + IC('wa') + 'וואטסאפ</button>' : '') + (c.phone ? '<a class="btn call chcall" href="tel:' + esc(normPhone(c.phone)) + '">' + IC('call') + 'חיוג</a>' + vcBtn(c.phone, true, 'client:' + c.id) : '') +
         (formsOk() ? '<button class="btn ghost" data-formsfor="' + esc(c.id) + '">' + IC('note') + 'שליחה לחתימה</button>' : '') + (w && procType(c) !== 'private' /* דן 17/12: בהלוואה מהירה אין "הכר את הלקוח" — רק הפרטים */ ? '<button class="btn primary" data-intake="' + esc(c.id) + '">' + IC('spark') + 'הכר את הלקוח</button>' : '') + '</div></div>' +
-      (st0 ? '<div class="chprog" aria-hidden="true">' + (m7On(c) ? m7Groups(c).map((g) => '<i class="' + (g.state === 'next' ? '' : g.state) + '"></i>').join('') : st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('')) + '</div>' : '') +
+      (st0 ? '<div class="chprog" aria-hidden="true">' + (m7On(c) ? m7Groups(c).map((g) => '<i class="' + (g.state === 'next' ? '' : g.state) + '"></i>').join('') : st0.map((x, i) => '<i class="' + (i < ci0 ? 'done' : i === ci0 ? 'cur' : '') + '"></i>').join('')) + '</div>' : '') + (NB ? NB.top : '') +
       '</section>' + (c.status === 'hold' ? '<div class="notice warn" style="margin-top:8px"><b>במדף</b><span>' + esc(c.holdReason || 'לא נכתבה סיבה') + (w ? ' <button class="xlink" data-act="holdReason">עדכן סיבה</button>' : '') + '</span></div>' : '');
   /* דן 18/12 (המלצה 3 בסקירת כרטיס הלקוח): "ניהול התיק" מקופל, מתחת למשימות ולכסף — בשורת הסיכום: אחראי · אישור · שלב · סטטוס · מקור. אותם שדות, אותם data-*. */
   const fo0 = fileOf(c.id) || {}, cs0 = closeSrcOf(c);
@@ -3948,8 +4067,12 @@ function vClient(id) {
   const stick = '<div class="cstick" id="cstick" aria-label="פעולות מהירות"><div class="row cst1"><b class="grow">' + esc(c.name) + '</b>' + (wa0 ? '<button class="btn small wa" data-wacli="' + esc(c.id) + '" aria-label="וואטסאפ">' + IC('wa') + '</button>' : '') + (c.phone ? '<a class="btn small call" href="tel:' + esc(normPhone(c.phone)) + '" aria-label="חיוג">' + IC('call') + '</a>' : '') +
       (S.canTask ? '<button class="btn small" data-cjump="cLog" data-cfocus="noteText">📝 יומן</button><button class="btn small" data-act="newTask">+ משימה</button>' : '') + '</div>' +
       '<nav class="cjumps">' + jumps.map(([k, t]) => '<button type="button" class="chip" data-cjump="' + k + '">' + t + '</button>').join('') + '</nav></div>';
-  const nl0 = nlOn() && c.division !== 'realestate';
-  return head + (nl0 ? nlBlock(c, m, lead) + procCard(c) + clientSim(c) : '') + clientPins(c) + needsDanTop + '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>' + caseSummaryCard(c) + fundCard(c, w) + (nl0 ? '' : procCard(c)) + tasksCard + tiles + mgmt + clientTools(c, w) +
+  const nextC = '<section class="card nextcard" id="cNext" aria-label="הצעד הבא">' + nextTile + '</section>';
+  /* חלק ה (הקנבס "כרטיס לקוח"): במחשב שני טורים — ציר, צעד הבא, תמצית, משימות | כסף, פרטים. בטלפון: ציר → כסף → פרטים → השאר */
+  const pct0 = m.fee > 0 ? Math.max(0, Math.min(100, Math.round(m.collected / m.fee * 100))) : 0;
+  const sideTiles = tiles ? '<section class="card nlmoney"><header><h2>כסף</h2>' + (m.fee > 0 ? '<span class="grow"></span><span class="nlmp" style="--v:' + pct0 + '" role="img" aria-label="נגבו ' + pct0 + ' אחוז משכר הטרחה"><b class="num">' + pct0 + '%</b><small>נגבה</small></span>' : '') + '</header>' + tiles + '</section>' : '';
+  return head + (nl0 ? '<div class="nlcg"><div class="nlca">' + procCard(c) + clientSim(c) + clientPins(c) + needsDanTop + nextC + '</div><div class="nlcs">' + sideTiles + NB.side + '</div><div class="nlcb">' + caseSummaryCard(c) + fundCard(c, w) + tasksCard + mgmt + clientTools(c, w) + '</div></div>'
+      : clientPins(c) + needsDanTop + nextC + caseSummaryCard(c) + fundCard(c, w) + procCard(c) + tasksCard + tiles + mgmt + clientTools(c, w)) +
     '<div class="grid2">' +
       '<div style="display:flex;flex-direction:column;gap:16px">' +
 
@@ -15173,7 +15296,9 @@ function nlDanTop(x) {
   const reps = Object.entries(D.byRep).sort((a, b) => b[1].length - a[1].length);
   const team = '<section class="card nlsec"><header><h2>לידים היום</h2></header>' + w8('data-ddrill="leadsIn"', 'נכנסו היום', D.inToday.length, '') + w8('data-ddrill="leadsTouched"', 'טופלו היום', D.touched.length, '') +
     reps.map(([w, ls]) => w8('data-ddrill="rep:' + esc(w) + '"', 'טיפל היום — ' + esc(w), ls.length, '')).join('') + '</section>';
-  return '<div class="nld"><div>' + hero + rows + dec + types + (x.stagesCard || '') + '</div><div>' + todayC + wait + team + '</div></div>';
+  /* חלק ה (הקנבס "היום שלי, דן"): הברכה, הכפתורים, המספר הגדול והשורות — בפס כהה אחד. אותם כפתורים ואותם מספרים */
+  return '<section class="nlband" aria-label="החודש במבט אחד">' + (x.head || '') + (hero || rows ? '<div class="nlbg">' + hero + rows + '</div>' : '') + '</section>' +
+    '<div class="nld"><div>' + dec + types + (x.stagesCard || '') + '</div><div>' + todayC + wait + team + '</div></div>';
 }
 /* תזכורות שחוזרות כל יום עד שמטפלים: חוסר להעברה לקרן, פעימה שעבר מועדה. */
 function dailyReminders(filterFn = () => true, day = today()) {
