@@ -2792,9 +2792,39 @@ function decisionItems() {
   /* משיכה (draw) שרשומה על ניסים — לא נספרת כמקדמה בהתחשבנות איתו */
   const nisDraw = tx.filter((t) => t.nature === 'draw' && /ניסים/.test([t.category, t.counterparty, t.description].join(' ')));
   if (nisDraw.length) out.push({ key: 'nis-draw', title: 'תשלום עבור ניסים שרשום כ"משיכה" — לא יורד מהחלק שלו', why: 'כמו הרכב (5,144 ב-10/12). "הפוך למקדמה" — נספר כמקדמה לניסים בהתחשבנות (דורש קוד).', rows: nisDraw.map((t) => ({ t, btns: '<button class="btn small ghost" data-decadv="' + esc(t.id) + '">הפוך למקדמה</button>' })) });
+  /* דן 28/12: "תשלח לי לאישור את כל הלקוחות שהתהליך הסתיים ולא יודעים איפה בוצע — שאבצע להם לאן". הרשימה מחושבת; "איפה בוצע" מסמן רק את ההגשה */
+  const EU = execUnknown();
+  if (EU.length) out.push({ key: 'exec-where-' + EU.length, title: 'הסתיימו — לא ידוע איפה בוצע (' + EU.length + ')', why: 'תיקים שהסתיימו ואין בהם הגשה במצב "בוצע — הכסף הועבר". "איפה בוצע" מסמן את הגוף בהגשות של התיק. הסטטוס, השלב, השכ״ט והגבייה לא משתנים.',
+    rows: EU.map((c) => ({ html: execWhereRow(c) })) });
   out.push({ key: 'report-mail', title: 'מייל לדוחות האוטומטיים (שבועי, חודשי, רו״ח)', why: 'הדוח החודשי של נובמבר נשמר בדרייב אבל לא נשלח — חסר מייל במערכת הכספים. למלא בהתראות ← "מייל של דן", ומייל לרו״ח לחבילת הסגירה.', href: ['/alerts', 'למלא מייל'] });
   out.push({ key: 'bank-match', title: 'התאמה מול הבנק — תקבולים ומקדמות שלא נמצאו', why: 'לטעון את דפי הבנק והאשראי של יולי–דצמבר; השידוך יסמן כל שורה שנמצאה, ומה שלא — יישאר פתוח להחלטה.', href: ['/import', 'טען דפי בנק'] });
   return out.map((x) => ({ ...x, done: D[x.key] || null }));
+}
+/* דן 28/12: הסתיימו ולא ידוע איפה בוצע — מימון בלבד (נדל״ן בלי גופים); לא אבוד / בוטל / נסגר — לא אושר / מדף */
+const execUnknown = () => live(S.clients).filter((c) => (c.division || 'finance') !== 'realestate' && !c.mergedInto && !['lost', 'cancelled', 'rejected', 'hold'].includes(c.status) &&
+  (c.status === 'won' || c.stage === 'completed' || c.approval === 'finished') && !(c.submissions || []).some((s) => s && s.status === 'executed'))
+  .sort((a, b) => String(b.wonAt || b.updatedAt || '').localeCompare(String(a.wonAt || a.updatedAt || '')));
+function execWhereRow(c) {
+  const subs = (c.submissions || []).filter((s) => s && s.bank), ap = [...new Set(subs.filter((s) => s.status === 'approved').map((s) => s.bank))], other = [...new Set(subs.filter((s) => s.status !== 'approved').map((s) => s.bank))];
+  const info = ap.length ? 'אושר ב: ' + ap.join(', ') : other.length ? 'הוגש ל: ' + other.join(', ') : 'אין הגשות בתיק';
+  return '<div class="row" data-execrow="' + esc(c.id) + '" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><button class="xlink" data-client="' + esc(c.id) + '"><bdi>' + esc(c.name || '') + '</bdi></button>' +
+    '<span class="hint grow" style="min-width:0;flex:1 1 160px"><bdi>' + esc(info) + '</bdi>' + (c.signDate ? ' · נחתם ' + dLabel(c.signDate) : '') + '</span>' +
+    (S.canWrite ? '<button class="btn small" data-execwhere="' + esc(c.id) + '">איפה בוצע</button>' : '') + '</div>';
+}
+function execWhereDrawer(c) {
+  const subs = (c.submissions || []).map((s, i) => ({ s, i })).filter((x) => x.s && x.s.bank).sort((a, b) => (b.s.status === 'approved') - (a.s.status === 'approved'));
+  const names = [...new Set(live(S.lenders || new Map()).map((l) => l.name).filter(Boolean))], pre = subs.find((x) => x.s.status === 'approved');
+  const opts = [...subs.map((x) => [String(x.i), x.s.bank + ' — ' + (SUBST[x.s.status] || x.s.status || '')]), ['new', '+ גוף אחר']];
+  return drawer('איפה בוצע — ' + (c.name || ''), fs('sub', 'באיזה גוף / קרן בוצע', opts, pre ? String(pre.i) : (subs.length ? String(subs[0].i) : 'new'), true) +
+    '<label class="fl full">שם הגוף (אם "גוף אחר")<input class="f" name="bank" list="dlExecLenders" autocomplete="off"></label>' + dl('dlExecLenders', names) +
+    fi('amount', 'כמה בוצע (₪, לא חובה)', '', 'number', 'min="0" step="1000"') + fi('date', 'מתי (לא חובה)', '', 'date') +
+    '<p class="hint full">מסמן רק את ההגשה כ"בוצע — הכסף הועבר" ונרשם ביומן הלקוח. הסטטוס, השלב, השכ״ט, הגבייה וההתחשבנות לא משתנים.</p>', async (fd) => {
+    const list = (c.submissions || []).slice(); let i = fd.sub && fd.sub !== 'new' ? Number(fd.sub) : null;
+    if (i == null) { const bank = String(fd.bank || '').trim(); if (!bank) return 'לבחור גוף או לכתוב שם'; list.push({ bank, status: 'executed', at: stamp() }); i = list.length - 1; }
+    list[i] = { ...list[i], status: 'executed', ...(fd.amount ? { amount: r2(n(fd.amount)) } : {}), ...(fd.date ? { transferredAt: fd.date } : {}) };
+    await write('clients/' + c.id, { submissions: list, updatedAt: stamp() }, 'update', { journal: true });
+    await logClient(c.id, list[i].bank + ': ' + SUBST.executed + (fd.amount ? ' · ' + plain(fd.amount) : '') + (fd.date ? ' · ' + dLabel(fd.date) : '') + ' (מ"ההחלטות שלי")');
+    toast('נשמר — ' + list[i].bank); }, '', 'שמור');
 }
 function reEntryDups() {
   const W0 = Date.parse('2026-12-13T00:00:00+02:00'), W1 = Date.parse('2026-12-18T00:00:00+02:00');
@@ -2818,7 +2848,7 @@ function decisionsCard(full) {
   if (!S.isDan || isInvest()) return '';
   const I = decisionItems(), open = I.filter((x) => !x.done), done = I.filter((x) => x.done), w = S.canWrite;
   if (!open.length && !full) return '';
-  const row = (r) => { const t = r.t, p = r.p; return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><span class="num">' + dLabel((t || p).date || '') + '</span><bdi class="grow" style="min-width:0;flex:1 1 160px">' + esc(t ? (cname(t.clientId) || t.description || t.counterparty || '') : (p.label || '')) + '</bdi>' + money(t ? Math.abs(n(t.net)) : n(p.amount)) + (w ? r.btns : '') + (r.note ? '<span class="hint" style="flex-basis:100%">' + esc(r.note) + '</span>' : '') + '</div>'; };
+  const row = (r) => { if (r.html) return r.html; const t = r.t, p = r.p; return '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--border);padding:4px 0"><span class="num">' + dLabel((t || p).date || '') + '</span><bdi class="grow" style="min-width:0;flex:1 1 160px">' + esc(t ? (cname(t.clientId) || t.description || t.counterparty || '') : (p.label || '')) + '</bdi>' + money(t ? Math.abs(n(t.net)) : n(p.amount)) + (w ? r.btns : '') + (r.note ? '<span class="hint" style="flex-basis:100%">' + esc(r.note) + '</span>' : '') + '</div>'; };
   const item = (x) => '<div style="border-top:1px solid var(--border);padding:8px 0"><div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b>' + esc(x.title) + '</b>' + (x.rows ? '<span class="pill open">' + x.rows.length + '</span>' : '') + '<span class="grow"></span>' +
     (x.bulk && !x.done && S.canWrite ? x.bulk : '') + (x.link ? '<button class="btn small" data-act="' + x.link[0] + '">' + x.link[1] + '</button>' : '') + (x.href ? '<a class="btn small" href="' + x.href[0] + '" target="_blank" rel="noopener">' + x.href[1] + '</a>' : '') +
     (w ? (x.done ? '<button class="btn small ghost" data-decundo="' + esc(x.key) + '">החזר לפתוח</button>' : '<button class="btn small ghost" data-decdone="' + esc(x.key) + '">✓ הוחלט</button>') : '') + '</div>' +
@@ -2829,6 +2859,7 @@ function decisionsCard(full) {
 }
 async function decMark(key, on) { const D = { ...(S.settings.decisions || {}) }; if (on) D[key] = { at: stamp(), by: S.me.id }; else delete D[key]; await write('settings/main', { decisions: D }, 'update'); render(); }
 document.addEventListener('click', async (e) => {
+  const xw = e.target.closest && e.target.closest('[data-execwhere]'); if (xw) { e.stopPropagation(); const c = S.clients.get(xw.dataset.execwhere); if (c) execWhereDrawer(c); return; }
   const b = e.target.closest && e.target.closest('[data-decdone],[data-decundo],[data-decnosplit],[data-decdelplan],[data-decmore],[data-decreall],[data-decmerge],[data-decadv],[data-decdeldup]'); if (!b) return; e.stopPropagation(); const d = b.dataset;
   if (d.decreall) { const L = live(S.transactions).filter((t) => (t.division || 'finance') === 'finance' && t.nature === 'income' && !t.clientId && !t.splitDecided); if (!L.length || !confirm('לסמן ' + L.length + ' הכנסות בלי כרטיס כהכנסות של הר-אל נדל״ן (לא בחלוקה עם ניסים)?')) return;
     for (const t of L) await write('transactions/' + t.id, { splitDecided: 're', splitDecidedAt: stamp(), splitDecidedBy: S.me.id }, 'update'); toast(L.length + ' סומנו — הר-אל נדל״ן'); return render(); }
