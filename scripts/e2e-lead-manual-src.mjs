@@ -42,11 +42,14 @@ try {
   assert((await page.locator('[data-srcsup="e2emsav"]').inputValue()) === 'אבינועם', 'הטבלה של אבינועם מוצגת כ"אבינועם"')
   /* דן 27/12: בחירה בטעות (חיצים / גלגלת) לא נשמרת — אישור עם כמה לידים יעברו; ביטול = חוזר, כלום לא נכתב */
   acceptDlg = false; const mk0 = await page.evaluate(() => ['e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3'].map((id) => S.leads.get(id).marketer).join('|'))
-  await page.selectOption('[data-srcsup="e2emsab"]', '__manual'); await page.waitForTimeout(800)
-  assert(/לשנות את הספק של/.test(dialogs[0] || '') && /3 לידים מהטבלה יעברו/.test(dialogs[0] || ''), 'שינוי ספק לטבלה — שואל קודם, עם כמה לידים יעברו')
+  /* 28/12 (שלב 1.2): במקום חלון אישור של הדפדפן — חלון עם מה היה, מה יהיה וכמה לידים */
+  await page.selectOption('[data-srcsup="e2emsab"]', '__manual'); await page.waitForSelector('#dform')
+  const dt0 = (await page.innerText('#dform')).replace(/\s+/g, ' ')
+  assert(/← ידני — בלי עלות/.test(dt0) && /לידים מהטבלה 3/.test(dt0), 'שינוי ספק לטבלה — שואל קודם, עם כמה לידים יעברו')
+  await page.click('#layer [data-close]'); await page.waitForTimeout(500)
   assert((await page.locator('[data-srcsup="e2emsab"]').inputValue()) !== '__manual' && await page.evaluate((mk0) => { const s = (S.settings.leadSheets || []).find((x) => x.key === 'e2emsab'); return !s.manual && ['e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3'].map((id) => S.leads.get(id).marketer).join('|') === mk0 }, mk0), 'ביטול — הבחירה חזרה, לא נשמר כלום (לא הטבלה ולא הלידים)')
   acceptDlg = true
-  await page.selectOption('[data-srcsup="e2emsab"]', '__manual')
+  await page.selectOption('[data-srcsup="e2emsab"]', '__manual'); await page.waitForSelector('#dform'); await page.click('#dsave')
   await page.waitForFunction(() => { const s = (S.settings.leadSheets || []).find((x) => x.key === 'e2emsab'); return s && s.manual && ['e2ems-ab1', 'e2ems-ab2', 'e2ems-ab3'].every((id) => S.leads.get(id).marketer === 'E2E עביר') }, null, { timeout: 20000 })
   const z = await state()
   assert(z.ch[0] === 'אבינועם' && z.ch[1] === 'אבינועם' && z.cost[0] > 0 && z.cost[1] > 0, 'הלידים של אבינועם — בלי שינוי')
