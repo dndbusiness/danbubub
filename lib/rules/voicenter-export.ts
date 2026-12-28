@@ -13,14 +13,14 @@ import { normPhone } from '@/lib/crm/inbound'
 type Obj = Record<string, unknown>
 
 /** CSV עם מרכאות (ה-BOM והשורה הריקה בסוף — בסדר) */
-export function csvRows(text: string): string[][] {
+export function csvRows(text: string, sep = ','): string[][] {
   const out: string[][] = []; let row: string[] = [], cell = '', q = false
   const s = String(text ?? '').replace(/^\uFEFF/, '')
   for (let i = 0; i < s.length; i++) {
     const ch = s[i]!
     if (q) { if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++ } else q = false } else cell += ch; continue }
     if (ch === '"') q = true
-    else if (ch === ',') { row.push(cell); cell = '' }
+    else if (ch === sep) { row.push(cell); cell = '' }
     else if (ch === '\n' || ch === '\r') { if (ch === '\r' && s[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some((c) => c.trim())) out.push(row); row = [] }
     else cell += ch
   }

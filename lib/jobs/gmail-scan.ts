@@ -3,6 +3,8 @@ import { googleAccessToken, googleIntegration, hasScope } from '@/lib/google/sto
 import { processIntakeFile } from '@/lib/intake/pipeline'
 import { sql } from '@/lib/db'
 import { runJob } from './run'
+import { isVcMailReport, VC_MAIL_SUBJECT } from '@/lib/rules/voicenter-mail'
+import { vcMailScan, vcMailSettings } from '@/lib/crm/voicenter-mail'
 
 const ALLOWED = /\.(pdf|xlsx|xls|csv)$/i
 
@@ -18,8 +20,11 @@ export async function gmailScanJob(asOf: string): Promise<{ rowsTouched: number;
     const token = await googleAccessToken()
     const canLabel = hasScope(integ, 'https://www.googleapis.com/auth/gmail.modify')
     const labels = canLabel ? { intake: await ensureLabel(token, 'כספים/לקליטה'), done: await ensureLabel(token, 'כספים/נקלט'), failed: await ensureLabel(token, 'כספים/נכשל') } : null
+    /* דן 27/12: דוח השיחות של וויאסנטר במייל — לשיחות בכרטיסים (מאחורי מתג, כבוי כברירת מחדל), ולעולם לא לקליטת הכספים */
+    const vcs = await vcMailSettings().catch(() => ({ on: false, approved: false }))
+    const vc = vcs.on ? await vcMailScan(token, { approved: vcs.approved }).catch((e) => ({ error: (e as Error).message })) : null
     const ids = new Set<string>([
-      ...(await listMessages(token, INTAKE_QUERY)),
+      ...(await listMessages(token, INTAKE_QUERY + ` -subject:"${VC_MAIL_SUBJECT}"`)),
       ...(labels ? await listMessages(token, `label:${'כספים-לקליטה'} -label:${'כספים-נקלט'}`) : []),
     ])
     let created = 0, duplicates = 0, failed = 0, skippedFiles = 0
@@ -28,6 +33,7 @@ export async function gmailScanJob(asOf: string): Promise<{ rowsTouched: number;
       if (seen && seen.n > 0) { duplicates++; continue }
       try {
         const m = await getMessage(token, id)
+        if (isVcMailReport(m.subject)) continue
         let any = false
         for (const a of m.attachments) {
           if (!ALLOWED.test(a.fileName) || a.size > 15_000_000) { skippedFiles++; continue }
@@ -47,6 +53,6 @@ export async function gmailScanJob(asOf: string): Promise<{ rowsTouched: number;
           on conflict do nothing`
       }
     }
-    return { rowsTouched: created, detail: { messages: ids.size, created, duplicates, failed, skippedFiles } }
+    return { rowsTouched: created, detail: { messages: ids.size, created, duplicates, failed, skippedFiles, ...(vc ? { vcMail: vc } : {}) } }
   })
 }
