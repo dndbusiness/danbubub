@@ -19,7 +19,7 @@ export const AGREEMENT_FIELDS: Record<string, string> = {
   /* דן, 20/10 — הסכם התוכנית העסקית ושטר החוב */
   pay_days: 'ימים לתשלום שכ״ט ההצלחה', card_type: 'סוג כרטיס האשראי', card_last4: '4 ספרות אחרונות בכרטיס', installments: 'מספר תשלומים',
   check_date: 'תאריך השיק / ההרשאה', check_amount: 'סכום השיק / ההרשאה',
-  note_amount: 'סכום שטר החוב (₪)', note_amount_words: 'הסכום במילים', guarantor_name: 'ערב — שם', guarantor_id: 'ערב — ת״ז / ח.פ', guarantor_address: 'ערב — כתובת', guarantor_phone: 'ערב — טלפון',
+  note_amount: 'סכום שטר החוב (₪)', note_amount_words: 'הסכום במילים', note_purpose: 'עבור (מטרת השטר)', guarantor_name: 'ערב — שם', guarantor_id: 'ערב — ת״ז / ח.פ', guarantor_address: 'ערב — כתובת', guarantor_phone: 'ערב — טלפון',
 }
 /** שדות שהחותם עצמו ממלא בנוסח נפרד לכל חותם — לא נשאלים בטופס */
 export const SIGNER_FIELDS = ['signer_name', 'signer_label']

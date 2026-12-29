@@ -41,6 +41,9 @@ import { greenApiConfig } from '@/lib/outbox/green-api'
 
 export const AGREEMENTS_FOLDER = 'הסכמי התקשרות'
 const SIGNED_FOLDER = 'מסמכים חתומים'
+/** שטר חוב בלבד (דן 29/12): נשמר כ-agreement (עמוד תיעוד, תיקיית ההסכמים) — אבל הוא לא הסכם ההתקשרות: לא מסמן את ההסכם בכרטיס, לא הופך ליד ללקוח */
+export const NOTE_ONLY_KEY = 'note-only'
+const isMainAgreement = (category: string, templateKey: string | null | undefined) => category === 'agreement' && templateKey !== NOTE_ONLY_KEY
 const folderFor = (category: string) => (category === 'agreement' ? AGREEMENTS_FOLDER : SIGNED_FOLDER)
 
 export interface SignRow {
@@ -152,7 +155,7 @@ export async function createEnvelope(input: EnvelopeInput, now: Date, baseUrl?: 
         missing: [], hash: pdfSignerHash(sha256, fileHash, mine, notes) }
     })
   } else {
-    bodies = input.signers.map((s) => renderAgreement(withNotes(category === 'agreement' ? withClientDocs(input.template) : input.template, notes, category === 'agreement'), input.perSigner
+    bodies = input.signers.map((s) => renderAgreement(withNotes(isMainAgreement(category, input.templateKey) ? withClientDocs(input.template) : input.template, notes, category === 'agreement'), input.perSigner
       ? { ...input.fields, ...(s.fields ?? {}), signer_name: s.name ?? '', signer_label: s.label }
       : input.fields))
   }
@@ -194,7 +197,7 @@ export async function createEnvelope(input: EnvelopeInput, now: Date, baseUrl?: 
     if (email) await addEvent(res.ids[i]!, signEvent('email_queued', now, { detail: email }))
   }
   await crmLog(input.clientDoc, `נשלח לחתימה: ${input.title}` + (input.signers.length > 1 ? ` · ${input.signers.length} חותמים (${input.signers.map((s) => s.label).join(', ')})` : '') +
-    (links.some((l) => l.email) ? ' · במייל' : ''), now, category === 'agreement' && kind === 'client' ? { agreementSignId: res.envelopeId, agreementStatus: 'sent' } : {}, collOf(kind)).catch(() => {})
+    (links.some((l) => l.email) ? ' · במייל' : ''), now, isMainAgreement(category, input.templateKey) && kind === 'client' ? { agreementSignId: res.envelopeId, agreementStatus: 'sent' } : {}, collOf(kind)).catch(() => {})
   await flushNow()
   // מה קרה למייל בפועל — שהדף יגיד "נשלח" רק כשנשלח, ואחרת יציע להעתיק את הקישור לוואטסאפ
   for (const l of links) if (l.email) Object.assign(l, await inviteStatus('sign-invite:' + l.id, mail))
@@ -564,7 +567,7 @@ export async function finalizeEnvelope(id: string, now: Date, justSigned?: strin
   await crmLog(env.client_doc, `"${env.title}" נחתם ע"י ${signed.map((r) => r.signer_name).join(', ')}` + (fileHash ? ` · טביעת הקובץ ${fileHash.slice(0, 12)}…` : '') + (driveUrl ? ` · נשמר בדרייב (${folderFor(env.category)})` : driveErr ? ' — ' + driveErr.slice(0, 140) : env.recipient_kind === 'lead' ? ' · נשמר במערכת (מתעניין — אין תיקייה בדרייב)' : ''), now,
     agreementPatch(env, lastSigned, driveUrl ?? null, fileId), coll).catch(() => {})
   /* דן 17/12: מתעניין חתם על הסכם → עובר ללקוחות לבד, עם השכ״ט שנחתם (lib/crm/lead-signed.ts) */
-  if (env.recipient_kind === 'lead' && env.category === 'agreement') {
+  if (env.recipient_kind === 'lead' && isMainAgreement(env.category, env.template_key)) {
     await leadSignedToClient(env.client_doc, { id: env.id, title: env.title, division: env.division }, lastSigned, driveUrl ?? null, fileId)
       .catch((e) => console.error('lead → client:', (e as Error).message))
   }
@@ -592,7 +595,7 @@ export async function cancelEnvelope(id: string, now: Date): Promise<boolean> {
     await tx`update sign_requests set status = 'cancelled' where envelope_id = ${env.id} and status in ('sent', 'opened')`
     await tx`update sign_envelopes set status = 'cancelled' where id = ${env.id} and status = 'sent'`
   })
-  await crmLog(env.client_doc, 'בוטל מסמך לחתימה: ' + env.title, now, env.category === 'agreement' && env.recipient_kind === 'client' ? { agreementStatus: 'cancelled' } : {}, collOf(env.recipient_kind)).catch(() => {})
+  await crmLog(env.client_doc, 'בוטל מסמך לחתימה: ' + env.title, now, isMainAgreement(env.category, env.template_key) && env.recipient_kind === 'client' ? { agreementStatus: 'cancelled' } : {}, collOf(env.recipient_kind)).catch(() => {})
   return true
 }
 export const cancelRequest = cancelEnvelope
@@ -656,7 +659,7 @@ function inviteHtml(name: string, title: string, url: string, signers: number, r
     `<p style="color:#6B7280;font-size:13px">החתימה נעשית בטלפון או במחשב, בלי הרשמה. אחרי שכולם חותמים יישלח אליך עותק חתום.${reminder ? ' הקישור הקודם כבר לא פעיל.' : ''}</p><p>הר-אל</p></div>`
 }
 
-const agreementPatch = (env: EnvelopeRow, signedAt: string, url: string | null, fileId: string | null = null) => env.category === 'agreement' && env.recipient_kind !== 'lead'
+const agreementPatch = (env: EnvelopeRow, signedAt: string, url: string | null, fileId: string | null = null) => isMainAgreement(env.category, env.template_key) && env.recipient_kind !== 'lead'
   ? { agreementStatus: 'signed', agreementSignedAt: signedAt, agreementSignId: env.id, ...(url ? { agreementPdfUrl: url } : {}), ...(fileId ? { agreementFileId: fileId } : {}) } : {}
 
 async function clientDriveFolder(clientDoc: string): Promise<string | null> {
