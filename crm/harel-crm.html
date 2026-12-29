@@ -6765,9 +6765,17 @@ const SIGN_LABELS = { company: 'שם החברה', date: 'תאריך', client_nam
   projects: 'הפרויקטים שהוצגו', payment_option: 'חלופת תשלום',
   pay_days: 'ימים לתשלום שכ״ט ההצלחה', card_type: 'סוג כרטיס האשראי', card_last4: '4 ספרות אחרונות בכרטיס', installments: 'מספר תשלומים',
   check_date: 'תאריך השיק / ההרשאה', check_amount: 'סכום השיק / ההרשאה',
-  note_amount: 'סכום שטר החוב (₪)', note_amount_words: 'הסכום במילים', guarantor_name: 'ערב — שם', guarantor_id: 'ערב — ת״ז / ח.פ', guarantor_address: 'ערב — כתובת', guarantor_phone: 'ערב — טלפון' };
+  note_amount: 'סכום שטר החוב (₪)', note_amount_words: 'הסכום במילים', note_purpose: 'עבור (מטרת השטר)', guarantor_name: 'ערב — שם', guarantor_id: 'ערב — ת״ז / ח.פ', guarantor_address: 'ערב — כתובת', guarantor_phone: 'ערב — טלפון' };
 /* שטר חוב — מצורף לכל הסכם (דן, 20/10). מהספרייה (data/agreements/finance-promissory-note.md, ניתן לעריכה בהגדרות); זה הגיבוי אם לא נטענה */
 const NOTE_TPL = '# שטר חוב\n\nשנערך ונחתם ביום {{date}}\n\nאני/ו הח"מ:\n\nמר/גב\': {{client_name}} · ת"ז: {{client_id}} · כתובת: {{client_address}} · טלפון: {{client_phone}}\nבן/בת זוג: {{spouse_name?}} · ת"ז: {{spouse_id?}}\nערב: {{guarantor_name?}} · ח.פ/ת"ז: {{guarantor_id?}} · כתובת: {{guarantor_address?}} · טלפון: {{guarantor_phone?}}\n\nמתחייב/ים לשלם כנגד שטר זה סך של {{note_amount}} ₪, במילים: {{note_amount_words}} שקלים חדשים,\n\nל – א.ד.י הראל השקעות נדלן חכמות בע"מ 516857083.\n\nשטר זה נמסר להבטחת תשלום בהתאם להסכם מתן שירותים מיום {{date}} שנחתם בין הח"מ לבין א.ד.י הראל השקעות נדלן חכמות בע"מ 516857083.\n\nהחתומים מטה מוסרים בזאת לנושה או מי מטעמו הרשאה בלתי חוזרת למלא בשטר חוב זה את כל הפרטים החסרים לרבות סכום ותאריך. אי פירעון תשלום כלשהו כאמור בהסכם במלואו ובמועדו יעמיד כל יתרת חוב שלנו (לרבות כל שטר שזמן פירעונו טרם הגיע) לפירעון מיידי.\n\n@@חתימות@@';
+/* דן 29/12: "בטפסים אופציה לשלוח שטר חוב בלבד ללקוח — עבור שמאות נוספת או דברים ששולמו — מאושר ב-SMS כמו היום".
+   אותו שטר מהספרייה (noteTpl), רק שורת המטרה: במקום "בהתאם להסכם מתן שירותים" — "עבור: {{note_purpose}}". אם הנוסח בספרייה נערך ואין בו את השורה — המטרה נוספת אחרי הסכום */
+const NOTE_ONLY_KEY = 'note-only';
+function noteOnlyTpl() {
+  const b = noteTpl(), line = 'שטר זה נמסר להבטחת תשלום עבור: {{note_purpose}}.';
+  if (/^שטר זה נמסר להבטחת תשלום[^\n]*$/m.test(b)) return b.replace(/^שטר זה נמסר להבטחת תשלום[^\n]*$/m, line);
+  return /\{\{note_amount_words\}\}[^\n]*\n/.test(b) ? b.replace(/(\{\{note_amount_words\}\}[^\n]*\n)/, '$1\n' + line + '\n') : b.replace('@@חתימות@@', line + '\n\n@@חתימות@@');
+}
 const noteTpl = () => { const x = (S.settings.signLibrary || []).find((t) => t.key === 'lib:finance-promissory-note' && !t.deletedAt); return x && !isSignDraft(x.body) ? x.body : NOTE_TPL; };
 /* סכום במילים — זהה ל-lib/rules/hebrew-number.ts (נבדק ב-tests/hebrew-number.test.ts) */
 const heNumWords = (() => { /* heNumWords:start */
@@ -6916,6 +6924,17 @@ async function signSendRun(c, key, o) {
     r = await signApi('/api/sign', { ...common, title, category: t ? t.category : o.adhocCat || 'general', lender: t ? t.folder || null : null,
       ...(t ? { pdfTemplateId: t.id } : { pdf: { fileId: ad.fileId, fields: ad.fields } }), signers });
     S.pdfTpls = null;
+  } else if (key === NOTE_ONLY_KEY) {
+    /* שטר חוב בלבד (דן 29/12): סכום + עבור מה, אותם חותמים ואימות כמו כל מסמך; עמוד תיעוד (agreement); בלי סעיף אחריות למסמכים (בשרת לפי templateKey) */
+    const nt = Math.round(n(String((o.note || {}).amount || '').replace(/[^\d.]/g, ''))), purpose = String((o.note || {}).purpose || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!(nt > 0)) throw new Error('חסר סכום'); if (!purpose) throw new Error('חסר עבור מה השטר (למשל: שמאות נוספת)');
+    const fields = { ...signDefaults(c), ...(o.fields || {}), note_amount: plain(nt).replace(/[^\d,]/g, ''), note_amount_words: heNumWords(nt), note_purpose: purpose };
+    signers = o.rows.filter((x) => x.on).map((x) => { const email = String(x.email || '').trim() || null, phone = String(x.phone || '').trim() || null;
+      return { label: String(x.label || '').trim() || 'חותם', name: String(x.name || '').trim() || null, email, phone, requireOtp: !!o.otp && !!(email || phone), verifyId: o.vid !== false, prefill: signPrefill(c, x._i || 99, x, null) }; });
+    if (!signers.length) throw new Error('לא נבחר אף חותם'); const bad = signers.find((x) => !x.email && !x.phone); if (bad) throw new Error(bad.label + ': חסר מייל או טלפון');
+    title = o.title || ('שטר חוב — ' + purpose + ' — ' + plain(nt).replace(/[^\d,]/g, '') + ' ₪');
+    r = await signApi('/api/sign', { ...common, title: title.slice(0, 200), template: noteOnlyTpl(), category: 'agreement', templateKey: NOTE_ONLY_KEY, lender: null, perSigner: false, fields, signers });
+    if (!c._lead) logClient(c.id, '📝 נשלח שטר חוב לחתימה: ' + plain(nt).replace(/[^\d,]/g, '') + ' ₪ עבור ' + purpose, false).catch(() => {});
   } else {
     const tpl = signTplOf(c, key); if (isSignDraft(tpl.body)) throw new Error('התבנית עדיין טיוטה — לעדכן בהגדרות');
     const fields = { ...signDefaults(c), ...(o.fields || {}) };
@@ -6932,7 +6951,7 @@ async function signSendRun(c, key, o) {
     r = await signApi('/api/sign', { ...common, title: nt ? title + ' + שטר חוב' : title, template: body, category: tpl.category, templateKey: tpl.key, lender: tpl.lender || null, perSigner: !!tpl.perSigner, fields, signers });
   }
   S.signLast = { client: c.id, title, links: r.links.map((l, i) => ({ ...l, name: signers[i].name })), warnings: r.warnings || [], mailReady: r.mailReady };
-  if (c._lead) leadSignSnap(c.id, r.envelopeId, null).catch(() => {});
+  if (c._lead && key !== NOTE_ONLY_KEY) leadSignSnap(c.id, r.envelopeId, null).catch(() => {}); /* שטר חוב בלבד — לא הסכם: בלי snapshot של שכ״ט בליד */
   S.signDocs = null; signLoad(c); setTimeout(() => signResult(c), 0); /* אחרי שהמגירה של השליחה המהירה נסגרת */
   /* דן 17/12: נשלח הסכם הלוואה פרטית / רכב → גם הסיווג ב"הכר את הלקוח" והתהליך בכרטיס */
   { const type = Object.keys(FIXED_DEFAULT).find((k) => FIXED_DEFAULT[k] === key || fixedDefault(k) === key); if (type === 'פרטית' || type === 'רכב') syncKindFromType(c.id, type).catch(() => {}); }
@@ -7002,6 +7021,28 @@ function signQuickForm(c, key) {
       catch (e) { return e.message; }
     }, '', 'שלח עכשיו');
 }
+/* 📝 שטר חוב בלבד (דן 29/12) — סכום, עבור מה, החותמים מהכרטיס, ו-SMS מיד כמו בשליחה הרגילה (או אימות ת״ז / קוד) */
+function noteOnlyForm(c) {
+  const rows = signSignerDefaults(c, 'client').map((x, i) => ({ ...x, on: i === 0, _i: i + 1 }));
+  const phones = rows.some((r) => r.phone);
+  const defs = signDefaults(c), need = signTplRequired(noteOnlyTpl()).filter((k) => !['signer_name', 'signer_label', 'note_amount', 'note_amount_words', 'note_purpose'].includes(k) && !String(defs[k] || '').trim());
+  const rowHtml = (r, i) => '<div class="full row" style="gap:6px;align-items:flex-end;flex-wrap:wrap;margin-bottom:6px"><label class="fl" style="flex:0 0 auto"><span class="hint">כלול</span><input type="checkbox" class="cb" name="on' + i + '" value="1"' + (r.on ? ' checked' : '') + '></label>' +
+    '<label class="fl" style="flex:1 1 110px">' + esc(r.label) + '<input class="f" name="name' + i + '" value="' + esc(r.name || '') + '"></label><label class="fl" style="flex:1 1 110px">טלפון<input class="f" dir="ltr" name="phone' + i + '" value="' + esc(r.phone || '') + '"></label><label class="fl" style="flex:2 1 150px">מייל<input class="f" dir="ltr" name="email' + i + '" value="' + esc(r.email || '') + '"></label></div>';
+  drawer('📝 שטר חוב בלבד — ' + (c.name || ''), '<p class="full hint" style="margin-top:0">שטר חוב לחתימה, בלי הסכם — למשל על שמאות נוספת או הוצאה ששילמנו עבור הלקוח. אותו נוסח שטר מהספרייה, עם "עבור" במקום ההפניה להסכם. הסכום במילים מתמלא לבד; עמוד תיעוד בסוף.</p>' +
+    fi('ntAmount', 'סכום השטר (₪)', '', 'text', 'inputmode="numeric" dir="ltr" required') + fi('ntPurpose', 'עבור', '', 'text', 'required maxlength="200" placeholder="שמאות נוספת"') +
+    '<h3 class="full sec">חותמים</h3>' + rows.map(rowHtml).join('') + (need.length ? '<h3 class="full sec">חסר בכרטיס</h3>' + need.map((k) => fi('f_' + k, SIGN_LABELS[k] || k, '', 'text', 'required')).join('') : '') +
+    '<label class="fl full">הערות <span class="hint">· יופיעו ללקוח ובמסמך החתום</span><textarea class="f" name="notes" rows="2" maxlength="2000"></textarea></label>' +
+    (phones ? '<label class="check full"><input type="checkbox" class="cb" name="sms" value="1" checked><span>📱 לשלוח ב-SMS מיד <span class="hint">(הקישור האישי בהודעה מהמספר של המשרד — כמו בשליחה הרגילה)</span></span></label>' : '') +
+    '<label class="check full"><input type="checkbox" class="cb" name="vid" value="1"' + (phones ? '' : ' checked') + '><span>אימות לפי ת״ז מהתיק <span class="hint">(הלקוח מקליד ת״ז לפני שרואה את השטר)</span></span></label>' +
+    '<label class="check full"><input type="checkbox" class="cb" name="otp" value="1"><span>גם קוד אימות חד-פעמי <span class="hint">(בוואטסאפ או במייל)</span></span></label>',
+    async (d) => {
+      const rws = rows.map((r, i) => ({ ...r, on: d['on' + i] === '1', name: String(d['name' + i] || '').trim(), email: String(d['email' + i] || '').trim(), phone: String(d['phone' + i] || '').trim() }));
+      const sms = d.sms === '1', fields = {}; need.forEach((k) => { fields[k] = String(d['f_' + k] || '').trim(); });
+      try { await signSendRun(c, NOTE_ONLY_KEY, { rows: rws, fields, otp: !sms && d.otp === '1', vid: !sms && d.vid === '1', notes: d.notes || '', note: { amount: d.ntAmount, purpose: d.ntPurpose } });
+        if (sms && S.signLast) for (const [i, l] of S.signLast.links.entries()) if (l.id && l.phone) await signSms(i, null); }
+      catch (e) { return e.message; }
+    }, '', 'שלח שטר לחתימה');
+}
 /* ═════ טפסים מ-PDF (מפרט "מערכת טפסים" של WISE): מעלים PDF (עד 5 קבצים — מאוחדים), מציבים שדות
    לכל לווה (חתימה, ראשי תיבות, שם, ת״ז, תאריך, טקסט, סימון), ושולחים — מתבנית בספרייה או כמסמך מזדמן.
    הלקוח חותם על המסמך עצמו; החתימות נכתבות על ה-PDF המקורי בשרת (pdf-lib). רק במערכת בשרת. ═════ */
@@ -7056,7 +7097,7 @@ function signedDoc(x, lead) {
   if (x.agreementStatus === 'signed' && own) return { url: own, at: x.agreementSignedAt || '' };
   const ids = [x.id, lead ? x.clientId : x.leadId].filter(Boolean);
   for (const id of ids) { const L0 = (S.signRes || {})[id]; if (L0 === undefined && window.__harelServer && !(S._signAsk = S._signAsk || {})[id]) { S._signAsk[id] = 1; setTimeout(() => signLoad({ id }), 0); }
-    const e = Array.isArray(L0) ? L0.find((v) => v.category === 'agreement' && (v.state === 'completed' || v.status === 'completed')) : null;
+    const e = Array.isArray(L0) ? L0.find((v) => v.category === 'agreement' && v.template_key !== NOTE_ONLY_KEY && (v.state === 'completed' || v.status === 'completed')) : null;
     if (e) return { url: e.drive_url || (e.pdf_file_id ? '/api/files/' + e.pdf_file_id : ''), at: e.completed_at || '' }; }
   return x.agreementStatus === 'signed' ? { url: '', at: x.agreementSignedAt || '' } : null;
 }
@@ -7629,7 +7670,8 @@ function signCard(c) {
   const links = last ? '<div class="notice ok" style="margin-bottom:10px;display:block"><b>' + (last.reminder ? 'קישור חדש מוכן' : 'הקישורים מוכנים') + '</b> <button class="btn small ghost" data-signresult="1">איך זה מגיע ללקוח ←</button>' + last.links.map((l, i) => '<div class="row" style="align-items:center;margin-top:6px"><span>' + esc(l.label) + (l.email ? ' · <span dir="ltr">' + esc(l.email) + '</span>' : '') + '</span><span class="grow hint" dir="ltr" style="word-break:break-all">' + esc(l.url) + '</span>' +
     '<button class="btn small" data-signcopy="' + i + '">העתק</button>' + wa(l) + smsBtn(l, i) + (l.emailStatus === 'sent' ? '<span class="hint">· נשלח במייל ✓</span>' : l.email ? '<span class="hint">· המייל ממתין</span>' : '') + '</div>').join('') + '</div>' : '';
   const quick = w ? signQuickItems(c) : [];
-  const quickRow = quick.length ? '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><span class="hint">שליחה מהירה:</span>' + quick.map((q) => '<button class="btn small" data-signquick="' + esc(q.key) + '" title="הכל ממולא מהכרטיס — רק מאשרים">' + esc(q.label) + '</button>').join('') + '</div>' : '';
+  const noteBtn = w && window.__harelServer ? '<button class="btn small" data-signnoteonly="1" title="שטר חוב בלבד, בלי הסכם — סכום ועבור מה (שמאות נוספת, הוצאה ששולמה)">📝 שטר חוב בלבד</button>' : '';
+  const quickRow = quick.length || noteBtn ? '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px">' + (quick.length ? '<span class="hint">שליחה מהירה:</span>' + quick.map((q) => '<button class="btn small" data-signquick="' + esc(q.key) + '" title="הכל ממולא מהכרטיס — רק מאשרים">' + esc(q.label) + '</button>').join('') : '') + noteBtn + '</div>' : '';
   const lib = signLibrary(c.division || 'finance'), ptpls = ((S.pdfTpls && S.pdfTpls.templates) || []).filter((t) => !t.division || t.division === (c.division || 'finance'));
   const form = w ? '<details' + (st.open || S.view.tab === 'forms' ? ' open' : '') + ' data-signdet="' + esc(c.id) + '" id="signdet"><summary><b>שלח מסמך לחתימה</b> <span class="hint">' + lib.length + ' תבניות</span></summary>' + (c._lead ? leadSignPanel(c, w) : '') +
     '<div class="grid2" style="gap:8px"><label class="fl">תבנית<select class="f" id="signTpl"><optgroup label="נוסח מוקלד">' + lib.filter((t) => !isSignDraft(t.body) || t.key === tpl.key).map((t) => '<option value="' + esc(t.key) + '"' + (t.key === tpl.key ? ' selected' : '') + '>' + esc((SIGN_CAT[t.category] || '') + ' — ' + t.title + (t.lender ? ' · ' + t.lender : '')) + '</option>').join('') + '</optgroup>' +
@@ -19365,6 +19407,7 @@ document.addEventListener('click', async (e) => {
       try { await signApi('/api/sign/' + encodeURIComponent(d.signdel), { action: 'delete' }); toast('נמחק'); } catch (e) { toast('לא נמחק: ' + e.message); }
       S.signDocs = null; const sc = d.signclient && signSubject(d.signclient); if (sc && S.signRes) delete S.signRes[sc.id]; return render(); }
     if (d.signquick) { const c = signSubject(); return c ? signQuickForm(c, d.signquick) : null; }
+    if (d.signnoteonly) { const c = signSubject(); return c ? noteOnlyForm(c) : null; }
     if (d.signquicktoggle) return signQuickToggle(d.signquicktoggle);
     if (d.signresult) return signResult();
     if (d.signfin || d.signcancel || d.signremind || d.signlink) { const c = signSubject(d.signclient || S.view.clientId); el.disabled = true;
