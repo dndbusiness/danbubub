@@ -28,10 +28,10 @@ await ctx.addCookies([{ name: 'harel_crm_user', value: cookie('dan', 'owner', '�
 const page = await ctx.newPage(), errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept())
 await page.addInitScript(() => { sessionStorage.setItem('harel-unlock', String(Date.now() + 36e5)); sessionStorage.setItem('harel-user', JSON.stringify({ resp: 'dan', label: 'דן' })) })
 const sentFor = (ph) => got.filter((g) => g.body.phonenayad === ph)
-let wiseAuto0 = null
+let wiseAuto0 = null, wiseQuick0 = null
 try {
   await page.goto(BASE + '/crm?key=' + encodeURIComponent(env.APP_PASSWORD || '')); await page.waitForFunction('typeof S !== "undefined" && S.ready', null, { timeout: 60000 })
-  wiseAuto0 = await page.evaluate(() => S.settings.wiseAuto ?? null)
+  wiseAuto0 = await page.evaluate(() => S.settings.wiseAuto ?? null); wiseQuick0 = await page.evaluate(() => S.settings.wiseQuickSend ?? null)
 
   step('הגדרות ← WISE — מצב החיבור')
   await page.evaluate(() => go('settings')); await page.waitForSelector('#wiseCard table', { timeout: 20000 })
@@ -83,6 +83,34 @@ try {
   await page.waitForFunction((id) => { const c = live(S.clients).find((k) => k.leadId === id); return c && (c.wise || {}).status === 'sent' && c.wiseUpdated }, ID('c'), { timeout: 20000 })
   assert(sentFor(PH3).length === 1, 'הלקוח נשלח ל-WISE פעם אחת, ובכרטיס "עודכן בוואיז"')
 
+  step('הלוואה מהירה (דן 28/12, ש1: "לעצור את ה-WISE להלוואות מהירות"): ליד פרטית שחתם → לא נשלח אוטומטית · ידני כן · המתג מחזיר')
+  const PH5 = '0526' + T, PH6 = '0525' + T
+  await page.evaluate(async (R) => {
+    await write('settings/main', { wiseQuickSend: null }, 'update')
+    await write('leads/' + R.e, { id: R.e, name: 'מהירה ' + R.run, phone: R.ph5, division: 'finance', ctype: 'פרטית', stage: 'followup', createdAt: stamp(), log: [] })
+    await write('leads/' + R.f, { id: R.f, name: 'מהירה במתג ' + R.run, phone: R.ph6, division: 'finance', ctype: 'פרטית', stage: 'followup', createdAt: stamp(), log: [] })
+  }, { e: ID('e'), f: ID('f'), ph5: PH5, ph6: PH6, run: RUN })
+  await page.waitForFunction((id) => S.leads.has(id), ID('f'))
+  await page.evaluate(() => go('settings')); await page.waitForSelector('[data-wisequick]')
+  assert(!(await page.isChecked('[data-wisequick]')), 'בהגדרות: "גם הלוואה מהירה — נשלחת ל-WISE אוטומטית" כבוי כברירת מחדל')
+  await page.evaluate((id) => go('lead', id), ID('e'))
+  await page.waitForSelector('main [data-convert="' + ID('e') + '"]'); await page.click('main [data-convert="' + ID('e') + '"]')
+  await page.waitForFunction((id) => live(S.clients).some((k) => k.leadId === id), ID('e'), { timeout: 20000 }); await page.waitForTimeout(2500)
+  const ce = await page.evaluate((id) => { const c = live(S.clients).find((k) => k.leadId === id); return { id: c.id, pt: procType(c), wise: c.wise || null } }, ID('e'))
+  assert(ce.pt === 'private' && !ce.wise && sentFor(PH5).length === 0, 'לקוח פרטית שנפתח מליד שחתם — לא נשלח ל-WISE ושום דבר לא נרשם בכרטיס')
+  const sk = await page.evaluate((id) => fetch('/api/crm/wise', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'client', id, auto: true }) }).then((r) => r.json()), ce.id)
+  assert(sk.status === 'skipped' && sentFor(PH5).length === 0, 'גם בשרת: שליחה אוטומטית של הלוואה מהירה נעצרת (skipped), בלי שורה בתיבת היוצא')
+  await page.evaluate((id) => go('client', id), ce.id)
+  await page.waitForSelector('main [data-wisepush="client:' + ce.id + '"]', { state: 'attached', timeout: 15000 }); await page.evaluate((id) => document.querySelector('main [data-wisepush="client:' + id + '"]').click(), ce.id)
+  await page.waitForFunction((id) => (S.clients.get(id).wise || {}).status === 'sent', ce.id, { timeout: 20000 })
+  assert(sentFor(PH5).length === 1, '"↗ ל-WISE" ידני בכרטיס — עדיין שולח')
+  await page.evaluate(() => go('settings')); await page.waitForSelector('[data-wisequick]'); await page.click('[data-wisequick]')
+  await page.waitForFunction(() => S.settings.wiseQuickSend === true)
+  await page.evaluate((id) => go('lead', id), ID('f'))
+  await page.waitForSelector('main [data-convert="' + ID('f') + '"]'); await page.click('main [data-convert="' + ID('f') + '"]')
+  await page.waitForFunction((id) => { const c = live(S.clients).find((k) => k.leadId === id); return c && (c.wise || {}).status === 'sent' }, ID('f'), { timeout: 20000 })
+  assert(sentFor(PH6).length === 1, 'המתג דלוק — הלוואה מהירה נשלחת אוטומטית, פעם אחת')
+
   step('הגדרות: נשלחו בשבוע + 390px')
   await page.evaluate(() => { S.wiseSt = undefined; go('settings') }); await page.waitForSelector('#wiseCard table')
   assert(/נשלחו ל-WISE בשבוע האחרון:\s*\d+/.test(await page.textContent('#wiseCard')), 'מצב החיבור: מספר השליחות בשבוע')
@@ -92,8 +120,8 @@ try {
   assert(!errs.length, 'בלי שגיאות בדף' + (errs.length ? ': ' + errs[0] : ''))
   console.log('\n✓ הכל עבר')
 } finally {
-  await page.evaluate(async (R) => { await write('settings/main', { wiseAuto: R.auto }, 'update').catch(() => {})
-    for (const k of ['a', 'b', 'c', 'd']) await write('leads/' + R.p + k + '-' + R.run, { deletedAt: stamp() }, 'update').catch(() => {})
-    for (const c of live(S.clients).filter((x) => String(x.leadId || '').startsWith(R.p))) await write('clients/' + c.id, { deletedAt: stamp() }, 'update').catch(() => {}) }, { auto: wiseAuto0, p: 'e2ewise-', run: RUN }).catch(() => {})
+  await page.evaluate(async (R) => { await write('settings/main', { wiseAuto: R.auto, wiseQuickSend: R.quick }, 'update').catch(() => {})
+    for (const k of ['a', 'b', 'c', 'd', 'e', 'f']) await write('leads/' + R.p + k + '-' + R.run, { deletedAt: stamp() }, 'update').catch(() => {})
+    for (const c of live(S.clients).filter((x) => String(x.leadId || '').startsWith(R.p))) await write('clients/' + c.id, { deletedAt: stamp() }, 'update').catch(() => {}) }, { auto: wiseAuto0, quick: wiseQuick0, p: 'e2ewise-', run: RUN }).catch(() => {})
   await b.close(); mock.close()
 }

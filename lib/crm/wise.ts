@@ -6,7 +6,7 @@ import { sql } from '@/lib/db'
 import { writeDoc } from '@/lib/crm/store'
 import { flushOutbox } from '@/lib/jobs/outbox'
 import { wiseConfig } from '@/lib/outbox/wise'
-import { wiseFields, wiseMissing } from '@/lib/rules/wise-push'
+import { wiseAutoSkip, wiseFields, wiseMissing } from '@/lib/rules/wise-push'
 
 type Doc = Record<string, unknown>
 async function docById(coll: string, id: string): Promise<Doc | null> {
@@ -28,9 +28,11 @@ export function ensureWiseChannel(): Promise<void> {
   })().catch((e) => { ensured = null; throw e }))
 }
 
-export interface WisePushResult { ok: boolean; status?: 'sent' | 'queued' | 'failed' | 'dup'; error?: string; at?: string }
+export interface WisePushResult { ok: boolean; status?: 'sent' | 'queued' | 'failed' | 'dup' | 'skipped'; error?: string; at?: string }
 
-export async function pushToWise(kind: 'lead' | 'client', id: string, by: string, now: Date, opt: { again?: boolean } = {}): Promise<WisePushResult> {
+export async function pushToWise(kind: 'lead' | 'client', id: string, by: string, now: Date, opt: { again?: boolean; auto?: boolean; settings?: { wiseQuickSend?: unknown } } = {}): Promise<WisePushResult> {
+  /* דן 28/12: שליחה אוטומטית של הלוואה מהירה — נעצרת (לפני כל בדיקה אחרת: שום שורה בתיבת היוצא, שום כתיבה בכרטיס) */
+  if (opt.auto && kind === 'client') { const d0 = await docById('clients', id); if (d0 && wiseAutoSkip(d0 as never, opt.settings)) return { ok: false, status: 'skipped', error: 'הלוואה מהירה — לא נשלחת ל-WISE אוטומטית (הגדרות ← WISE)' } }
   if (!wiseConfig()) return { ok: false, error: 'WISE לא מחובר בשרת — חסר WISE_API_TOKEN (המפתח מ-WISE ← פרופיל ← Api)' }
   const coll = kind === 'lead' ? 'leads' : 'clients', d = await docById(coll, id)
   if (!d || d.deletedAt) return { ok: false, error: 'הכרטיס לא נמצא' }
