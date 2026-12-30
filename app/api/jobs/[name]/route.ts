@@ -1,5 +1,6 @@
 import { leadOriginJob } from '@/lib/jobs/lead-origin'
 import { leadSrcCheckJob } from '@/lib/jobs/lead-src-check'
+import { leadRevertJob } from '@/lib/jobs/lead-sheet-revert'
 import { statusScanJob } from '@/lib/jobs/status-scan'
 import { NextResponse } from 'next/server'
 import { envSecret, secretEq } from '@/lib/secret'
@@ -91,6 +92,9 @@ const JOBS = {
   rami_check: (d: string) => ramiCheckJob(d),
   lead_src_check: (d: string) => leadSrcCheckJob(d),
   status_scan: () => statusScanJob(),
+  /** דן 30/12: לידים שסנכרון טבלה ממסך חלקי כתב כ"חדש" — scan סופר, lead_revert מחזיר. ידני */
+  lead_revert_scan: () => leadRevertJob(false),
+  lead_revert: () => leadRevertJob(true),
   lead_origin_scan: () => leadOriginJob(false),
   lead_origin_fill: () => leadOriginJob(true),
   rami_na: (d: string) => ramiNoAnswerJob(d),

@@ -35,6 +35,8 @@ export type JobName =
   | 'lead_origin_scan' | 'lead_origin_fill'
   /** לפני כרטיס לקוח "מצב אחד" ורשימת "נדחו" — דן 26/12: "תיקים שהשדות בהם סותרים: לא לתקן לבד, רק לומר כמה יש". ידני, רק סופר */
   | 'status_scan'
+  /** דן 30/12: "הסטטוסים של הלידים לא מדווחים כמו שצריך" — סנכרון טבלה ממסך חלקי כתב לידים קיימים כ"חדש". ידני: scan סופר, lead_revert מחזיר רק מה שלא שונה מאז */
+  | 'lead_revert_scan' | 'lead_revert'
 
 export interface JobOutcome { rowsTouched: number; detail?: Record<string, unknown>; skipped?: string }
 
