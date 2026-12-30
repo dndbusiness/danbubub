@@ -5745,6 +5745,8 @@ const SHEET_TEST_ROW = /^\s*(בדיקה|בדיקת|test)(\s|$)/i;
 const SCREEN_RULES = [[/רכב בשנתון/, /^לא/, 'אין רכב בשנתון המתאים'], [/עיקול|הגבלה|הוצאה לפועל|הוצל/, /^כן/, 'יש עיקולים / הגבלה / הוצל״פ']];
 const screenFails = (ans) => SCREEN_RULES.filter(([q, bad]) => Object.entries(ans || {}).some(([h, v]) => q.test(h) && bad.test(String(v).trim()))).map((r) => r[2]);
 async function syncLeadSheet(src, quiet, cache) {
+  /* דן 30/12: מסך מוקד (רמי) לא מסנכרן טבלאות — הסנכרון מהמסך שלו כתב לידים קיימים כ"חדש". השרת גם חוסם (lib/rules/lead-sheet-guard.ts) */
+  if (S.isCenter) { if (!quiet) toast('סנכרון הטבלאות רץ מהמסך של דן והצוות'); return null; }
   if (!S.mcp && !(cache && cache[src.fileId])) { if (!quiet) toast('אין חיבור לגוגל דרייב בתצוגה הזו'); return null; }
   let wb; try { wb = await sheetBook(src.fileId, cache); }
   catch (e) { (S.lsErr = S.lsErr || {})[srcKey(src)] = (e && (e.code || e.message)) ? [e.code, e.message].filter(Boolean).join(': ') : 'שגיאה'; /* השומר מדווח למה */
