@@ -26,6 +26,8 @@ export async function POST(req: Request) {
   const key = webhookSecrets()[0]
   if (!key) return deny(503, 'failed_precondition', 'VOICENTER_WEBHOOK_SECRET לא מוגדר בשרת')
   const base = (process.env.APP_BASE_URL || new URL(req.url).origin).replace(/\/+$/, '')
-  console.info(JSON.stringify({ route: 'voicenter/cdr-url', by: s.k, at: new Date().toISOString() }))
-  return NextResponse.json({ ok: true, url: base + '/api/voicenter/cdr?key=' + encodeURIComponent(key) }, { headers: { 'cache-control': 'no-store' } })
+  /* דן 31/12: גם כתובת החלון הקופץ (תוסף Chrome של וויאסנטר) — אותו מפתח, אותו שער. ?kind=popup */
+  const kind = new URL(req.url).searchParams.get('kind') === 'popup' ? 'popup' : 'cdr'
+  console.info(JSON.stringify({ route: 'voicenter/cdr-url', kind, by: s.k, at: new Date().toISOString() }))
+  return NextResponse.json({ ok: true, kind, url: base + '/api/voicenter/' + kind + '?key=' + encodeURIComponent(key) }, { headers: { 'cache-control': 'no-store' } })
 }

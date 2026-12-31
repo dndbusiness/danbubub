@@ -19135,18 +19135,20 @@ document.addEventListener('change', async (e) => { const t = e.target; if (!t ||
   vcMailPost({ action: mode === 'run' ? 'run' : 'preview', text, file: f.name }, mode === 'run' ? 'קולט ' + f.name : 'בודק ' + f.name); });
 /* 📋 דן 26/12: המפתח מסומן Sensitive ב-Vercel ואי אפשר לקרוא אותו שם — הכתובת המלאה מהשרת (רק לבעלים, רק עם קוד האישור — נבדק בשרת),
    נכנסת ללוח ולא מוצגת. ביומן השרת: רק מי ומתי */
-async function vcCopyCdr() {
+async function vcCopyCdr(kind) {
+  const pop = kind === 'popup';
   const ask = window.__crmApprove || ((r, p, w) => Promise.resolve(window.prompt((w ? 'קוד שגוי. ' : '') + 'נדרש קוד אישור')));
   let wrong = false;
   for (let i = 0; i < 3; i++) {
-    const code = await ask(['העתקת כתובת המרכזייה עם המפתח (לא מוצגת על המסך)'], 'מרכזייה', wrong); if (!code) return toast('לא הועתק');
-    const r = await fetch('/api/voicenter/cdr-url', { method: 'POST', cache: 'no-store', headers: { 'x-crm-approve-code': String(code).trim() } }).then((x) => x.json()).catch(() => ({ message: 'אין חיבור לשרת' }));
+    const code = await ask([pop ? 'העתקת כתובת החלון הקופץ עם המפתח (לא מוצגת על המסך)' : 'העתקת כתובת המרכזייה עם המפתח (לא מוצגת על המסך)'], 'מרכזייה', wrong); if (!code) return toast('לא הועתק');
+    const r = await fetch('/api/voicenter/cdr-url' + (pop ? '?kind=popup' : ''), { method: 'POST', cache: 'no-store', headers: { 'x-crm-approve-code': String(code).trim() } }).then((x) => x.json()).catch(() => ({ message: 'אין חיבור לשרת' }));
     if (r && r.ok && r.url) {
       let done = false;
       try { await navigator.clipboard.writeText(r.url); done = true; } catch (e) {
         const t = document.createElement('textarea'); t.value = r.url; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
         document.body.appendChild(t); t.select(); try { done = document.execCommand('copy'); } catch (e2) { done = false; } t.value = ''; t.remove(); }
-      return toast(done ? '✓ הכתובת הועתקה — בוויאסנטר: ApiManager ← CDR Notification ← הדבק · POST · JSON. לא לשלוח אותה לאף אחד' : 'הדפדפן לא איפשר העתקה ללוח');
+      return toast(!done ? 'הדפדפן לא איפשר העתקה ללוח' : pop ? '✓ כתובת החלון הקופץ הועתקה — בוויאסנטר: API ← הגדרות תוסף Chrome ← "הגדרות פרופיל" ← הדבק. לא לשלוח אותה לאף אחד'
+        : '✓ כתובת ה-CDR הועתקה — בוויאסנטר: API ← היסטוריית שיחות ← "כתובת CDR חיצונית" ← + להוסיף ← הדבק · JSON · מופעל (השורה של כוורת נשארת). לא לשלוח אותה לאף אחד');
     }
     if (r && r.code === 'approval_denied') { wrong = true; continue; }
     return toast((r && r.message) || 'לא הועתק');
@@ -19157,7 +19159,7 @@ function vcStatusCard() {
   if (!S.isDan || !window.__harelServer || isInvest()) return ''; if (S.vcStatus === undefined) setTimeout(vcStatusLoad, 0);
   const V = S.vcStatus, ok = (b) => b ? '<span class="pill actual">✓</span>' : '<span class="pill open">✗</span>', reps = V && V.reps ? Object.entries(V.reps) : [], mine = reps.find(([, k]) => k === 'dan');
   const hook = location.origin + '/api/voicenter/cdr?key=';
-  return '<section class="card" id="vcStatusCard"><header><h2>מרכזייה (וויאסנטר) — מצב החיבור</h2><span class="grow"></span><button class="btn small" data-act="vcCopyCdr" title="מעתיק ללוח את כתובת ה-CDR המלאה, עם המפתח — להדבקה בוויאסנטר. המפתח לא מוצג">📋 העתק כתובת CDR</button><button class="btn small ghost" data-act="vcStatusReload">רענן</button></header>' +
+  return '<section class="card" id="vcStatusCard"><header><h2>מרכזייה (וויאסנטר) — מצב החיבור</h2><span class="grow"></span><button class="btn small" data-act="vcCopyCdr" title="מעתיק ללוח את כתובת ה-CDR המלאה, עם המפתח — להדבקה בוויאסנטר. המפתח לא מוצג">📋 העתק כתובת CDR</button><button class="btn small" data-act="vcCopyPopup" title="מעתיק ללוח את כתובת החלון הקופץ (תוסף Chrome של וויאסנטר), עם המפתח. המפתח לא מוצג">📋 העתק כתובת חלון קופץ</button><button class="btn small ghost" data-act="vcStatusReload">רענן</button></header>' +
     (!V ? '<p class="hint">בודק…</p>' : !V.ok ? '<p class="hint" style="color:var(--open)">' + esc(V.error || '') + '</p>' :
     '<table><tbody>' +
       '<tr><td>' + ok(V.code) + '</td><td class="wide"><b>חיוג מהמערכת</b> — קוד וויאסנטר בשרת (VOICENTER_CODE)' + (V.code ? '' : '<div class="hint">Vercel ← danbubub ← Settings ← Environment Variables. בלי זה אין "☎ מהמרכזייה" ואין תותח שיחות</div>') + '</td></tr>' +
@@ -19927,6 +19929,7 @@ document.addEventListener('click', async (e) => {
         case 'cannon': return cannonOpen();
         case 'vcStatusReload': return vcStatusLoad();
         case 'vcCopyCdr': return vcCopyCdr();
+        case 'vcCopyPopup': return vcCopyCdr('popup');
         case 'vcMailOn': if (!S.isDan) return; await write('settings/main', { vcMail: { on: true } }, 'update'); return toast('הופעל — תצוגה מקדימה בלבד, עוד לא נכתב כלום');
         case 'vcMailOff': if (!S.isDan) return; await write('settings/main', { vcMail: { on: false } }, 'update'); return toast('כבוי — המיילים לא נקלטים');
         case 'vcMailPreview': return vcMailPost({ action: 'preview' }, 'בודק את המייל האחרון');
